@@ -2,6 +2,9 @@
 
 > A unified, local-first engineering notebook, CAD studio, and lab control bench for makers, hardware hackers, and embedded systems engineers. Blending the fluid documentation of **Obsidian**, developer ergonomics of **VS Code**, live parametric 3D CAD of **OpenSCAD**, and an intelligent **AI-Augmented Document & Script Templating Engine**, all arranged inside an infinite **scrollable tiling window manager** (Niri/MangoWC style) with dedicated project workspaces, a **Universal Download/Upload Transfer Manager**, remote **SSH/SFTP** lab connectivity, an encrypted **SSH Key Vault**, interactive hardware instruments, native **Markdown Mindmaps & Kanban boards**, and **Universal Cross-Platform Deployment** spanning native Desktop, Mobile (Native Android & Universal PWA), and Self-Hosted Web/Server Docker Containers — engineered from the ground up for **sub-millisecond latency and near-instant responsiveness**.
 
+> [!NOTE]
+> For the exhaustive, comprehensive engineering specification, low-level protocol contracts, thread/memory models, and expanded phased breakdown, see **[roadmap-detailed.md](file:///home/archie/.t3/projects/makers-notebook/roadmap-detailed.md)**.
+
 ---
 
 ## 1. Vision & Core Philosophy
