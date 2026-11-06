@@ -396,6 +396,18 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 174. **Forensic Encoders, Decoders & Radix Tools:** Base64, Hex, URL, and HTML entity converters, endianness byte-swapper (16/32/64-bit), and live Binary/Octal/Decimal/Hex radix calculator.
 175. **Cryptographic Checksums & Regex Extraction Workbench:** Instant MD5, SHA-1, SHA-256, CRC32, BLAKE3 checksum generator with vendor hash verifier, paired with a live regex testing and batch token extraction workbench.
 
+### 3.20. Project Configuration Engine & Settings Studio (`.maker/config.json`)
+176. **Master Project Configuration (`.maker/config.json`):** Self-contained JSON project configuration controlling model selection, compiler backends, hardware baud rates, and CAD slicer paths without global settings bleed.
+177. **Per-Project AI Model Selector:** Specify which model to use for ghost-text inline completions (`local:qwen-2.5-coder-1.5b`, `cloud:claude-3-5-haiku`, or `disabled`) and chat reasoning (`claude-3-7-sonnet`, `gemini-2.5-pro`, `gpt-4o`, `deepseek-r1`).
+178. **Context Boundary Whitelist & Blacklist:** Explicit project-level file globs whitelisting source/CAD files while blacklisting secrets, `.env`, and private credentials from ever touching model contexts.
+179. **Multi-Toolchain & Compiler Backend Selector ("If Any"):** Select active build systems per project (`none`, `arduino-cli`, `platformio`, `cmake`, `make`, `cargo`, `custom_script`) or toggle compilers off entirely for pure CAD/notes builds.
+180. **Microcontroller Target Architecture & Board FQBN:** Configure target board FQBN (`esp32:esp32:esp32s3`, `rp2040:rp2040:pico`), custom preprocessor defines, and flash tool (`esptool`, `probe-rs`, `picotool`, `openocd`).
+181. **Custom Build & Flash Script Runners:** Execute bespoke shell scripts for proprietary hardware builds with regex-based syntax error line parsing.
+182. **Project CAD & Slicer Machine Profile:** Specify OpenSCAD Manifold multi-threading settings, external slicer binary path, build volume bounds `[x,y,z]`, and nozzle diameter per project.
+183. **Hardware Lab & Default Serial Profile:** Set default USB serial device, baud rate (`115200`), DTR/RTS reset line behavior, and registered SCPI lab equipment.
+184. **Interactive Project Settings Studio UI (`Ctrl+,`):** Tabbed graphical configuration wizard with live environment detection (`✓ arduino-cli detected`, `✓ arm-none-eabi-gcc detected`, `✓ OrcaSlicer detected`) and 1-click install suggestions.
+185. **Version-Controlled Project Portability:** Pure JSON schema enabling team members and CI pipelines to clone repositories and inherit identical toolchains and build rules immediately.
+
 ---
 
 ## 4. Phased Development Roadmap

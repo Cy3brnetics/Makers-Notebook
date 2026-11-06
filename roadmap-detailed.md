@@ -34,6 +34,7 @@
    - 3.17 [Interactive Computational Notebooks & Lab Dashboards (Jupyter/Observable)](#317-interactive-computational-notebooks--lab-dashboards-jupyterobservable)
    - 3.18 [Visual Flow Logic Editor & Universal Event Automation (Node-RED/n8n)](#318-visual-flow-logic-editor--universal-event-automation-node-redn8n)
    - 3.19 [Universal File Engine, Archive Inspector & Document Cleanup Workbench](#319-universal-file-engine-archive-inspector--document-cleanup-workbench)
+   - 3.20 [Project Configuration Engine & Settings Studio (.maker/config.json)](#320-project-configuration-engine--settings-studio-makerconfigjson)
 4. [Data Models, File Structures & Wire Protocols](#4-data-models-file-structures--wire-protocols)
    - 4.1 [Project Directory Layout (`.maker/`)](#41-project-directory-layout-maker)
    - 4.2 [JSON Schemas & Data Contracts](#42-json-schemas--data-contracts)
@@ -871,6 +872,78 @@ Integrated "Swiss Army Knife" utility panel accessible via hotkey (`Ctrl+Shift+T
 
 ---
 
+### 3.20 Project Configuration Engine & Settings Studio (`.maker/config.json`)
+
+#### 3.20.1 Per-Project Isolation Philosophy (Zero Global Bleed)
+Maker's Notebook treats every project as a self-contained engineering entity. All operational parameters—which AI models are permitted to inspect code, which compiler or toolchain to run (if any), target microcontroller architectures, serial baud rates, and CAD slicer paths—are stored locally in `.maker/config.json` (or root `maker.config.json`).
+- **Zero Global Contamination:** A drone autopilot project can run `cargo` (Rust embedded) targeting `thumbv7em-none-eabihf` with an offline local `qwen-2.5-coder-7b` model and strict response vaulting, while a separate 3D printed mechanical bracket project runs with `toolchain: "none"`, OpenSCAD Manifold, and cloud `claude-3-7-sonnet`.
+- **Portability & Version Control:** The configuration file is pure JSON, designed to be checked into version control so team members and build machines share identical compiler and hardware definitions.
+
+#### 3.20.2 Granular AI Model Selection & Privacy Policy Matrix
+Configure active AI models and strict privacy boundaries per project:
+- **`ai.autocomplete_model`:** Active model for inline ghost-text completions:
+  - Options: Local models (`local:qwen-2.5-coder-0.5b`, `local:qwen-2.5-coder-1.5b`, `local:deepseek-coder-1.3b`, `local:custom-gguf`), Cloud models (`cloud:claude-3-5-haiku`, `cloud:gpt-4o-mini`), or `disabled`.
+  - Configurable max generation tokens (default 32) and temperature (default 0.1).
+- **`ai.chat_model`:** Primary reasoning model for the side-panel chat hub and multi-file refactoring:
+  - Options: `cloud:claude-3-7-sonnet`, `cloud:gemini-2.5-pro`, `cloud:gpt-4o`, `local:llama-3.3-70b-q4`, `local:deepseek-r1-q4`.
+- **`ai.context_boundary`:** Explicit whitelist and blacklist globs:
+  - Whitelist: Defines readable directories (e.g., `["src/**", "cad/**", "docs/**"]`).
+  - Blacklist: Prevents confidential or sensitive files from ever entering model prompt windows (e.g., `[".env*", "secrets/**", "*.pem", "*.key", "credentials.json", "private_notes.md"]`).
+- **`ai.response_vault_mode`:** Hardened response vault encryption policy for the project:
+  - `hardened_token`: Encryption tied to physical USB / YubiKey hardware token.
+  - `passphrase`: AES-256-GCM derived via Argon2id.
+  - `ephemeral`: Keys reside in memory only and wipe on project close.
+  - `plaintext`: Unencrypted response caching for non-sensitive builds.
+
+#### 3.20.3 Multi-Toolchain & Compiler Engine ("If Any")
+Makers work across wildly diverse physical computing domains. The project configuration engine provides full flexibility over what compilers are invoked—or whether any compiler is used at all:
+- **`build.enabled`:** Master toggle. If set to `false` or `toolchain: "none"`, all compile/upload buttons are cleanly removed from the toolbar, and background compiler listeners are disabled (eliminating IDE bloat for pure CAD, PCB, or lab note projects).
+- **Supported Toolchain Backends (`build.toolchain`):**
+  - **`none`:** Clean mode for pure 3D printing, electronics documentation, or notebook calculations.
+  - **`arduino-cli`:**
+    - `board_fqbn`: Microcontroller target (e.g., `esp32:esp32:esp32s3`, `rp2040:rp2040:pico`, `arduino:avr:nano`).
+    - `custom_build_properties`: Pass custom preprocessor macros and compile flags (e.g., `build.extra_flags=-DDEBUG_LEVEL=3 -DENABLE_CAN_BUS`).
+    - `programmer`: In-system programmer choice (`esptool`, `picotool`, `stlink`, `jlink`).
+  - **`platformio`:**
+    - `environment`: Target environment from `platformio.ini` (e.g., `env:featheresp32s3`).
+    - `custom_ini_path`: Alternate path if not in project root.
+  - **`cmake` / `make`:**
+    - Toolchain file (`arm-none-eabi.cmake`), generator (`Ninja` / `Unix Makefiles`), build type (`Debug`, `Release`, `RelWithDebInfo`).
+    - Compiler binaries: Explicit overrides for `CC`, `CXX`, `AS`, and `LD` (e.g., `/opt/arm-toolchain/bin/arm-none-eabi-gcc`).
+  - **`cargo` (Rust Embedded):**
+    - `target`: Target triple (e.g., `thumbv7em-none-eabihf`, `riscv32imc-unknown-none-elf`).
+    - `runner`: Hardware flashing runner (e.g., `probe-rs run --chip STM32F401CCUx`).
+    - `features`: Cargo feature flags to compile.
+  - **`custom_script`:**
+    - Arbitrary user-defined build command (e.g., `./tools/build.sh --target prod`) and flash command (`./tools/flash.sh`).
+    - Custom regex patterns to extract error lines, file paths, and column numbers for inline Monaco error gutters.
+- **Optimization & Diagnostic Flags:**
+  - Optimization level: `-O0` (Debug), `-O2` (Speed), `-Os` (Size / flash constrained), `-Oz` (Extreme size).
+  - Warnings policy: `-Wall`, `-Wextra`, `-Werror` (treat warnings as errors).
+
+#### 3.20.4 CAD, Slicer & Target Machine Settings
+- **`cad.engine`:** `openscad` (with Manifold multi-threading enabled), `freecad`, or `none`.
+- **`cad.slicer_executable`:** Absolute path or command name to external slicer (e.g., `orca-slicer`, `prusa-slicer`, `BambuStudio`).
+- **`cad.target_printer`:**
+  - Build volume bounds `[x, y, z]` in millimeters (e.g., `[256, 256, 256]`).
+  - Nozzle diameter (`0.4mm`, `0.6mm`), bed shape (`rectangular`, `circular`), and center origin offset.
+
+#### 3.20.5 Hardware Lab & Instrumentation Defaults
+- **`hardware.default_serial_port`:** Preferred serial device (e.g., `/dev/ttyACM0`, `COM4`) and default baud rate (`115200`, `921600`).
+- **`hardware.dtr_rts_mode`:** Reset line behavior (`esp32_autoreset`, `dtr_active_low`, `none`).
+- **`hardware.sigrok`:** Default logic analyzer sample rate (`24MHz`), channel labels (`ch0: I2C_SDA`, `ch1: I2C_SCL`), and auto-loaded protocol decoders.
+- **`hardware.scpi_instruments`:** Registered lab devices (DMM, bench power supply addresses) for automated script access.
+
+#### 3.20.6 Interactive Project Settings Studio UI (`Ctrl+,` / Project Gear Menu)
+Makers do not need to edit JSON by hand unless they choose to. The Settings Studio provides a clean graphical interface with live hardware and environment diagnostics:
+- **Live Toolchain Discovery:**
+  - Scans system environment upon opening: displays green checkmarks for detected toolchains (`✓ arduino-cli 0.35.3`, `✓ arm-none-eabi-gcc 13.2`, `✓ OrcaSlicer 2.1`, `✓ OpenSCAD 2024.11-nightly with Manifold`).
+  - 1-click download / install triggers for missing toolchains via the Transfer Hub.
+- **Visual Board Picker:** Searchable graphical board browser displaying official core logos, MCU specs, and pin counts.
+- **Model Weight Dropdown:** Automatically populates with local GGUF weights found in the application model folder or connected cloud API keys.
+
+---
+
 ## 4. Data Models, File Structures & Wire Protocols
 
 ### 4.1 Project Directory Layout (`.maker/`)
@@ -878,6 +951,7 @@ Integrated "Swiss Army Knife" utility panel accessible via hotkey (`Ctrl+Shift+T
 ```
 my-hardware-project/
 ├── .maker/                         # Project metadata & local configuration
+│   ├── config.json                 # Master Project Configuration (models, toolchain, hardware)
 │   ├── workspace.json              # Ribbon window positions, splits & camera state
 │   ├── vcs_routing.json            # Multi-VCS path-based routing rules
 │   ├── lab_notes.fossil            # Embedded SQLite Fossil repo (if enabled)
@@ -963,7 +1037,98 @@ my-hardware-project/
 }
 ```
 
-#### 4.2.2 Event Bus Message Payload Schema
+#### 4.2.2 Master Project Configuration Schema (`.maker/config.json`)
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MakerProjectConfiguration",
+  "type": "object",
+  "properties": {
+    "project_name": { "type": "string" },
+    "version": { "type": "string", "default": "0.1.0" },
+    "description": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "virtual_desktop": { "type": "integer", "minimum": 1, "maximum": 9, "default": 1 },
+    "ai": {
+      "type": "object",
+      "properties": {
+        "autocomplete_model": {
+          "type": "string",
+          "default": "local:qwen-2.5-coder-1.5b",
+          "description": "Model used for inline ghost text: 'local:qwen-2.5-coder-1.5b', 'cloud:claude-3-5-haiku', or 'disabled'"
+        },
+        "chat_model": {
+          "type": "string",
+          "default": "cloud:claude-3-7-sonnet",
+          "description": "Primary conversational chat and code refactoring model"
+        },
+        "context_boundary": {
+          "type": "object",
+          "properties": {
+            "whitelist": { "type": "array", "items": { "type": "string" }, "default": ["src/**", "cad/**", "docs/**"] },
+            "blacklist": { "type": "array", "items": { "type": "string" }, "default": [".env*", "secrets/**", "*.pem", "*.key", "credentials.json"] }
+          },
+          "required": ["whitelist", "blacklist"]
+        },
+        "response_vault_mode": {
+          "type": "string",
+          "enum": ["hardened_token", "passphrase", "ephemeral", "plaintext"],
+          "default": "ephemeral"
+        }
+      },
+      "required": ["autocomplete_model", "chat_model", "context_boundary"]
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "toolchain": {
+          "type": "string",
+          "enum": ["none", "arduino-cli", "platformio", "cmake", "make", "cargo", "custom_script"],
+          "default": "none"
+        },
+        "board_fqbn": { "type": "string", "example": "esp32:esp32:esp32s3" },
+        "environment": { "type": "string", "example": "env:esp32s3" },
+        "compiler_path": { "type": "string", "example": "/usr/bin/arm-none-eabi-gcc" },
+        "build_flags": { "type": "array", "items": { "type": "string" }, "default": ["-O2", "-Wall"] },
+        "flash_tool": { "type": "string", "enum": ["esptool", "probe-rs", "picotool", "openocd", "dfu-util", "custom"], "default": "esptool" },
+        "custom_build_command": { "type": "string" },
+        "custom_flash_command": { "type": "string" }
+      },
+      "required": ["enabled", "toolchain"]
+    },
+    "cad": {
+      "type": "object",
+      "properties": {
+        "engine": { "type": "string", "enum": ["openscad", "freecad", "step_only", "none"], "default": "openscad" },
+        "manifold_backend": { "type": "boolean", "default": true },
+        "slicer_executable": { "type": "string", "example": "/usr/bin/orca-slicer" },
+        "target_printer": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "build_volume": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "default": [256, 256, 256] },
+            "nozzle_diameter": { "type": "number", "default": 0.4 }
+          }
+        }
+      },
+      "required": ["engine"]
+    },
+    "hardware": {
+      "type": "object",
+      "properties": {
+        "default_serial_port": { "type": "string", "example": "/dev/ttyACM0" },
+        "default_baud_rate": { "type": "integer", "default": 115200 },
+        "dtr_rts_mode": { "type": "string", "enum": ["esp32_autoreset", "dtr_active_low", "none"], "default": "esp32_autoreset" },
+        "sigrok_sample_rate": { "type": "string", "default": "24MHz" }
+      }
+    }
+  },
+  "required": ["project_name", "ai", "build", "cad"]
+}
+```
+
+#### 4.2.3 Event Bus Message Payload Schema
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
