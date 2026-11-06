@@ -378,6 +378,24 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
     - Group complex node networks into clean, reusable single-block "Sub-Flow" components with configurable input/output pins.
     - Community library sharing: export and import flow recipes as human-readable JSON/YAML files stored in the project's `flows/` directory or embedded in markdown documents (````flow ... ````).
 
+### 3.19. Universal File Engine, Archive Inspector & Document Cleanup Workbench
+160. **Universal File Preview & Magic-Byte Signature Routing:** Sniffs file magic bytes to accurately detect and preview file formats even if extensions are missing or altered.
+161. **In-Place Virtual Archive Inspector:** Mount and explore compressed archives (`.zip`, `.tar`, `.tar.gz`, `.tar.zst`, `.tar.bz2`, `.tar.xz`, `.7z`, `.rar`, `.gz`, `.zst`, `.bz2`, `.xz`) virtually without extracting to disk.
+162. **Interactive Hex Grid & Binary Inspector:** Hex viewer with address offsets, hex columns, ASCII/UTF-8 sidebar, variable type inspector (`uint8`..`float64`), Shannon entropy graphs, and binary diffing.
+163. **High-Performance Virtualized Structured Data Grid:** Rapid virtualized grid viewer for `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.xml`, and `.kdl` with multi-column sorting and regex filtering.
+164. **Universal Character Encoding Auto-Detection:** Backed by ICU/`encoding_rs` detecting UTF-8, UTF-16, Latin1, Windows-1252, Shift-JIS, GBK, etc., with manual override dropdown.
+165. **Non-Destructive Byte Order Mark (BOM) Management:** Automatically detects, preserves, or strips UTF-8 and UTF-16 BOMs to prevent compiler/script errors.
+166. **Line Ending Detection & 1-Click Normalization:** Status bar indicator (`LF`, `CRLF`, `CR`) with 1-click conversion and `.gitattributes` auto-enforcement.
+167. **Trojan Source & Malicious Unicode Security Scanner:** Detects and flags zero-width spaces (`\u200B`), non-breaking spaces, Cyrillic homoglyphs, and bi-directional Unicode override attacks (`\u202E`, `\u2066`).
+168. **Universal Tree-Sitter & Monaco Syntax Highlighting:** 100+ language grammars spanning embedded C/C++, Rust, Assembly (ARM, RISC-V, AVR), OpenSCAD, KiCad S-expressions, G-code, Klipper `printer.cfg`, DeviceTree, Python, Lua, Shell, and SCPI.
+169. **Document & Code Prettifiers / Formatters:** Prettier, clang-format, rustfmt, ruff/black, and shfmt integration with 1-click "Format Document" (`Shift+Alt+F`).
+170. **Whitespace Sanitization & Cleanup:** Trims trailing whitespace, converts tabs to spaces or spaces to tabs, and collapses multiple blank lines.
+171. **Log Sanitization & ANSI Escape Sequence Stripper:** 1-click scrubber removing ANSI color codes, VT100 control sequences, and carriage returns (`\r`) from raw serial and terminal logs.
+172. **Data & Line Manipulation Tools:** Alphabetical/numerical line sorting, deduplication, regex line filtering, text wrap/unwrap, and table format conversions (CSV <-> TSV <-> Markdown <-> JSON).
+173. **Case Conversion Utilities:** Instant case transformation across camelCase, snake_case, kebab-case, PascalCase, CONSTANT_CASE, and Title Case.
+174. **Forensic Encoders, Decoders & Radix Tools:** Base64, Hex, URL, and HTML entity converters, endianness byte-swapper (16/32/64-bit), and live Binary/Octal/Decimal/Hex radix calculator.
+175. **Cryptographic Checksums & Regex Extraction Workbench:** Instant MD5, SHA-1, SHA-256, CRC32, BLAKE3 checksum generator with vendor hash verifier, paired with a live regex testing and batch token extraction workbench.
+
 ---
 
 ## 4. Phased Development Roadmap

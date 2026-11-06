@@ -33,6 +33,7 @@
    - 3.16 [Maker Tools, Interactive EDA Viewers & Lab Helpers](#316-maker-tools-interactive-eda-viewers--lab-helpers)
    - 3.17 [Interactive Computational Notebooks & Lab Dashboards (Jupyter/Observable)](#317-interactive-computational-notebooks--lab-dashboards-jupyterobservable)
    - 3.18 [Visual Flow Logic Editor & Universal Event Automation (Node-RED/n8n)](#318-visual-flow-logic-editor--universal-event-automation-node-redn8n)
+   - 3.19 [Universal File Engine, Archive Inspector & Document Cleanup Workbench](#319-universal-file-engine-archive-inspector--document-cleanup-workbench)
 4. [Data Models, File Structures & Wire Protocols](#4-data-models-file-structures--wire-protocols)
    - 4.1 [Project Directory Layout (`.maker/`)](#41-project-directory-layout-maker)
    - 4.2 [JSON Schemas & Data Contracts](#42-json-schemas--data-contracts)
@@ -777,6 +778,96 @@ Visual flows and automation scripts can invoke any internal functionality throug
 - **Wire Peeking:** Hovering over any Bezier wire displays the latest JSON message payload and transit timestamp.
 - **Execution Latency Profiling:** Displays per-node execution time badges (e.g., `1.4ms`), highlighting automation bottlenecks.
 - **Declarative Storage:** Flows persist as clean JSON/YAML files under `flows/`, enabling standard Git version control and team reviews.
+
+---
+
+### 3.19 Universal File Engine, Archive Inspector & Document Cleanup Workbench
+
+#### 3.19.1 Universal File Previewer & Virtual Archive Inspector (Any File, Compressed or Not)
+Maker's Notebook includes a universal virtual file engine capable of previewing and opening any file format without external applications:
+- **Magic-Byte MIME Sniffing & File Signature Routing:**
+  - Identifies file types even when file extensions are missing or incorrect by sniffing magic byte signatures (e.g., detecting ELF, Mach-O, PE, ZIP, Zstandard, SQLite, PNG, PDF headers).
+- **In-Place Virtual Archive Explorer (Compressed & Container Formats):**
+  - Directly opens and mounts compressed archives: `.zip`, `.tar`, `.tar.gz` (`.tgz`), `.tar.zst` (`.tzst`), `.tar.bz2`, `.tar.xz`, `.7z`, `.rar`, `.gz`, `.zst`, `.bz2`, `.xz`.
+  - Makers can navigate archive folder trees virtually, search contents, and double-click to preview or edit any nested document or code file **without manually extracting the archive to disk**.
+  - Supports extracting individual files, adding files into existing archives, and repacking with high-ratio Zstandard compression.
+- **Interactive Hex Grid & Binary Inspector:**
+  - For unparsed binary files, compiled firmware blobs (`.bin`, `.hex`, `.elf`), EEPROM dumps, raw serial captures, or corrupted files:
+    - Interactive hex grid displaying memory address offsets, 16 hex byte columns, and ASCII/UTF-8 decoded sidebar with synchronized cursor highlight.
+    - **Variable Type Inspector:** Select any byte sequence to view decoded values as `uint8`, `int8`, `uint16_le`, `uint16_be`, `uint32_le`, `uint32_be`, `float32`, `float64`, Unix timestamps, and bitfield flags.
+    - **Shannon Entropy Visualization:** Visual bar graph across file chunks displaying entropy density (0.0 to 8.0), instantly identifying encrypted payload sections, compressed streams, or zero-padded sectors.
+    - **Binary Diffing:** Side-by-side hex comparison between two binary firmware revisions with modified bytes highlighted.
+- **High-Performance Virtualized Structured Data Grid:**
+  - Instantaneous virtualized table rendering for `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.xml`, and `.kdl`.
+  - Capable of opening multi-gigabyte telemetry logs with zero UI freeze using row virtualization.
+  - Interactive multi-column sorting, type-aware filtering (numbers, dates, strings), column re-ordering, and regex row search.
+- **Comprehensive Hardware & Engineering Media Previews:**
+  - **PDF Datasheet Reader:** High-speed vector PDF renderer with full-text search, pin table bookmarks, and 1-click clipping into notes.
+  - **KiCad Schematic & PCB Layouts:** Native read-only vector viewer for `.kicad_sch` and `.kicad_pcb` with netlist search and layer isolation.
+  - **G-code & 3D Fabrication Toolpaths:** 3D toolpath viewer with travel moves, extrusion heatmaps, and layer scrubber.
+  - **3D Mechanical Meshes:** Three.js / WebGPU renderer for `.stl`, `.3mf`, `.step`, `.stp`, and `.obj` with wireframe and measurement calipers.
+  - **Digital Logic Waveforms:** Value Change Dump (`.vcd`) and Sigrok (`.sr`) interactive digital trace viewers with zoom, cursor markers, and timing bus decoders.
+  - **Media & Audio:** Hardware image viewer (`.svg`, `.png`, `.jpg`, `.webp`, `.bmp`, `.tiff`, `.ico`, `.heic`) with pixel zoom and color picker, plus video/audio build log player (`.mp4`, `.webm`, `.wav`, `.mp3`).
+
+#### 3.19.2 Character Detection, Encoding Engine & Trojan Source Security
+- **Universal Character Encoding Auto-Detection:**
+  - Backed by ICU and Rust `encoding_rs` / `chardet-ng`: automatically determines document character encodings with high confidence.
+  - Supports UTF-8, UTF-16LE, UTF-16BE, UTF-32, ISO-8859-1 (Latin1), Windows-1252, Shift-JIS, EUC-KR, GBK, Big5, and ASCII.
+  - Manual encoding override dropdown on the status bar for re-interpreting files under different character sets without file corruption.
+- **Non-Destructive Byte Order Mark (BOM) Management:**
+  - Automatically detects UTF-8 BOM (`EF BB BF`), UTF-16 LE/BE BOMs.
+  - Option to preserve or cleanly strip BOMs during save, preventing compiler and shell script errors caused by unwanted BOM markers.
+- **Line Ending Detection & 1-Click Conversion:**
+  - Status bar indicator displaying active document line endings (`LF`, `CRLF`, `CR`).
+  - 1-click conversion between Unix (`LF`) and Windows (`CRLF`) formats, with optional `.gitattributes` auto-enforcement.
+- **Invisible & Malicious Unicode Scanner (Trojan Source Protection):**
+  - Scans and visually flags dangerous or invisible Unicode characters:
+    - Zero-width spaces (`\u200B`), zero-width joiners (`\u200D`), and non-breaking spaces (`\u00A0`).
+    - **Trojan Source & Bi-Directional (Bidi) Override Attacks:** Detects Unicode directional override characters (`\u202E`, `\u202D`, `\u2066`) often used to disguise malicious code logic in C/C++ firmware while appearing harmless in editors.
+    - Homoglyph detection: Flags look-alike Cyrillic or Greek characters embedded in variable names.
+
+#### 3.19.3 Universal Tree-Sitter & Monaco Syntax Highlighting (100+ Languages)
+- Universal syntax highlighting powered by Tree-Sitter grammars and Monaco:
+  - **Embedded Systems & Firmware:** C, C++, Rust, Assembly (ARM, RISC-V, AVR, x86_64), MicroPython, Arduino (`.ino`), Linker Scripts (`.ld`), DeviceTree (`.dts`, `.dtsi`).
+  - **CAD & Hardware Description:** OpenSCAD (`.scad`), KiCad S-expressions (`.kicad_sch`, `.kicad_pcb`), G-code, Verilog, SystemVerilog, VHDL.
+  - **Scripting & Interpreters:** Python, JavaScript, TypeScript, Lua, Bash/POSIX Shell, PowerShell, Make, CMake, Kconfig.
+  - **Data, Config & Machine Control:** JSON, JSONC, YAML, TOML, KDL, INI/CFG (Klipper `printer.cfg`), XML, SCPI script, SQL, CSV/TSV.
+  - **Documentation & Math:** Markdown, LaTeX, KaTeX, HTML, CSS, Diff/Patch, Mermaid, WaveDrom.
+
+#### 3.19.4 Comprehensive Document Analysis, Cleanup & Formatting Workbench (CyberChef & DevToys Style)
+Integrated "Swiss Army Knife" utility panel accessible via hotkey (`Ctrl+Shift+T` / `Super+T`) or context menu, providing rich toolsets for analyzing, cleaning, and transforming document text:
+- **Document & Code Prettifiers / Formatters:**
+  - Integrated formatters for JSON, YAML, XML, HTML, CSS, Markdown, C/C++ (clang-format), Rust (rustfmt), Python (ruff/black), and Shell (shfmt).
+  - Configurable indentation rules (tabs vs. 2/4 spaces) with 1-click "Format Document" (`Shift+Alt+F`).
+- **Whitespace Sanitization & Cleanup:**
+  - Trim trailing whitespace across document or selection.
+  - Convert tabs to spaces / spaces to tabs with configurable tab stop widths.
+  - Collapse multiple consecutive blank lines into single blank lines.
+  - Remove empty lines or strip leading/trailing line whitespace.
+- **Log Sanitization & ANSI Escape Sequence Stripper:**
+  - 1-click scrubber removing ANSI color codes, VT100 control sequences (`\x1b[32m`), and terminal carriage returns (`\r`) from raw USB serial logs, compiler dumps, and SSH terminal recordings.
+  - Removes non-printable ASCII control characters (`\x00` - `\x1F` excluding standard newlines and tabs).
+- **Data & Line Manipulation Tools:**
+  - **Sort Lines:** Alphabetical (A-Z / Z-A), natural numerical sort, case-sensitive/insensitive sort, and reverse line order.
+  - **Deduplicate Lines:** Remove duplicate lines while preserving original ordering or sorting uniquely.
+  - **Filter / Grep Lines:** Keep only lines matching a regex pattern or remove lines matching a pattern.
+  - **Line Prefix / Suffix Injector:** Batch prepend or append strings, line numbers, or quotes across all selected lines.
+  - **Text Wrap & Unwrap:** Hard wrap text at specified column width (e.g., 80 or 100 characters) or unwrap formatted paragraphs into single lines.
+  - **Table / Data Converter:** 1-click conversion between CSV, TSV, Markdown tables, and JSON arrays of objects.
+- **Case Conversion Utilities:**
+  - Transform text across: `camelCase`, `snake_case`, `kebab-case`, `PascalCase`, `CONSTANT_CASE`, `Title Case`, `lowercase`, and `UPPERCASE`.
+- **Forensic Encoders, Decoders & Radix Converters:**
+  - **Base64:** Encode and decode standard, URL-safe, and MIME Base64 with padding toggles.
+  - **Hexadecimal:** String to hex dump, hex bytes to ASCII/UTF-8 string, with spaced, prefixed (`0x`), or continuous formats.
+  - **URL & HTML Entities:** URL encode/decode (RFC 3986) and HTML entity escape/unescape.
+  - **Endianness Byte-Swapper:** Swap byte orders (16-bit, 32-bit, 64-bit big-endian <-> little-endian) for raw binary registers and hex payloads.
+  - **Integer Radix Converter:** Live conversion between Binary (`0b...`), Octal (`0o...`), Decimal, and Hexadecimal (`0x...`).
+- **Cryptographic Hash & Checksum Workbench:**
+  - Generates instant file or selection hashes: MD5, SHA-1, SHA-256, SHA-512, CRC32, and BLAKE3 with 1-click clipboard copy.
+  - Checksum comparison tool: paste a vendor-provided hash (e.g., from a datasheet or toolchain download) to verify file integrity with visual pass/fail indicator.
+- **Regex Testing & Token Extraction Workbench:**
+  - Live regex test playground running against document text with real-time match highlighting and capture group breakdowns.
+  - **Batch Extraction:** Extract all matching groups into a clean table or newline-delimited list (e.g., extract all `GPIO\d+` pin occurrences, MAC addresses, IP addresses, or hex addresses from firmware logs).
 
 ---
 
