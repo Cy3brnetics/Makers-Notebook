@@ -1,6 +1,6 @@
 # Maker's Notebook — Product Roadmap & Architecture Specification
 
-> A unified, local-first engineering notebook, CAD studio, and lab control bench for makers, hardware hackers, and embedded systems engineers. Blending the fluid documentation of **Obsidian**, developer ergonomics of **VS Code**, live parametric 3D CAD of **OpenSCAD**, and an intelligent **AI-Augmented Document & Script Templating Engine**, all arranged inside an infinite **scrollable tiling window manager** (Niri/MangoWC style) with dedicated project workspaces, a **Universal Download/Upload Transfer Manager**, remote **SSH/SFTP** lab connectivity, an encrypted **SSH Key Vault**, interactive hardware instruments, native **Markdown Mindmaps & Kanban boards**, and **Universal Cross-Platform Deployment** spanning native Desktop, Mobile (iOS/Android), and Self-Hosted Web/Server Docker Containers — engineered from the ground up for **sub-millisecond latency and near-instant responsiveness**.
+> A unified, local-first engineering notebook, CAD studio, and lab control bench for makers, hardware hackers, and embedded systems engineers. Blending the fluid documentation of **Obsidian**, developer ergonomics of **VS Code**, live parametric 3D CAD of **OpenSCAD**, and an intelligent **AI-Augmented Document & Script Templating Engine**, all arranged inside an infinite **scrollable tiling window manager** (Niri/MangoWC style) with dedicated project workspaces, a **Universal Download/Upload Transfer Manager**, remote **SSH/SFTP** lab connectivity, an encrypted **SSH Key Vault**, interactive hardware instruments, native **Markdown Mindmaps & Kanban boards**, and **Universal Cross-Platform Deployment** spanning native Desktop, Mobile (Native Android & iOS PWA), and Self-Hosted Web/Server Docker Containers — engineered from the ground up for **sub-millisecond latency and near-instant responsiveness**.
 
 ---
 
@@ -90,7 +90,9 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 ### 3.2. Universal Deployment & Optional Sync Engine (Desktop, Mobile & Server)
 6. **100% Autonomous Standalone Priority:** The desktop and mobile versions are fully autonomous, complete standalone applications. They store data directly on the local filesystem and operate completely offline without requiring any server daemon, database container, or internet connection.
 7. **Native Desktop Standalone (Linux, macOS, Windows):** Compiled via Tauri 2.0 with a lightweight Rust native backend, high-speed filesystem I/O, native USB serial drivers, and embedded PTY shells.
-8. **Native Mobile Standalone (Android & iOS):** Built with Tauri Mobile / Capacitor, offering touch-first navigation, touch swipe ribbon panning, camera-based barcode/QR code inventory scanning, and offline local note/BOM viewing.
+8. **Native Mobile Standalone (Android) & Installable PWA (iOS / Browsers):**
+   - **Native Android Standalone:** Built with Tauri 2.0 Android (direct APK distribution, bypassing store bloat) offering native USB OTG serial communication with microcontrollers, camera-based barcode/QR code inventory scanning, touch-first ribbon swipe gestures, and full local filesystem storage.
+   - **iOS via Installable PWA (Bypassing App Store Friction):** iOS users are served an installable, offline-first Progressive Web App (PWA) via Safari ("Add to Home Screen"). Utilizing modern Web App Manifest, Service Worker caching, and Origin Private File System (OPFS) for persistent storage, iOS devices gain complete access without Apple App Store sandboxing limitations, review gatekeeping, or developer fee overhead.
 9. **Optional Self-Hosted Server & Sealed Docker Container:**
    - For users who prefer a centralized setup, an optional single-container Docker image (`ghcr.io/makers-notebook/server:latest` or sealed lightweight container) runs a headless Rust daemon serving the entire UI via web browser over LAN, Tailscale, or WireGuard.
    - Strictly optional: the app never requires or prefers server hosting.
@@ -515,11 +517,16 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 - [ ] KiCad schematic and PCB layout viewer with interactive BOM cross-probing.
 - [ ] 3D printer telemetry status widget (Moonraker / OctoPrint / Bambu MQTT).
 
-### Phase 11: Standalone Mobile & Optional Server Container / Sync
-- [ ] **Mobile Standalone App (Android & iOS):**
-  - [ ] Touchscreen responsive ribbon navigation and bottom-sheet controls.
-  - [ ] Mobile camera barcode scanner for bin management.
-  - [ ] 100% offline local SQLite/Markdown cache.
+### Phase 11: Native Android, iOS PWA & Optional Server Container / Sync
+- [ ] **Native Mobile Standalone App (Android):**
+  - [ ] Tauri 2.0 Android (APK) build with direct USB OTG serial port access.
+  - [ ] Touchscreen responsive horizontal ribbon navigation and bottom-sheet controls.
+  - [ ] Mobile camera barcode/QR scanner for workshop bin inventory management.
+  - [ ] 100% offline local SQLite / Markdown filesystem cache.
+- [ ] **Installable Progressive Web App (PWA for iOS & Browsers):**
+  - [ ] Zero-friction installable PWA for iOS (Safari "Add to Home Screen") and modern browsers.
+  - [ ] Full Service Worker asset caching and Origin Private File System (OPFS) for offline operation without App Store restrictions.
+  - [ ] Touch-first ribbon gestures and camera barcode scanning via WebRTC `getUserMedia`.
 - [ ] **Optional Server / Sealed Container Setup:**
   - [ ] Lightweight sealed Docker container (`linux/amd64`, `linux/arm64` for Raspberry Pi).
   - [ ] Ultra-low RAM footprint (~25MB) Rust web server serving PWA client over HTTP/HTTPS.
@@ -552,7 +559,7 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 | Component | Recommended Technology | Rationale |
 | :--- | :--- | :--- |
 | **Desktop Framework** | Tauri 2.0 (Rust + Web) | Small binary size (~15MB), low memory footprint, sub-millisecond native Rust speed for serial ports, SSH, transfers & filesystems. |
-| **Mobile Framework** | Tauri 2.0 Mobile (Android / iOS) | Shared web frontend with native mobile camera, filesystem, and touch gesture APIs. |
+| **Mobile Framework** | Tauri 2.0 Android (Native APK) + PWA (iOS / Web) | Direct native USB/OTG on Android; zero-friction offline PWA for iOS avoiding App Store gatekeeping. |
 | **Optional Server / Docker** | Rust (`axum` / `tokio`) Docker container | Ultra-low RAM footprint (~25MB), high concurrency, serves browser frontend with zero external dependencies. |
 | **Window Manager** | Custom Virtual Ribbon (Niri-inspired CSS/Canvas) | Implements infinite horizontal strip scrolling with columns and vertical sub-splits for mouse, trackpad, and touch. |
 | **UI Framework** | React / Solid.js + Tailwind CSS | Fast rendering for dense toolbars, flexible dockable panels, and rich custom controls. |

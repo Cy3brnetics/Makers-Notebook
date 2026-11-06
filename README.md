@@ -2,7 +2,7 @@
 
 # Makers-Notebook
 
-A hybrid desktop engineering notebook and lab workspace for makers, built with a **zero-latency mindset** for near-instant responses in every interaction — from typing to AI autocomplete to 3D CAD rendering. It operates as a **100% offline standalone application on Desktop and Mobile**, with an **optional sealed Docker container / server setup** for users who want multi-device synchronization:
+A hybrid desktop engineering notebook and lab workspace for makers, built with a **zero-latency mindset** for near-instant responses in every interaction — from typing to AI autocomplete to 3D CAD rendering. It operates as a **100% offline standalone application on Desktop and Android**, with a zero-friction **installable Progressive Web App (PWA) for iOS and browsers**, and an **optional sealed Docker container / server setup** for users who want multi-device synchronization:
 - **Zero-Latency & Instant Response**: Sub-8ms typing latency, <50ms local AI ghost-text completions, 60fps WebGPU 3D viewports, and multi-threaded background OpenSCAD compilation that never hitches the UI.
 - **Standalone-First with Optional Sync**: Runs completely offline with zero dependencies; optional sealed Docker server container for background peer-to-peer sync between desktop, mobile, and web.
 - **Selective Encryption & Encrypted VHD Workspaces**: Not everything is encrypted — normal project files, notes, and CAD scripts remain 100% open, raw, ultra-fast files on the filesystem. Users can selectively encrypt individual sensitive files (`#encrypted`) or spin up/mount an **Encrypted Virtual Hard Disk (VHD / LUKS container)** to isolate proprietary and NDA builds.
