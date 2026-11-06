@@ -21,7 +21,7 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 2. **Local-First Standalone Priority with Optional Multi-Device Sync:**
    - **Standalone-First:** The desktop app and mobile app are 100% complete, fully functional standalone tools that run entirely offline without requiring any server, account, or external daemon.
    - **Optional Server / Container Sync:** For users who want cross-device synchronization between their Desktop lab PC, laptop, phone, and tablet, an optional self-hosted server container (or sealed lightweight Docker container) can be run to sync state, files, and inventory. However, server hosting is strictly optional and never preferred or required for local operations.
-3. **Local-First & Future-Proof File Standards:** All data lives on your filesystem in open standards (Markdown, SCAD, INO/C++, JSON, SQLite, Git, KiCad). Zero proprietary vendor lock-in.
+3. **Local-First & Multi-VCS Open Standards:** All data lives on your filesystem in open standards (Markdown, SCAD, INO/C++, JSON, SQLite, KiCad). First-class support not just for Git, but for multiple modern, distributed, and enterprise version control systems—**Jujutsu (jj)**, **Fossil SCM**, **Sapling (sl)**, **Mercurial (hg)**, **Subversion (SVN)**, and **Perforce Helix Core (p4)**—with the unique ability to **assign, route, and concurrently manage multiple version control systems within a single project** (e.g., Git/jj for firmware, SVN/Perforce with exclusive binary locking for heavy 3D CAD models, Fossil for self-contained lab logs). Zero proprietary vendor lock-in.
 4. **Selective Pragmatic Encryption & Encrypted VHD Workspaces:**
    - **Not Everything Encrypted:** Normal files, code, notes, and CAD designs stay 100% plain, raw files on the host filesystem for frictionless access, raw git branching, and maximum throughput.
    - **Targeted & Encrypted VHD Options:** Users can selectively encrypt individual sensitive files (keys, credentials, proprietary notes), or mount an **Encrypted Virtual Hard Disk (VHD / LUKS container)** to isolate and work directly inside an encrypted volume for sensitive or NDA projects.
@@ -47,10 +47,10 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 │    KNOWLEDGE & NOTES    │      CODE & FIRMWARE     │            3D CAD & FABRICATION            │
 │ • Obsidian-style MD     │ • Monaco Editor engine   │ • OpenSCAD WASM + Multi-worker CSG engine  │
 │ • <8ms keystroke latency│ • Native Arduino CLI     │ • 60fps Three.js WebGPU CAD Viewport       │
-│ • Split-view sync       │ • PlatformIO integration │ • Interactive calipers & measure tape      │
-│ • Bi-directional links  │ • Disassembly / HEX view │ • 3MF / STL / STEP / OBJ 3D viewer         │
-│ • Markdown Mindmaps     │ • Clangd C++ LSP engine  │ • Direct Slicer Export (Prusa, Bambu, Cura)│
-│ • Markdown Kanban       │ • Real-time Serial plot  │ • G-code visualizer & print volume check   │
+│ • Split-view sync       │ • Multi-VCS: Git/jj/SVN  │ • Interactive calipers & measure tape      │
+│ • Bi-directional links  │ • Simultaneous multi-VCS │ • 3MF / STL / STEP / OBJ 3D viewer         │
+│ • Markdown Mindmaps     │ • Exclusive CAD locks    │ • Visual 3D CAD diffs & slicer export      │
+│ • Markdown Kanban       │ • Clangd C++ LSP engine  │ • G-code visualizer & print volume check   │
 ├─────────────────────────┴──────────────────────────┴────────────────────────────────────────────┤
 │                    SCROLLABLE TILING RIBBON & PROJECT DESKTOPS (Niri / MangoWC)                 │
 │ • Infinite horizontal panning strip        • Column vertical splits & card tiling              │
@@ -184,7 +184,7 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 75. **Clangd C/C++ LSP Support:** Fast code navigation, jump to definition, symbol search, and semantic error checking for embedded C/C++.
 76. **Compiled Binary & Disassembly Inspector:** Built-in viewer for compiled `.hex`, `.bin`, and `.elf` files with symbol size tree and disassembly preview.
 
-### 3.10. Git Repository Browser, Fast Branch Switcher & Version Control
+### 3.10. Universal Multi-VCS Hub & Version Control (Git, Jujutsu, Fossil, Sapling, Mercurial, SVN & Perforce)
 77. **Interactive Visual Commit Graph:** Branching tree visualization displaying commit history, forks, merges, tags, authors, and timestamps.
 78. **Fast Branch Switcher (`Ctrl+B`):** Quick dropdown and fuzzy search picker to switch branches with a single keystroke.
 79. **Rapid Branch Management:** Instant branch creation, checkout, rename, and local/remote branch deletion from the UI.
@@ -192,26 +192,52 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 81. **Visual Staging & Stash Manager:** 1-click stage/unstage buttons, chunk staging, and stash/pop management.
 82. **AI Commit Message Generator:** Local AI button to inspect staged diffs and generate concise Conventional Commit messages.
 83. **Git Sync Status Indicators:** Real-time push/pull counters showing commits ahead/behind upstream remotes.
+84. **Multi-VCS Architecture & Simultaneous Multi-Engine Projects:**
+    - Maker's Notebook enables configuring and managing **multiple version control systems concurrently within a single project workspace**.
+    - Path-based routing rules in project configuration (e.g., `src/` tracked by Git/Jujutsu for firmware, `cad/` and `pcb/` tracked by Subversion or Perforce for binary locking, `docs/` and `logs/` tracked by Fossil).
+    - Transparent management of nested multi-repo topologies, Git submodules, and dual-backend checkouts (e.g., operating on the same working tree with both Git and Jujutsu or Sapling without metadata conflicts).
+85. **First-Class Jujutsu (`jj`) Next-Gen Engine Integration:**
+    - Native integration with Jujutsu—the modern, Git-compatible DVCS designed for high ergonomics and safety.
+    - Automatic working-copy commits: every file edit or save automatically forms an anonymous revision, eliminating accidental data loss and eliminating the need to manually commit work-in-progress states.
+    - First-class conflict storage (revisions can hold unresolved conflict states without aborting operations), operation log (`jj op log`) with instantaneous 1-click undo/redo for any VCS action, and powerful revset queries for custom commit filtering.
+86. **Fossil SCM Integration (Embedded SQLite-Native Version Control):**
+    - Native support for Fossil SCM—the zero-dependency, ultra-reliable distributed VCS engineered by D. Richard Hipp (creator of SQLite).
+    - Entire project history, nested tickets, wiki, and lab technotes live in a single portable SQLite file (`.fossil`) alongside the project files.
+    - Ideal for standalone, air-gapped embedded projects and lab benches where having self-contained revision history and issue tracking with zero daemon setup is essential.
+87. **Sapling (`sl`) & Mercurial (`hg`) Engine Support:**
+    - Seamless support for Meta's Sapling (`sl`) and Mercurial (`hg`).
+    - Interactive "smartlog" visualization rendering stacked diffs, dependent branches, and remote bookmarks cleanly.
+    - Native support for large-file management extensions (`hg-largefiles` and `sl lfs`), preventing repository bloat when managing large firmware binaries and datasheets.
+88. **Subversion (SVN) & Perforce Helix Core (`p4`) Binary Asset & Exclusive File Locking:**
+    - Enterprise-grade support for SVN and Perforce Helix Core (`p4`), the industry standards for managing massive binary hardware assets (3D CAD `.step`, `.sldprt`, `.blend`, `.stl`, and KiCad/Altium PCB layouts) that cannot be cleanly merged by line-based merge tools.
+    - Integrated exclusive checkout and file locking controls (`svn lock`, `p4 edit`), preventing team collisions on shared hardware models.
+    - Visual lock indicators in the file explorer and column ribbon headers showing real-time lock owners and checkout status.
+89. **Unified Multi-VCS Abstraction Layer & Coordinated Multi-Commit:**
+    - A single, consistent UI providing a unified commit graph, branch switcher (`Ctrl+B`), and visual diff viewer regardless of which underlying VCS backend manages a file or subfolder.
+    - **Coordinated Multi-Commit / Snapshot:** 1-click command creating synchronized, atomic checkpoints across all active VCS backends (e.g., simultaneously committing firmware to Git, locking/submitting 3D models to SVN/Perforce, and recording lab notes to Fossil).
+90. **Visual 3D CAD & Schematic Diff Inspector:**
+    - Visual side-by-side and color-coded overlay comparisons for 3D CAD models (showing added geometry in green, deleted in red, and modified in amber across revisions).
+    - Visual layer diffing for KiCad schematics (`.kicad_sch`) and PCB gerbers (`.kicad_pcb`), pinpointing routing and trace modifications across historical commits.
 
 ### 3.11. Remote Lab: SSH, SFTP Browser & Encrypted SSH Key Vault
-84. **Remote Target Manager:** Quick-connect profile list for lab machines: Raspberry Pis, 3D printer hosts, Home Assistant nodes, and remote VPS instances.
-85. **Embedded SSH Terminal Panes:** Interactive SSH terminal panes running directly on the horizontal ribbon.
-86. **SFTP Remote Explorer & Live Editing:** Remote directory tree with drag-and-drop file transfers and direct in-place editing of remote configs (e.g. `printer.cfg`) in Monaco with automatic background sync.
-87. **Encrypted SSH Key Vault:** Secure key storage integrated with the OS Keychain (`libsecret` on Linux, Apple Keychain on macOS, Credential Manager on Windows) or master AES-256-GCM vault.
-88. **Key Generation & Import:** Generate Ed25519 or RSA-4096 keys directly in-app, or import existing keys from `~/.ssh/`.
-89. **1-Click Public Key Deployment:** Copy public keys to clipboard or deploy via automated `ssh-copy-id` to remote lab machines.
-90. **Per-Host Key Association:** Automatically binds the correct key to specific SSH hosts, SFTP connections, and Git remotes.
-91. **SSH Port Forwarding & Tunnel Helper:** Configure local port forwards with one toggle (e.g., forward port `7125` for Klipper API or port `80` for web dashboards).
+91. **Remote Target Manager:** Quick-connect profile list for lab machines: Raspberry Pis, 3D printer hosts, Home Assistant nodes, and remote VPS instances.
+92. **Embedded SSH Terminal Panes:** Interactive SSH terminal panes running directly on the horizontal ribbon.
+93. **SFTP Remote Explorer & Live Editing:** Remote directory tree with drag-and-drop file transfers and direct in-place editing of remote configs (e.g. `printer.cfg`) in Monaco with automatic background sync.
+94. **Encrypted SSH Key Vault:** Secure key storage integrated with the OS Keychain (`libsecret` on Linux, Apple Keychain on macOS, Credential Manager on Windows) or master AES-256-GCM vault.
+95. **Key Generation & Import:** Generate Ed25519 or RSA-4096 keys directly in-app, or import existing keys from `~/.ssh/`.
+96. **1-Click Public Key Deployment:** Copy public keys to clipboard or deploy via automated `ssh-copy-id` to remote lab machines.
+97. **Per-Host Key Association:** Automatically binds the correct key to specific SSH hosts, SFTP connections, and Git remotes.
+98. **SSH Port Forwarding & Tunnel Helper:** Configure local port forwards with one toggle (e.g., forward port `7125` for Klipper API or port `80` for web dashboards).
 
 ### 3.12. Parametric CAD & 3D Fabrication Studio (OpenSCAD & Beyond)
-92. **Live Parametric 3D Viewport:** Real-time live preview rendering OpenSCAD (`.scad`) models using WebAssembly/native backend.
-93. **Interactive Parameter Customizer:** Automatically parses OpenSCAD variables/customizer comments to generate UI sliders, dropdowns, and toggles in a side panel.
-94. **Measurement Calipers & Inspection Tools:** Interactive 3D point-to-point distance measurement, bounding box overlays, and cross-section cut-planes.
-95. **Multi-Format 3D Model Viewer:** Native viewer for STL, 3MF, STEP, and OBJ files with wireframe and shading options.
-96. **One-Click Slicer Export & Launch:** Export to STL/3MF and trigger external slicers (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura) via hotkey.
-97. **Built-in G-Code Previewer:** Visual layer-by-layer G-code toolpath inspection with print time and filament usage estimates.
-98. **Print Volume Bounds Checker:** Visual warning if a 3D model exceeds the build dimensions of the configured 3D printer profile.
-99. **OpenSCAD Community Library Manager & GitHub Registry:**
+99. **Live Parametric 3D Viewport:** Real-time live preview rendering OpenSCAD (`.scad`) models using WebAssembly/native backend.
+100. **Interactive Parameter Customizer:** Automatically parses OpenSCAD variables/customizer comments to generate UI sliders, dropdowns, and toggles in a side panel.
+101. **Measurement Calipers & Inspection Tools:** Interactive 3D point-to-point distance measurement, bounding box overlays, and cross-section cut-planes.
+102. **Multi-Format 3D Model Viewer:** Native viewer for STL, 3MF, STEP, and OBJ files with wireframe and shading options.
+103. **One-Click Slicer Export & Launch:** Export to STL/3MF and trigger external slicers (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura) via hotkey.
+104. **Built-in G-Code Previewer:** Visual layer-by-layer G-code toolpath inspection with print time and filament usage estimates.
+105. **Print Volume Bounds Checker:** Visual warning if a 3D model exceeds the build dimensions of the configured 3D printer profile.
+106. **OpenSCAD Community Library Manager & GitHub Registry:**
     - Integrated library browser and package manager aggregating the official OpenSCAD libraries catalog ([openscad.org/libraries.html](https://openscad.org/libraries.html)), curated GitHub repositories, and custom Git URLs.
     - 1-click search, install, update, and dependency resolution into the project's local `libraries/` directory or global OpenSCAD library path.
     - First-class support for essential community libraries:
@@ -220,20 +246,20 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
       - **Fasteners, Threads & Mechanics:** **Catch'n'Hole** (nut catches and screw countersinks), **threads.scad** (standard ISO/UTS screw threads, augers, lead screws), **LEGO.scad / Technic.scad**, **STEMFIE**.
       - **Rounding & Geometry Tools:** **Round-Anything** (fillets, chamfers, polyrounds), **Smooth Primitives**, **Pathbuilder**, **Altair's 2D Library**.
       - **Workshop Storage:** **Gridfinity Ecosystem** (Gridfinity-Rebuilt, Gridfinity-Extended).
-100. **Library Introspection, Code Autocomplete & Hover Docs:**
+107. **Library Introspection, Code Autocomplete & Hover Docs:**
     - Monaco editor automatically scans and indexes installed OpenSCAD libraries.
     - Typing `include <...>` or `use <...>` enables instant autocomplete for library modules, functions, parameters, and default values.
     - Interactive hover documentation showing module signatures, parameter types, and example snippets directly in the editor.
     - Parameter Customizer automatically populates UI sliders and dropdowns for imported library variables.
-101. **Bundled Offline Core Libraries:**
+108. **Bundled Offline Core Libraries:**
     - Essential standard libraries (BOSL2, NopSCADlib vitamins, Round-Anything, Catch'n'Hole, Gridfinity) are pre-bundled offline for instant zero-install modeling on desktop and mobile without requiring internet access.
 
 ### 3.13. Dual-Tier AI Integration & Privacy Firewall
-102. **Embedded Local Inference Engine:** In-app local model runner (llama.cpp / WebGPU / ONNX runtime) running entirely within the desktop application, mobile app, or browser without requiring external daemons.
-103. **Model Weight & Autocomplete Selector:** Granular dropdown to select active models specifically for inline autocomplete (e.g., Qwen-2.5-Coder 0.5B/1.5B/7B, DeepSeek-Coder, Gemma-2B, StarCoder2, or custom imported GGUF/ONNX weights).
-104. **Inline Ghost-Text Autocomplete:** Fast, low-latency offline code and markdown autocompletion with aggressive KV-cache pre-warming.
-105. **Response Time Telemetry & Latency Logger:** Real-time metrics tracking time-to-first-token (TTFT), tokens-per-second (TPS), and total round-trip generation latency for every autocomplete query, displayed in a status bar sparkline or benchmark panel.
-106. **Hardened Encrypted Response Vault & Bulletproof Key Isolation (Anti-Scraping Defense):**
+109. **Embedded Local Inference Engine:** In-app local model runner (llama.cpp / WebGPU / ONNX runtime) running entirely within the desktop application, mobile app, or browser without requiring external daemons.
+110. **Model Weight & Autocomplete Selector:** Granular dropdown to select active models specifically for inline autocomplete (e.g., Qwen-2.5-Coder 0.5B/1.5B/7B, DeepSeek-Coder, Gemma-2B, StarCoder2, or custom imported GGUF/ONNX weights).
+111. **Inline Ghost-Text Autocomplete:** Fast, low-latency offline code and markdown autocompletion with aggressive KV-cache pre-warming.
+112. **Response Time Telemetry & Latency Logger:** Real-time metrics tracking time-to-first-token (TTFT), tokens-per-second (TPS), and total round-trip generation latency for every autocomplete query, displayed in a status bar sparkline or benchmark panel.
+113. **Hardened Encrypted Response Vault & Bulletproof Key Isolation (Anti-Scraping Defense):**
     - **Threat Model & Anti-Targeting Architecture:** Hackers and scrapers increasingly target developers' machines to harvest proprietary model responses, confidential engineering prompts, and training data from cutting-edge frontier models (Claude, Codex, Antigravity). The response vault is engineered with defense-in-depth to ensure data remains impenetrable even if the host machine or project files are accessed.
     - **Authenticated Strong Encryption at Rest:** Database encrypted at rest using authenticated **ChaCha20-Poly1305** or **AES-256-XTS** with per-record salt, combined with high-ratio **Zstandard (zstd)** compression to minimize storage footprint.
     - **Air-Gapped & Offline Key Isolation:**
@@ -242,81 +268,81 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
     - **Volatile Memory Protection & Zeroization:** All decrypted plaintexts and ephemeral session keys reside in protected, pinned memory regions (`mlock` to prevent paging to swap/hibernation files) and are aggressively scrubbed using Rust's `zeroize` on drop.
     - **Emergency Zeroize Panic Switch:** 1-click or hotkey command to instantly zeroize all decryption keys in memory and lock the vault, requiring physical offline key re-insertion or passphrase re-entry.
     - **Strict Data Sovereignty:** Zero telemetry, zero external network transmission, and configurable auto-purge retention policies (e.g., 24h, 7 days, 30 days, or on-demand shredding).
-107. **Local Quick Utility Transformations:** Convert raw text to BOM tables, decode resistor color codes, fix syntax errors, and generate commit messages.
-108. **Privacy Firewall & Context Boundary Modal:** Granular configuration modal defining what data can touch the local model (restrict to line, block, active file, or open files).
-109. **Sensitive File Masking & Blacklists:** Automatic exclusion patterns preventing sensitive files (`.env`, private keys, API secrets, password notes) from ever entering the AI context.
-110. **Live AI Payload Inspector:** Real-time inspector window showing the exact token payload and context window sent to the model.
-111. **Subscription Cloud AI Chat Panel:** Dedicated conversational side-panel connecting to user subscriptions (Claude Code, OpenAI Codex, Antigravity/Gemini).
-112. **Context Attachment Chips:** Tag items explicitly into AI chat queries (`@file`, `@cad-model`, `@bom`, `@terminal`, `@git-diff`, `@schematic`).
-113. **Interactive Inline Diff Reviewer:** Cloud AI proposed code edits appear as side-by-side or inline diffs with "Accept", "Reject", or "Edit" controls.
-114. **Dual Human & AI Work Environments (Synchronized Sandboxes & Worktrees):**
+114. **Local Quick Utility Transformations:** Convert raw text to BOM tables, decode resistor color codes, fix syntax errors, and generate commit messages.
+115. **Privacy Firewall & Context Boundary Modal:** Granular configuration modal defining what data can touch the local model (restrict to line, block, active file, or open files).
+116. **Sensitive File Masking & Blacklists:** Automatic exclusion patterns preventing sensitive files (`.env`, private keys, API secrets, password notes) from ever entering the AI context.
+117. **Live AI Payload Inspector:** Real-time inspector window showing the exact token payload and context window sent to the model.
+118. **Subscription Cloud AI Chat Panel:** Dedicated conversational side-panel connecting to user subscriptions (Claude Code, OpenAI Codex, Antigravity/Gemini).
+119. **Context Attachment Chips:** Tag items explicitly into AI chat queries (`@file`, `@cad-model`, `@bom`, `@terminal`, `@git-diff`, `@schematic`).
+120. **Interactive Inline Diff Reviewer:** Cloud AI proposed code edits appear as side-by-side or inline diffs with "Accept", "Reject", or "Edit" controls.
+121. **Dual Human & AI Work Environments (Synchronized Sandboxes & Worktrees):**
     - AI agents operate in isolated, independent work environments (ephemeral Git worktrees or isolated sub-workspace sandboxes) so background agents never disrupt the human maker's active cursor, typing flow, or open files.
     - Synchronized live diff monitor and merge inspector on the horizontal ribbon: review AI agent changes, CAD parameter tweaks, or firmware patches side-by-side with 1-click merge, reject, or partial cherry-pick.
-115. **Non-Intrusive & Optional AI Metadata & Tagging Layer:**
+122. **Non-Intrusive & Optional AI Metadata & Tagging Layer:**
     - AI agents can auto-generate semantic tags, version notes, file summaries, and changelog annotations stored in clean sidecar files (`.maker/ai/`) or metadata overlays.
     - **Strict User Opt-Out & Toggleable Visibility:** If the user prefers a clean workspace without AI annotations, AI tags and notes can be toggled invisible or completely disabled with one switch (`ai_metadata: false`), keeping files 100% human-authored and pristine.
 
 ### 3.14. Host Terminal, USB Serial Lab & Hardware Instruments
-116. **Embedded Host PTY Terminal:** Embedded terminal emulator (`xterm.js`) supporting native host shells (`bash`, `zsh`, `powershell`) with tabs and splits.
-117. **Native USB Serial Monitor:** Serial communication with baud rate selector, DTR/RTS toggles, line ending choices, and timestamped logging (with WebSerial fallback on browser).
-118. **Multi-Channel Real-Time Serial Plotter:** Live 2D graphs plotting streaming sensor values (temperature, accelerometer, ADC) with zoom and pause controls.
-119. **Data Logger & CSV Export:** Stream serial telemetry directly into CSV files or timestamped markdown tables in project notes.
-120. **Logic Analyzer Visualizer (Sigrok / PulseView bridge):** Embedded visualizer for digital signal captures from low-cost USB logic analyzers.
-121. **Bus Packet Sniffer (I2C / SPI / UART / CAN):** Protocol decoder displaying decoded bus packets, device addresses, and ACK/NACK status frames.
-122. **Oscilloscope Bridge:** Interface for popular DIY and benchtop USB oscilloscopes to capture and embed waveform screenshots directly into lab notes.
-123. **USB Power Delivery & Current Profiler:** Monitor voltage/current draw over time from supported smart power supplies and USB meters.
+123. **Embedded Host PTY Terminal:** Embedded terminal emulator (`xterm.js`) supporting native host shells (`bash`, `zsh`, `powershell`) with tabs and splits.
+124. **Native USB Serial Monitor:** Serial communication with baud rate selector, DTR/RTS toggles, line ending choices, and timestamped logging (with WebSerial fallback on browser).
+125. **Multi-Channel Real-Time Serial Plotter:** Live 2D graphs plotting streaming sensor values (temperature, accelerometer, ADC) with zoom and pause controls.
+126. **Data Logger & CSV Export:** Stream serial telemetry directly into CSV files or timestamped markdown tables in project notes.
+127. **Logic Analyzer Visualizer (Sigrok / PulseView bridge):** Embedded visualizer for digital signal captures from low-cost USB logic analyzers.
+128. **Bus Packet Sniffer (I2C / SPI / UART / CAN):** Protocol decoder displaying decoded bus packets, device addresses, and ACK/NACK status frames.
+129. **Oscilloscope Bridge:** Interface for popular DIY and benchtop USB oscilloscopes to capture and embed waveform screenshots directly into lab notes.
+130. **USB Power Delivery & Current Profiler:** Monitor voltage/current draw over time from supported smart power supplies and USB meters.
 
 ### 3.15. Material & Hardware Stockroom Inventory (BOM Engine)
-124. **Digital Component Stockroom:** Database for electronic components, fasteners, and fabrication materials.
-125. **Fastener Catalog:** Metric/Imperial specs (M2, M3, M4 socket heads, nuts, heat-set inserts, washers) with thread pitch and length filters.
-126. **Filament & Resin Spool Manager:** Track filament types (PLA, PETG, TPU, ABS, CF-Nylon), brand, color, remaining spool weight, and optimal print temperatures.
-127. **Electronics & Microcontroller Catalog:** Microcontrollers, ICs, passives, sensors, and breakout boards with pin counts, package types, and operating voltages.
-128. **Dynamic Project BOM (Bill of Materials) Engine:** Link inventory items directly into markdown project notes using `@part-sku` with automated total build cost calculations.
-129. **Stock Allocation & Deduction:** Automatically reserve or deduct parts when a project transitions from `Prototype` to `Built`.
-130. **Distributor Reorder Links:** One-click search and reorder links for DigiKey, Mouser, Adafruit, SparkFun, AliExpress, and McMaster-Carr.
-131. **Physical Bin Indexer (Gridfinity Support):** Map components to physical storage drawer locations (e.g., `Rack A -> Drawer 2 -> Bin 4`).
-132. **Camera QR & Barcode Scanner (Mobile & Desktop):** Scan physical bin labels directly using your smartphone camera or USB webcam for instant stock lookup and deduction.
+131. **Digital Component Stockroom:** Database for electronic components, fasteners, and fabrication materials.
+132. **Fastener Catalog:** Metric/Imperial specs (M2, M3, M4 socket heads, nuts, heat-set inserts, washers) with thread pitch and length filters.
+133. **Filament & Resin Spool Manager:** Track filament types (PLA, PETG, TPU, ABS, CF-Nylon), brand, color, remaining spool weight, and optimal print temperatures.
+134. **Electronics & Microcontroller Catalog:** Microcontrollers, ICs, passives, sensors, and breakout boards with pin counts, package types, and operating voltages.
+135. **Dynamic Project BOM (Bill of Materials) Engine:** Link inventory items directly into markdown project notes using `@part-sku` with automated total build cost calculations.
+136. **Stock Allocation & Deduction:** Automatically reserve or deduct parts when a project transitions from `Prototype` to `Built`.
+137. **Distributor Reorder Links:** One-click search and reorder links for DigiKey, Mouser, Adafruit, SparkFun, AliExpress, and McMaster-Carr.
+138. **Physical Bin Indexer (Gridfinity Support):** Map components to physical storage drawer locations (e.g., `Rack A -> Drawer 2 -> Bin 4`).
+139. **Camera QR & Barcode Scanner (Mobile & Desktop):** Scan physical bin labels directly using your smartphone camera or USB webcam for instant stock lookup and deduction.
 
 ### 3.16. Maker Tools & Lab Bench Helpers
-133. **Interactive Electronic Calculators:** Built-in interactive calculators for Ohm's law, voltage dividers, LED current-limiting resistors, and battery life estimation.
-134. **Stepper Motor & 3D Printer Calculator:** Compute steps/mm based on belt pitch, pulley tooth count, lead-screw pitch, and microstepping settings.
-135. **PCB Trace Width & Current Capacity Calculator:** Calculate internal/external copper trace dimensions based on IPC-2152 standards.
-136. **RF & Antenna Length Calculator:** Quick calculations for quarter-wave and dipole antenna lengths for 433MHz, 868MHz, 915MHz, and 2.4GHz Wi-Fi.
-137. **Interactive MCU Pinout Explorer:** Visual pinout cheatsheets for ESP32-S3, RP2040, Arduino Nano, and STM32 with searchable pin functions (PWM, ADC, I2C, SPI).
-138. **Datasheet PDF Quick-Annotator:** Built-in PDF reader with text search, pin diagram bookmarking, and snippet clipping into notes.
-139. **KiCad Schematic & PCB Viewer:** Native read-only preview of KiCad schematics (`.kicad_sch`) and PCB layouts (`.kicad_pcb`) with interactive BOM highlighting.
-140. **3D Printer Telemetry Bar:** Live MQTT/Moonraker status widget in the application header showing nozzle/bed temperatures, print progress percentage, and webcam snapshot.
+140. **Interactive Electronic Calculators:** Built-in interactive calculators for Ohm's law, voltage dividers, LED current-limiting resistors, and battery life estimation.
+141. **Stepper Motor & 3D Printer Calculator:** Compute steps/mm based on belt pitch, pulley tooth count, lead-screw pitch, and microstepping settings.
+142. **PCB Trace Width & Current Capacity Calculator:** Calculate internal/external copper trace dimensions based on IPC-2152 standards.
+143. **RF & Antenna Length Calculator:** Quick calculations for quarter-wave and dipole antenna lengths for 433MHz, 868MHz, 915MHz, and 2.4GHz Wi-Fi.
+144. **Interactive MCU Pinout Explorer:** Visual pinout cheatsheets for ESP32-S3, RP2040, Arduino Nano, and STM32 with searchable pin functions (PWM, ADC, I2C, SPI).
+145. **Datasheet PDF Quick-Annotator:** Built-in PDF reader with text search, pin diagram bookmarking, and snippet clipping into notes.
+146. **KiCad Schematic & PCB Viewer:** Native read-only preview of KiCad schematics (`.kicad_sch`) and PCB layouts (`.kicad_pcb`) with interactive BOM highlighting.
+147. **3D Printer Telemetry Bar:** Live MQTT/Moonraker status widget in the application header showing nozzle/bed temperatures, print progress percentage, and webcam snapshot.
 
 ### 3.17. Interactive Computational Notebooks & Dynamic Lab Dashboards (Jupyter & Observable Style)
-141. **Executable Computational Code Blocks in Markdown Notes:**
+148. **Executable Computational Code Blocks in Markdown Notes:**
     - Embed executable computational code blocks directly inside standard Markdown documents with interactive language tags (````python {run}````, ````js {run}````, ````lua {run}````, ````bash {run}````).
     - In-gutter 1-click execution button (`Shift+Enter`), execution order badges (`[1]`, `[2]`), execution timer (e.g. `12ms`), and "Run All Below" controls.
     - Persistent stateful execution kernels where variables, functions, and imports persist across cells within the same notebook document.
-142. **Dynamic UI Widget Bindings (Reactive Sliders, Toggles, Knobs & Selectors):**
+149. **Dynamic UI Widget Bindings (Reactive Sliders, Toggles, Knobs & Selectors):**
     - Markdown-native reactive widgets embedded via inline tags (e.g., `@slider(min=0, max=255, step=1, var="pwm_duty")`, `@toggle(var="relay_pin_12")`, `@dropdown(options=["9600", "115200"], var="baud_rate")`, `@knob(var="frequency_hz")`).
     - Moving a slider or toggling a switch immediately injects new values into the notebook kernel, re-computing formulas and updating live serial outputs or charts with zero UI hitching.
-143. **Rich Computational Outputs & Interactive Scientific Plots:**
+150. **Rich Computational Outputs & Interactive Scientific Plots:**
     - Native cell output rendering for interactive 2D/3D charts (via Plotly, Vega-Lite, and Apache ECharts), auto-paginated interactive data tables (DataFrames), audio spectrum visualizers, and rendered LaTeX equations.
     - Export rendered plots directly to SVG, PNG, or embed them into project build documentation with one click.
-144. **Dynamic Dashboard Grid Layout Mode:**
+151. **Dynamic Dashboard Grid Layout Mode:**
     - Switch any markdown notebook into a responsive dashboard grid view with 1-click (`Super+D`).
     - Cells, markdown blocks, and output widgets automatically tile into customizable, resizable card tiles (gauges, metric cards, status LED lamps, toggle switchboards, and line charts).
     - Allows makers to rapidly construct bespoke test-jig cockpits, battery cycle monitors, or lab sensor dashboards without writing boilerplate web code.
-145. **Embedded HTTP & API Request Runner (Postman/cURL Style):**
+152. **Embedded HTTP & API Request Runner (Postman/cURL Style):**
     - First-class API request blocks inside markdown (HTTP/REST, WebSocket, SSE, and GraphQL) with full header, query parameter, and payload customization.
     - Send requests directly to local lab devices (e.g., ESP32 REST servers, Klipper Moonraker API, Home Assistant endpoints) or external cloud APIs.
     - Real-time response inspection (status code, latency, headers, body formatting) with the ability to pipe response JSON payloads directly into downstream Python or JavaScript notebook variables.
-146. **Reactive Graph Execution vs. Linear Step-by-Step Execution:**
+153. **Reactive Graph Execution vs. Linear Step-by-Step Execution:**
     - Support for two distinct execution paradigms selectable per notebook:
       - *Reactive Graph Mode (Observable / Marimo style):* A Directed Acyclic Graph (DAG) traces variable dependencies. Editing an upstream variable or slider automatically cascades execution only to affected downstream cells.
       - *Linear State Mode (Jupyter style):* Traditional linear top-to-bottom step execution with manual cell control and kernel state restart capabilities.
 
 ### 3.18. Visual Flow Logic Editor & Automation Engine (Node-RED & n8n Style)
-147. **Infinite Visual Automation Flow Canvas (Node-RED / n8n Style):**
+154. **Infinite Visual Automation Flow Canvas (Node-RED / n8n Style):**
     - Dedicated visual node-graph canvas pane embedded directly in the horizontal ribbon window manager.
     - Drag-and-drop nodes connected by animated Bezier curve wires showing live data packet pulses as messages flow between nodes.
     - Palette categories: *Triggers*, *Logic & Gates*, *Interpreters*, *Hardware & Serial*, *Network & API*, *File I/O*, *AI Prompts*, *UI & Notifications*, and *Custom Sub-Flows*.
-148. **Universal Event Bus & Deep Trigger Matrix (Full Program Lifecycle Automation):**
+155. **Universal Event Bus & Deep Trigger Matrix (Full Program Lifecycle Automation):**
     - Program-wide event bus allowing visual flows or automation scripts to fire triggers from almost any event inside Maker's Notebook:
       - **Document & File Lifecycle:** `on_file_save`, `on_file_edit` (debounced or per-keystroke), `on_file_open`, `on_file_close`, `on_file_create`, `on_file_delete`.
       - **Workspace & Window Focus:** `on_window_focus`, `on_window_blur` (gain/lose application focus), `on_column_focus`, `on_desktop_switch`, `on_app_idle_timeout`.
@@ -325,7 +351,7 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
       - **Toolchain & Build Events:** `on_compile_start`, `on_compile_success`, `on_compile_error`, `on_flash_success`, `on_flash_fail`.
       - **Version Control Events:** `on_git_commit`, `on_git_push`, `on_branch_switch`, `on_tag_created`.
       - **Time & Webhook Events:** Interval timers (`every 5s`), cron schedules (`0 8 * * *`), incoming local webhook listener (`http://localhost:port/webhook/...`), and global keyboard shortcuts.
-149. **Comprehensive Notebook & Lab Bench Automation API:**
+156. **Comprehensive Notebook & Lab Bench Automation API:**
     - Automation nodes and scripts have full programmatic control over Maker's Notebook functionality:
       - Open, close, navigate, and resize ribbon columns or switch virtual desktops.
       - Programmatically create, edit, transclude, or append log entries to Markdown notes and BOM tables.
@@ -333,16 +359,16 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
       - Dispatch G-code or 3MF print files directly to 3D printers via Moonraker/OctoPrint/Bambu protocols.
       - Trigger microcontroller firmware compilation and flashing via `arduino-cli` or PlatformIO.
       - Send desktop notifications, chime sound effects, or trigger external shell commands.
-150. **Multi-Language Embedded Script Interpreters:**
+157. **Multi-Language Embedded Script Interpreters:**
     - Built-in, zero-dependency sandboxed code execution nodes supporting four native interpreters:
       - **Python Interpreter:** Native Python environment via local virtualenv integration, with WebAssembly **Pyodide** fallback for isolated, zero-setup execution on mobile and browser.
       - **JavaScript / TypeScript Interpreter:** High-speed V8 / Deno core engine for desktop, coupled with an ultra-lightweight **QuickJS** sandboxed evaluator for instant event handling.
       - **Lua Interpreter:** High-performance, zero-overhead embedded **Lua 5.4 / LuaJIT** via Rust `mlua` for sub-millisecond automation scripts and tight loops.
       - **POSIX Shell & CLI Bridge:** Sandboxed command node for executing local bash, zsh, or powershell scripts with streaming stdout/stderr parsing.
-151. **Visual Flow Debugger, Payload Peeking & Wire Breakpoints:**
+158. **Visual Flow Debugger, Payload Peeking & Wire Breakpoints:**
     - Interactive inspect bubbles attached to wires showing real-time message payloads as structured JSON or raw bytes.
     - Per-node execution diagnostics: latency metrics (microseconds/milliseconds), invocation counter, error traces, and pause-on-wire breakpoints for step-by-step logic tracing.
-152. **Sub-Flows & Modular Reusable Automation Libraries:**
+159. **Sub-Flows & Modular Reusable Automation Libraries:**
     - Group complex node networks into clean, reusable single-block "Sub-Flow" components with configurable input/output pins.
     - Community library sharing: export and import flow recipes as human-readable JSON/YAML files stored in the project's `flows/` directory or embedded in markdown documents (````flow ... ````).
 
@@ -414,11 +440,17 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 - [ ] Embedded host PTY terminal with multi-tab / split pane support.
 - [ ] Compiled binary and disassembly inspector (`.hex`, `.bin`, `.elf`).
 
-### Phase 6: Version Control & Remote Lab Connectivity
-- [ ] **Git Repository Engine:**
-  - [ ] Interactive commit graph visualization with branch merge trees.
-  - [ ] Fast Branch Switcher dropdown (`Ctrl+B`) with branch creation/deletion.
-  - [ ] Working tree status panel, side-by-side diff viewer, and staging actions.
+### Phase 6: Multi-VCS Hub & Remote Lab Connectivity
+- [ ] **Multi-VCS Repository & Architecture Engine:**
+  - [ ] Git repository core with visual branching graph, staging, stashing, and commit history.
+  - [ ] Jujutsu (`jj`) next-gen engine integration with auto working-copy commits, operation log (`jj op log`), and undo/redo.
+  - [ ] Fossil SCM single-file SQLite database support (`.fossil`) with integrated wiki and bug tracking.
+  - [ ] Sapling (`sl`) and Mercurial (`hg`) smartlog visualization and stacked diffs.
+  - [ ] Subversion (SVN) & Perforce Helix Core (`p4`) binary asset management with exclusive file locking (`svn lock` / `p4 edit`).
+  - [ ] Simultaneous multi-VCS project routing: assign distinct VCS backends to specific project folders (code -> Git/jj, CAD -> SVN/P4, docs -> Fossil).
+  - [ ] Coordinated multi-VCS synchronized commit checkpoint ("Commit All Systems").
+  - [ ] Visual 3D CAD model diffs (color-coded volume overlays) and KiCad schematic/PCB visual layer diffs.
+  - [ ] Fast branch switcher (`Ctrl+B`) and side-by-side diff inspector across all supported systems.
   - [ ] AI-assisted commit message generator.
 - [ ] **Remote Lab (SSH & SFTP):**
   - [ ] Remote host connection manager with auto-reconnect.
@@ -531,7 +563,7 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 | **Code Editor** | Monaco Editor | Industry standard from VS Code; excellent language server support and diff engines. |
 | **Language Server**| Clangd (C/C++) via LSP WebSocket | Fast code navigation, definitions, and errors for embedded firmware. |
 | **Arduino Backend** | `arduino-cli` | Official headless CLI for board/library management, compilation, and flashing. |
-| **Git Engine** | `git2-rs` / `isomorphic-git` | Native performance for visual graph generation, commit diffs, and rapid branch switching. |
+| **Multi-VCS Engines** | `git2-rs`, `jj-lib` (Jujutsu Rust core), `rusqlite` (Fossil), SVN / P4 CLI wrappers | Unified multi-VCS abstraction supporting concurrent Git, jj, Fossil, Sapling, Mercurial, SVN, and P4 repos in one project. |
 | **SSH & SFTP** | `russh` / `ssh2` (Rust) | Native SSH/SFTP client connection, remote terminal PTY, and stream tunnels. |
 | **SSH Key Vault** | `keyring-rs` + AES-256-GCM | Encrypted storage tied to OS-level secure credential storage (libsecret/Keychain). |
 | **Markdown Engine**| Milkdown / TipTap or CodeMirror 6 | Robust live-preview markdown with split synchronized scrolling and interactive widgets. |
