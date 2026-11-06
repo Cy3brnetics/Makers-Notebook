@@ -1,0 +1,468 @@
+# Maker's Notebook — Product Roadmap & Architecture Specification
+
+> A unified, local-first engineering notebook, CAD studio, and lab control bench for makers, hardware hackers, and embedded systems engineers. Blending the fluid documentation of **Obsidian**, developer ergonomics of **VS Code**, live parametric 3D CAD of **OpenSCAD**, and an intelligent **AI-Augmented Document & Script Templating Engine**, all arranged inside an infinite **scrollable tiling window manager** (Niri/MangoWC style) with dedicated project workspaces, a **Universal Download/Upload Transfer Manager**, remote **SSH/SFTP** lab connectivity, an encrypted **SSH Key Vault**, interactive hardware instruments, native **Markdown Mindmaps & Kanban boards**, and **Universal Cross-Platform Deployment** spanning native Desktop, Mobile (iOS/Android), and Self-Hosted Web/Server Docker Containers — engineered from the ground up for **sub-millisecond latency and near-instant responsiveness**.
+
+---
+
+## 1. Vision & Core Philosophy
+
+Physical computing, hardware fabrication, and 3D prototyping suffer from severe tool fragmentation:
+- Firmware code lives in an IDE (VS Code, Arduino IDE, PlatformIO).
+- Enclosures and brackets live in CAD (OpenSCAD, FreeCAD, Fusion 360).
+- Circuit diagrams live in KiCad or web EDA tools.
+- Hardware build logs, pinout tables, and wiring notes live in note apps (Obsidian, Notion).
+- Parts, fasteners, and stock live in spreadsheets or physical bins.
+- Device testing requires separate serial monitors, logic analyzers, SSH clients, SFTP tools, and slicers.
+- Files, datasheets, G-code, and 3D models are scattered across browser download folders.
+- Makers move between workstations: high-powered desktop lab PCs, laptops on the workshop bench, tablets at the 3D printer, and phones when checking part bins.
+
+**Maker's Notebook** unifies this entire workflow into a single cohesive desktop engineering cockpit and ubiquitous mobile/web experience, built around six non-negotiable core tenets:
+1. **Uncompromising, Near-Instant Performance (Zero Latency Mindset):** The primary focus of the entire application is blazing fast speed. Keystroke-to-screen typing latency <8ms, instant tab and ribbon pans, sub-50ms local AI ghost-text completions, multithreaded OpenSCAD/Three.js 60fps viewports, and zero main-thread blocking. The app must never lag or hitch.
+2. **Local-First Standalone Priority with Optional Multi-Device Sync:**
+   - **Standalone-First:** The desktop app and mobile app are 100% complete, fully functional standalone tools that run entirely offline without requiring any server, account, or external daemon.
+   - **Optional Server / Container Sync:** For users who want cross-device synchronization between their Desktop lab PC, laptop, phone, and tablet, an optional self-hosted server container (or sealed lightweight Docker container) can be run to sync state, files, and inventory. However, server hosting is strictly optional and never preferred or required for local operations.
+3. **Local-First & Future-Proof File Standards:** All data lives on your filesystem in open standards (Markdown, SCAD, INO/C++, JSON, SQLite, Git, KiCad). Zero proprietary vendor lock-in.
+4. **Selective Pragmatic Encryption & Encrypted VHD Workspaces:**
+   - **Not Everything Encrypted:** Normal files, code, notes, and CAD designs stay 100% plain, raw files on the host filesystem for frictionless access, raw git branching, and maximum throughput.
+   - **Targeted & Encrypted VHD Options:** Users can selectively encrypt individual sensitive files (keys, credentials, proprietary notes), or mount an **Encrypted Virtual Hard Disk (VHD / LUKS container)** to isolate and work directly inside an encrypted volume for sensitive or NDA projects.
+5. **Scrollable Ribbon Window Manager (Niri / MangoWC Inspired):** Windows, CAD viewers, terminals, and boards tile horizontally across an infinite ribbon without cramped tabs or squished UI, supporting touchpad swipes on desktop and smooth touch gestures on mobile.
+6. **Multi-Project Virtual Desktops:** Isolate different hardware builds into independent workspaces with instant hotkey switching and saved ribbon states.
+7. **Intelligent AI Templating & Document Engine:** Dynamic template syntax with live variable interpolation, document concatenation, and automated AI generation blocks (`{{ ai.prompt(...) }}`) to auto-produce script documentation, test reports, hardware changelogs, and BOM breakdowns.
+8. **Universal Transfer Hub (Download / Upload Manager):** Centralized multi-protocol engine handling G-code uploads to 3D printers, OTA microcontroller updates, SFTP transfers, datasheet grabs, and background downloads with resume support.
+9. **Markdown-Native Visual Intelligence:** Mindmaps and Kanban boards render from and write directly to plain Markdown text files in real time.
+10. **Hardware Bench & Lab Instruments:** Integrated logic analyzer viewer, protocol packet sniffer (I2C/SPI/UART), real-time sensor plotter, oscilloscope bridge, and USB power profiler.
+11. **Dual-Tier AI (Offline Privacy + Cloud Superpowers):** In-app local model for private, offline autocomplete, code generation, and math (via llama.cpp native or WebGPU on browser/mobile), coupled with subscription cloud LLMs (Claude Code, OpenAI, Antigravity) for deep multi-file engineering.
+12. **Physical Reality Awareness:** Integrated component inventory, Gridfinity bin locator, camera QR/barcode scanner on mobile, interactive microcontroller pinouts, and live lab calculators.
+
+---
+
+## 2. System Architecture & Performance Matrix
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                    MAKER'S NOTEBOOK CORE — HIGH-PERFORMANCE ARCHITECTURE                        │
+├─────────────────────────┬──────────────────────────┬────────────────────────────────────────────┤
+│    KNOWLEDGE & NOTES    │      CODE & FIRMWARE     │            3D CAD & FABRICATION            │
+│ • Obsidian-style MD     │ • Monaco Editor engine   │ • OpenSCAD WASM + Multi-worker CSG engine  │
+│ • <8ms keystroke latency│ • Native Arduino CLI     │ • 60fps Three.js WebGPU CAD Viewport       │
+│ • Split-view sync       │ • PlatformIO integration │ • Interactive calipers & measure tape      │
+│ • Bi-directional links  │ • Disassembly / HEX view │ • 3MF / STL / STEP / OBJ 3D viewer         │
+│ • Markdown Mindmaps     │ • Clangd C++ LSP engine  │ • Direct Slicer Export (Prusa, Bambu, Cura)│
+│ • Markdown Kanban       │ • Real-time Serial plot  │ • G-code visualizer & print volume check   │
+├─────────────────────────┴──────────────────────────┴────────────────────────────────────────────┤
+│                    SCROLLABLE TILING RIBBON & PROJECT DESKTOPS (Niri / MangoWC)                 │
+│ • Infinite horizontal panning strip        • Column vertical splits & card tiling              │
+│ • Independent virtual project workspaces   • Touchpad gestures & Super+H/L keyboard hotkeys    │
+├──────────────────────────────────────────┬──────────────────────────────────────────────────────┤
+│    STANDALONE ENGINE & OPTIONAL SYNC     │               HIGH-SPEED INTELLIGENCE LAYER          │
+│ • 100% Offline Standalone Desktop/Mobile │ • Tier 1: Local In-App AI (<50ms autocomplete)       │
+│ • Optional Server / Docker Container     │ • Privacy Firewall (Context boundary & token masks)  │
+│ • Peer-to-Peer Encrypted Sync (P2P/CRDT) │ • Tier 2: Cloud / CLI Chat (Claude, Codex, Gemini)   │
+│ • Background differential sync daemon    │ • Inline Diff Applier & Auto-Commit Generator        │
+├──────────────────────────────────────────┼──────────────────────────────────────────────────────┤
+│    INTELLIGENT AI TEMPLATING ENGINE      │           PHYSICAL BENCH & STOCKROOM INVENTORY       │
+│ • Dynamic variables & file transclusion  │ • Fastener, Filament & Electronics Inventory (BOM)   │
+│ • {{ ai.prompt(...) }} template blocks   │ • Gridfinity QR / Barcode physical bin tracking      │
+│ • Automated script docs & test reports   │ • Logic Analyzer (Sigrok) & I2C/SPI Packet Sniffer   │
+│ • Multi-file synthesis & BOM compiler    │ • KiCad schematic viewer & Engineering Calculators   │
+└──────────────────────────────────────────┴──────────────────────────────────────────────────────┘
+```
+
+---
+
+## 3. Comprehensive Feature Catalog
+
+### 3.1. Zero-Latency Engine & Performance Specifications
+1. **Sub-8ms Keystroke & Typing Latency:** Highly optimized editor pipeline utilizing lightweight native rendering and asynchronous background tokenizers to eliminate any input lag while typing notes or code.
+2. **60 FPS Hardware-Accelerated Viewports:** 3D OpenSCAD preview, STL/3MF rendering, and Niri-style horizontal ribbon scrolling rendered via WebGL/WebGPU with VSync synchronization and zero frame-dropping.
+3. **Multi-Threaded Background CAD Compilation:** OpenSCAD CSG (Constructive Solid Geometry) rendering runs in isolated native worker threads/WebAssembly Web Workers, ensuring the UI, editor, and typing never freeze or stutter during complex 3D model re-renders.
+4. **Near-Instant Local Autocomplete (<50ms):** Specially quantized compact local AI models (e.g. Qwen 0.5B/1.5B via llama.cpp or WebGPU) with aggressive KV cache pre-warming for immediate ghost-text suggestions as you type.
+5. **Instant In-Memory Project Indexing:** SQLite in-memory caching and fast Rust file indexing for instantaneous bi-directional link lookups, fuzzy file searches (`Ctrl+P`), and symbol navigations.
+
+### 3.2. Universal Deployment & Optional Sync Engine (Desktop, Mobile & Server)
+6. **100% Autonomous Standalone Priority:** The desktop and mobile versions are fully autonomous, complete standalone applications. They store data directly on the local filesystem and operate completely offline without requiring any server daemon, database container, or internet connection.
+7. **Native Desktop Standalone (Linux, macOS, Windows):** Compiled via Tauri 2.0 with a lightweight Rust native backend, high-speed filesystem I/O, native USB serial drivers, and embedded PTY shells.
+8. **Native Mobile Standalone (Android & iOS):** Built with Tauri Mobile / Capacitor, offering touch-first navigation, touch swipe ribbon panning, camera-based barcode/QR code inventory scanning, and offline local note/BOM viewing.
+9. **Optional Self-Hosted Server & Sealed Docker Container:**
+   - For users who prefer a centralized setup, an optional single-container Docker image (`ghcr.io/makers-notebook/server:latest` or sealed lightweight container) runs a headless Rust daemon serving the entire UI via web browser over LAN, Tailscale, or WireGuard.
+   - Strictly optional: the app never requires or prefers server hosting.
+10. **Zero-Latency Local-First Sync Engine:**
+    - For multi-device workflows (Desktop lab PC + workbench laptop + mobile parts checker), state and file changes synchronize using non-blocking, optimistic local-first sync (P2P encrypted sync / CRDT / Git remotes).
+    - Changes apply instantly locally without waiting for network confirmation, resolving any remote deltas in the background.
+11. **Multi-User Authentication & Role-Based Access Control (RBAC):** Optional password/passkey/OIDC login when running in server container mode with user roles (*Admin*, *Maker*, *Guest Read-Only*) to protect project files and serial hardware.
+12. **WebAssembly Hardware Shim (WebSerial & WebUSB):** Browser and web container clients connect to lab instruments and microcontrollers using browser WebSerial and WebUSB APIs, or tunnel serial data through the server daemon.
+
+### 3.3. Scrollable Window Manager & Virtual Project Desktops (Niri / MangoWC Inspired)
+13. **Infinite Horizontal Ribbon Layout:** Panes (markdown notes, code files, CAD previews, terminals, SFTP browsers, mindmaps, kanban boards, inventory tables) tile side-by-side along an infinite horizontal layout strip without shrinking.
+14. **Fluid Navigation Gestures & Hotkeys:** Two-finger horizontal trackpad swipe, `Shift + Mouse Wheel`, mobile touch swipe, or keyboard shortcuts (`Super+H/L` or `Alt+Left/Right`) to glide smoothly across the ribbon.
+15. **Dynamic Column Vertical Splitting:** Split any column on the ribbon vertically into stacked sub-tiles (e.g. note on top, serial monitor on bottom).
+16. **Column Resizing & Fullscreen Zoom:** Expand the focused column to full window width with `Super+F` and return to the ribbon layout seamlessly.
+17. **Column Group Reordering:** Drag-and-drop column headers to rearrange tools and documents along the ribbon.
+18. **Multi-Project Virtual Desktops:** Create isolated virtual desktops per project (e.g. `Desktop 1: Drone FC`, `Desktop 2: Macro Keyboard`, `Desktop 3: 3D Printer Enclosure`).
+19. **Workspace State Persistence:** Each virtual desktop remembers its exact ribbon scroll position, open documents, active terminal sessions, and 3D CAD camera angles across app restarts.
+20. **Visual Workspace Overview Map:** Bird's-eye thumbnail strip showing all active virtual desktops and open columns for rapid jumping (`Super+W`).
+
+### 3.4. Clean Project Dashboard & File Engine
+21. **Visual Project Hub & Gallery:** Thumbnail cards for active projects showing 3D model renders, status tags (`Planning`, `Prototyping`, `Testing`, `Done`), and last-modified dates.
+22. **Quick Scratchpad & Sticky Ideas:** Global pop-up scratchpad (`Super+N`) for capturing quick component values, pin numbers, or ideas without creating a formal file.
+23. **Default Micro-Versioning & Time-Machine Slider:** Local delta snapshots taken automatically on file changes, allowing users to scrub back in time via a visual slider.
+24. **Debounced Atomic Auto-Save:** Background file saving with atomic temporary file swapping to prevent data corruption during unexpected power loss.
+25. **Universal Project File Tree:** Unified sidebar showing project markdown notes, firmware source code, CAD assets, datasheets, and schematics in a clean hierarchy.
+26. **Template Library Browser:** Fast picker for pre-built project starters and document generators with categorized tags (*Firmware*, *Mechanics*, *Lab Log*, *Test Report*).
+27. **Selective File & Note Encryption (Pragmatic Zero-Overhead Security):** Normal markdown notes, CAD scripts, firmware sketches, and assets remain 100% open, plain-text files on the host filesystem for frictionless access, raw git branching, and maximum speed. Users can choose to encrypt only specific sensitive files or notes (e.g., proprietary pin mappings, secret credentials, NDA notes) with `#encrypted` frontmatter or right-click lock, decrypted on-the-fly in memory.
+28. **Encrypted Virtual Hard Disk (VHD / Sparse Container) Workspaces:** For confidential hardware builds or commercial client prototypes, users can work directly out of an encrypted virtual disk image (`.vhd`, `.vhdx`, LUKS `.img`, or sparse bundle). When unlocked (via password, offline USB key, or enclave), Maker's Notebook mounts the volume directly as a workspace desktop folder, offering full native performance and Git tracking within the volume. On project close or inactivity timeout, it unmounts and condenses back into an encrypted blob on disk.
+29. **Cross-Project File Browser & Global Omnisearch (`Ctrl+Shift+F`):**
+    - Universal search bar indexing all projects, markdown notes, code files, CAD models, BOM inventory, and tags across every virtual desktop.
+    - High-speed fuzzy search powered by SQLite FTS5 / Rust indexing for instant cross-project asset discovery.
+    - Global file tree panel allowing makers to browse, reference, link (`[[Project-B/note]]`), and borrow assets across projects without switching workspaces.
+30. **Unified Backup Management & Point-in-Time Snapshot Recovery:**
+    - Dedicated Backup & Snapshot Manager to create, label, export, and restore full project or multi-project archives (`.tar.zst` / `.zip`).
+    - Configurable automatic pre-action snapshots (e.g., auto-snapshot before firmware flash, Git merge, or major CAD refactor).
+    - Point-in-time recovery timeline: restore a project to any historical milestone with a single click while preserving subsequent snapshots.
+
+### 3.5. Intelligent AI-Augmented Templating & Report Engine
+31. **Dynamic Variable Interpolation:** Clean Jinja/Handlebars-style template variables (`{{ project.name }}`, `{{ date.iso }}`, `{{ git.branch }}`, `{{ author.name }}`).
+32. **Interactive User Input Form Generation:** When generating a template, variables like `{{ input.target_voltage | prompt("Target Voltage (V)") }}` or `{{ input.mcu_choice | select(["ESP32-S3", "RP2040", "STM32"]) }}` dynamically create an input modal form to configure values before generation.
+33. **Embedded AI Execution Blocks (`{{ ai.prompt(...) }}`):** Embed inline AI prompts directly within templates. When the template is instantiated, the selected model (Local or Cloud) executes the prompt and substitutes the response into the output file.
+34. **Multi-File Context Transclusion (`{{ file.read(...) }}`):** Read and concatenate arbitrary files, notes, or code snippets into the prompt context (e.g., combine `main.cpp` and `config.h` into an AI documentation prompt).
+35. **Glob Multi-File Aggregation (`{{ files.match(...) }}`):** Aggregate multiple files matching wildcards (e.g., `src/*.py` or `docs/logs/*.md`) to feed into a project-wide summary prompt.
+36. **Automated Firmware Script Documentation Generator:** Pre-built template that ingests a firmware sketch/script, extracts functions, pin configurations, and dependencies, and auto-generates markdown API documentation with pinout tables.
+37. **Automated Hardware Test & Quality Report Generator:** Template combining serial log recordings, multimeter/logic analyzer CSV captures, and user notes to synthesize a structured engineering test report.
+38. **Automated Firmware & CAD Changelog Generator:** Template that analyzes `git log` diffs and updated SCAD parameters to write human-readable release notes for 3D printed iterations and firmware revisions.
+39. **Project BOM Synthesis Template:** Ingests KiCad schematic parts, 3D print filament usage, and fasteners from the project folder to compile a consolidated Bill of Materials with unit pricing.
+40. **Model Tier Selector per Template Block:** Specify whether an AI block runs via fast offline Local AI or heavyweight Cloud AI (e.g., `{{ ai.prompt("Summarize this log", engine="local") }}` vs. `{{ ai.prompt("Perform comprehensive security and pin collision audit", engine="cloud") }}`).
+41. **Interactive Template Playground & Live Dry-Run Preview:** Live preview pane showing rendered output with real-time prompt token cost estimate and cache controls before committing the generated file to disk.
+
+### 3.6. Markdown Note System & Split-Window Editing
+42. **Synchronized Dual-Pane Split:** Side-by-side editing of raw Markdown source and live rendered preview with synchronized smooth scrolling.
+43. **Dual-Note Comparative Split:** Open two independent markdown notes side-by-side in a single column (e.g., active build log next to component datasheet notes).
+44. **Bi-Directional Wiki-Links & Backlink Panel:** Link notes using `[[Page Name]]` with automatic backlink discovery and visual graph linking.
+45. **Block Embeds & Transclusions:** Embed specific headings or blocks from one note into another using `![[Note#Heading]]`.
+46. **Interactive Task Checklists:** Clickable `- [ ]` markdown checkboxes that update underlying text and feed into project progress gauges.
+47. **KaTeX Mathematical Formula Rendering:** Full LaTeX math support (`$...$` and `$$...$$`) for electronics equations and thermal formulas.
+48. **Mermaid Diagram Generator:** In-note rendering of flowcharts, state machines, sequence diagrams, and hardware timing charts.
+49. **Embedded Rich Media Viewer:** Direct embedding of PDF datasheets, MP4 build videos, voice notes, and interactive web iframes.
+
+### 3.7. Markdown-Native Visual Workspaces: Mindmaps & Kanban
+50. **Bi-Directional Markdown Mindmaps:** Transform indented Markdown bullet lists into an interactive, zoomable node tree where node edits update the `.md` file in real time.
+51. **Interactive Mindmap Canvas Controls:** Smooth canvas panning, zooming, branch folding/unfolding, and drag-and-drop node hierarchy restructuring.
+52. **Mindmap Node Badges:** Attach wiki-links, color tags, hardware SKUs (`@part-sku`), and thumbnail previews to mindmap nodes.
+53. **Mindmap Vector Export:** 1-click export of the mindmap to high-resolution SVG, PNG, or printable PDF.
+54. **Markdown-Native Kanban Boards:** Plain-text Markdown backing where headings (`## Backlog`, `## In Progress`, `## Done`) become columns and `- [ ]` tasks become cards.
+55. **Drag-and-Drop Card Manipulation:** Drag cards across columns to automatically rewrite heading levels in the underlying Markdown document.
+56. **Kanban Card Metadata Chips:** Due dates, priority chips (Low, Medium, High, Critical), linked notes (`[[BOM-Spec]]`), CAD attachments, and sub-task checklists with progress bars.
+57. **1-Click View Toggle:** Instant toggle between visual drag-and-drop Kanban view and raw Markdown text editor.
+58. **Multi-Project Task Aggregator:** Global task board aggregating open checkboxes across all project notes on a virtual desktop.
+
+### 3.8. Universal Download & Upload Transfer Manager
+59. **Central Multi-Protocol Transfer Hub:** Unified progress tray and full-height ribbon panel monitoring all inbound and outbound file transfers.
+60. **3D Printer Network Dispatch:** Direct wireless G-code/3MF dispatch to **Moonraker/Klipper**, **OctoPrint**, **PrusaLink**, and **Bambu Lab (MQTT/FTP)** with an optional "Upload and Start Print" trigger.
+61. **Wireless Microcontroller OTA Flashing:** Over-The-Air firmware flashing over Wi-Fi for ESP32/ESP8266 (ArduinoOTA / ElegantOTA) and Raspberry Pi Pico W.
+62. **SFTP / SCP Batch File Transfer:** Multi-file queue for remote SBCs and lab servers with auto-resume and conflict handling (Overwrite, Rename, Skip).
+63. **Datasheet & 3D Asset Downloader:** 1-click download of PDF datasheets and STEP/STL files straight into project folders from component distributor links.
+64. **Chunked HTTP/HTTPS Accelerated Downloader:** Multi-part segmented downloads with pause/resume support and automatic SHA256 checksum verification.
+65. **Background Board Toolchain Downloader:** Background downloading and extraction of heavy Arduino/PlatformIO toolchains without blocking the editor UI.
+66. **Post-Transfer Automation Hooks:** Configurable actions on transfer completion (e.g., auto-open in editor, switch to serial monitor, or execute test commands).
+
+### 3.9. First-Class Arduino & Embedded Toolchain
+67. **Native Arduino Sketch Support:** First-class editing and structure handling for `.ino`, `.cpp`, `.h` sketches and multi-tab sketch folders.
+68. **Integrated `arduino-cli` Backend:** Headless compilation, flashing, and board core management embedded natively.
+69. **Visual Board & Port Selectors:** Prominently placed toolbar dropdowns with automatic hardware detection and USB device names.
+70. **Integrated Board Manager:** Graphical search, installation, and updating of board cores (AVR, ESP32, RP2040, STM32, SAMD, Teensy).
+71. **Integrated Library Manager:** Search and 1-click install libraries from the official Arduino Library registry.
+72. **One-Click Verify & Upload:** Instant compile and flash buttons with clean diagnostic logs and error highlighting.
+73. **Smart Serial Handoff:** Automatically closes and releases the serial port connection to the Serial Monitor during sketch upload, then immediately reconnects once flashing completes.
+74. **PlatformIO Integration:** Optional detection and runner for `platformio.ini` projects (`pio run`, `pio run -t upload`).
+75. **Clangd C/C++ LSP Support:** Fast code navigation, jump to definition, symbol search, and semantic error checking for embedded C/C++.
+76. **Compiled Binary & Disassembly Inspector:** Built-in viewer for compiled `.hex`, `.bin`, and `.elf` files with symbol size tree and disassembly preview.
+
+### 3.10. Git Repository Browser, Fast Branch Switcher & Version Control
+77. **Interactive Visual Commit Graph:** Branching tree visualization displaying commit history, forks, merges, tags, authors, and timestamps.
+78. **Fast Branch Switcher (`Ctrl+B`):** Quick dropdown and fuzzy search picker to switch branches with a single keystroke.
+79. **Rapid Branch Management:** Instant branch creation, checkout, rename, and local/remote branch deletion from the UI.
+80. **Side-by-Side Diff Inspector:** Visual side-by-side and inline diffs for working tree modifications.
+81. **Visual Staging & Stash Manager:** 1-click stage/unstage buttons, chunk staging, and stash/pop management.
+82. **AI Commit Message Generator:** Local AI button to inspect staged diffs and generate concise Conventional Commit messages.
+83. **Git Sync Status Indicators:** Real-time push/pull counters showing commits ahead/behind upstream remotes.
+
+### 3.11. Remote Lab: SSH, SFTP Browser & Encrypted SSH Key Vault
+84. **Remote Target Manager:** Quick-connect profile list for lab machines: Raspberry Pis, 3D printer hosts, Home Assistant nodes, and remote VPS instances.
+85. **Embedded SSH Terminal Panes:** Interactive SSH terminal panes running directly on the horizontal ribbon.
+86. **SFTP Remote Explorer & Live Editing:** Remote directory tree with drag-and-drop file transfers and direct in-place editing of remote configs (e.g. `printer.cfg`) in Monaco with automatic background sync.
+87. **Encrypted SSH Key Vault:** Secure key storage integrated with the OS Keychain (`libsecret` on Linux, Apple Keychain on macOS, Credential Manager on Windows) or master AES-256-GCM vault.
+88. **Key Generation & Import:** Generate Ed25519 or RSA-4096 keys directly in-app, or import existing keys from `~/.ssh/`.
+89. **1-Click Public Key Deployment:** Copy public keys to clipboard or deploy via automated `ssh-copy-id` to remote lab machines.
+90. **Per-Host Key Association:** Automatically binds the correct key to specific SSH hosts, SFTP connections, and Git remotes.
+91. **SSH Port Forwarding & Tunnel Helper:** Configure local port forwards with one toggle (e.g., forward port `7125` for Klipper API or port `80` for web dashboards).
+
+### 3.12. Parametric CAD & 3D Fabrication Studio (OpenSCAD & Beyond)
+92. **Live Parametric 3D Viewport:** Real-time live preview rendering OpenSCAD (`.scad`) models using WebAssembly/native backend.
+93. **Interactive Parameter Customizer:** Automatically parses OpenSCAD variables/customizer comments to generate UI sliders, dropdowns, and toggles in a side panel.
+94. **Measurement Calipers & Inspection Tools:** Interactive 3D point-to-point distance measurement, bounding box overlays, and cross-section cut-planes.
+95. **Multi-Format 3D Model Viewer:** Native viewer for STL, 3MF, STEP, and OBJ files with wireframe and shading options.
+96. **One-Click Slicer Export & Launch:** Export to STL/3MF and trigger external slicers (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura) via hotkey.
+97. **Built-in G-Code Previewer:** Visual layer-by-layer G-code toolpath inspection with print time and filament usage estimates.
+98. **Print Volume Bounds Checker:** Visual warning if a 3D model exceeds the build dimensions of the configured 3D printer profile.
+99. **OpenSCAD Community Library Manager & GitHub Registry:**
+    - Integrated library browser and package manager aggregating the official OpenSCAD libraries catalog ([openscad.org/libraries.html](https://openscad.org/libraries.html)), curated GitHub repositories, and custom Git URLs.
+    - 1-click search, install, update, and dependency resolution into the project's local `libraries/` directory or global OpenSCAD library path.
+    - First-class support for essential community libraries:
+      - **General CAD Frameworks:** **BOSL & BOSL2** (Belfry OpenSCAD Library v2), **NopSCADlib** (comprehensive vitamins, fasteners, bearings, steppers, extrusions), **dotSCAD**, **UB.scad**, **BOLTS**, **Functional OpenSCAD**.
+      - **Enclosures & Project Boxes:** **YAPP Generator** (Yet Another Parametric PCB Enclosure), **Mark's Enclosure Helper**, snap-fit lids, and PCB standoffs.
+      - **Fasteners, Threads & Mechanics:** **Catch'n'Hole** (nut catches and screw countersinks), **threads.scad** (standard ISO/UTS screw threads, augers, lead screws), **LEGO.scad / Technic.scad**, **STEMFIE**.
+      - **Rounding & Geometry Tools:** **Round-Anything** (fillets, chamfers, polyrounds), **Smooth Primitives**, **Pathbuilder**, **Altair's 2D Library**.
+      - **Workshop Storage:** **Gridfinity Ecosystem** (Gridfinity-Rebuilt, Gridfinity-Extended).
+100. **Library Introspection, Code Autocomplete & Hover Docs:**
+    - Monaco editor automatically scans and indexes installed OpenSCAD libraries.
+    - Typing `include <...>` or `use <...>` enables instant autocomplete for library modules, functions, parameters, and default values.
+    - Interactive hover documentation showing module signatures, parameter types, and example snippets directly in the editor.
+    - Parameter Customizer automatically populates UI sliders and dropdowns for imported library variables.
+101. **Bundled Offline Core Libraries:**
+    - Essential standard libraries (BOSL2, NopSCADlib vitamins, Round-Anything, Catch'n'Hole, Gridfinity) are pre-bundled offline for instant zero-install modeling on desktop and mobile without requiring internet access.
+
+### 3.13. Dual-Tier AI Integration & Privacy Firewall
+102. **Embedded Local Inference Engine:** In-app local model runner (llama.cpp / WebGPU / ONNX runtime) running entirely within the desktop application, mobile app, or browser without requiring external daemons.
+103. **Model Weight & Autocomplete Selector:** Granular dropdown to select active models specifically for inline autocomplete (e.g., Qwen-2.5-Coder 0.5B/1.5B/7B, DeepSeek-Coder, Gemma-2B, StarCoder2, or custom imported GGUF/ONNX weights).
+104. **Inline Ghost-Text Autocomplete:** Fast, low-latency offline code and markdown autocompletion with aggressive KV-cache pre-warming.
+105. **Response Time Telemetry & Latency Logger:** Real-time metrics tracking time-to-first-token (TTFT), tokens-per-second (TPS), and total round-trip generation latency for every autocomplete query, displayed in a status bar sparkline or benchmark panel.
+106. **Hardened Encrypted Response Vault & Bulletproof Key Isolation (Anti-Scraping Defense):**
+    - **Threat Model & Anti-Targeting Architecture:** Hackers and scrapers increasingly target developers' machines to harvest proprietary model responses, confidential engineering prompts, and training data from cutting-edge frontier models (Claude, Codex, Antigravity). The response vault is engineered with defense-in-depth to ensure data remains impenetrable even if the host machine or project files are accessed.
+    - **Authenticated Strong Encryption at Rest:** Database encrypted at rest using authenticated **ChaCha20-Poly1305** or **AES-256-XTS** with per-record salt, combined with high-ratio **Zstandard (zstd)** compression to minimize storage footprint.
+    - **Air-Gapped & Offline Key Isolation:**
+      - *Offline Master Key / Physical Token:* Option to store the master decryption key exclusively on an offline removable physical USB key, FIDO2 / YubiKey hardware token (HMAC-SHA1 / PIV / PKCS#11), or purely in user memory via an **Argon2id** memory-hard passphrase (never written to disk or swap).
+      - *Isolated VM / MicroVM Enclave Key Daemon:* Option to isolate the cryptographic key store and encryption/decryption routines inside a dedicated, isolated microVM (e.g., Firecracker / QEMU / hypervisor enclave) or hardware enclave (TPM 2.0, Apple Secure Enclave, Android StrongBox). The host application requests decryption of records via a strictly authenticated IPC socket without ever holding the raw master private key in host memory.
+    - **Volatile Memory Protection & Zeroization:** All decrypted plaintexts and ephemeral session keys reside in protected, pinned memory regions (`mlock` to prevent paging to swap/hibernation files) and are aggressively scrubbed using Rust's `zeroize` on drop.
+    - **Emergency Zeroize Panic Switch:** 1-click or hotkey command to instantly zeroize all decryption keys in memory and lock the vault, requiring physical offline key re-insertion or passphrase re-entry.
+    - **Strict Data Sovereignty:** Zero telemetry, zero external network transmission, and configurable auto-purge retention policies (e.g., 24h, 7 days, 30 days, or on-demand shredding).
+107. **Local Quick Utility Transformations:** Convert raw text to BOM tables, decode resistor color codes, fix syntax errors, and generate commit messages.
+108. **Privacy Firewall & Context Boundary Modal:** Granular configuration modal defining what data can touch the local model (restrict to line, block, active file, or open files).
+109. **Sensitive File Masking & Blacklists:** Automatic exclusion patterns preventing sensitive files (`.env`, private keys, API secrets, password notes) from ever entering the AI context.
+110. **Live AI Payload Inspector:** Real-time inspector window showing the exact token payload and context window sent to the model.
+111. **Subscription Cloud AI Chat Panel:** Dedicated conversational side-panel connecting to user subscriptions (Claude Code, OpenAI Codex, Antigravity/Gemini).
+112. **Context Attachment Chips:** Tag items explicitly into AI chat queries (`@file`, `@cad-model`, `@bom`, `@terminal`, `@git-diff`, `@schematic`).
+113. **Interactive Inline Diff Reviewer:** Cloud AI proposed code edits appear as side-by-side or inline diffs with "Accept", "Reject", or "Edit" controls.
+114. **Dual Human & AI Work Environments (Synchronized Sandboxes & Worktrees):**
+    - AI agents operate in isolated, independent work environments (ephemeral Git worktrees or isolated sub-workspace sandboxes) so background agents never disrupt the human maker's active cursor, typing flow, or open files.
+    - Synchronized live diff monitor and merge inspector on the horizontal ribbon: review AI agent changes, CAD parameter tweaks, or firmware patches side-by-side with 1-click merge, reject, or partial cherry-pick.
+115. **Non-Intrusive & Optional AI Metadata & Tagging Layer:**
+    - AI agents can auto-generate semantic tags, version notes, file summaries, and changelog annotations stored in clean sidecar files (`.maker/ai/`) or metadata overlays.
+    - **Strict User Opt-Out & Toggleable Visibility:** If the user prefers a clean workspace without AI annotations, AI tags and notes can be toggled invisible or completely disabled with one switch (`ai_metadata: false`), keeping files 100% human-authored and pristine.
+
+### 3.14. Host Terminal, USB Serial Lab & Hardware Instruments
+116. **Embedded Host PTY Terminal:** Embedded terminal emulator (`xterm.js`) supporting native host shells (`bash`, `zsh`, `powershell`) with tabs and splits.
+117. **Native USB Serial Monitor:** Serial communication with baud rate selector, DTR/RTS toggles, line ending choices, and timestamped logging (with WebSerial fallback on browser).
+118. **Multi-Channel Real-Time Serial Plotter:** Live 2D graphs plotting streaming sensor values (temperature, accelerometer, ADC) with zoom and pause controls.
+119. **Data Logger & CSV Export:** Stream serial telemetry directly into CSV files or timestamped markdown tables in project notes.
+120. **Logic Analyzer Visualizer (Sigrok / PulseView bridge):** Embedded visualizer for digital signal captures from low-cost USB logic analyzers.
+121. **Bus Packet Sniffer (I2C / SPI / UART / CAN):** Protocol decoder displaying decoded bus packets, device addresses, and ACK/NACK status frames.
+122. **Oscilloscope Bridge:** Interface for popular DIY and benchtop USB oscilloscopes to capture and embed waveform screenshots directly into lab notes.
+123. **USB Power Delivery & Current Profiler:** Monitor voltage/current draw over time from supported smart power supplies and USB meters.
+
+### 3.15. Material & Hardware Stockroom Inventory (BOM Engine)
+124. **Digital Component Stockroom:** Database for electronic components, fasteners, and fabrication materials.
+125. **Fastener Catalog:** Metric/Imperial specs (M2, M3, M4 socket heads, nuts, heat-set inserts, washers) with thread pitch and length filters.
+126. **Filament & Resin Spool Manager:** Track filament types (PLA, PETG, TPU, ABS, CF-Nylon), brand, color, remaining spool weight, and optimal print temperatures.
+127. **Electronics & Microcontroller Catalog:** Microcontrollers, ICs, passives, sensors, and breakout boards with pin counts, package types, and operating voltages.
+128. **Dynamic Project BOM (Bill of Materials) Engine:** Link inventory items directly into markdown project notes using `@part-sku` with automated total build cost calculations.
+129. **Stock Allocation & Deduction:** Automatically reserve or deduct parts when a project transitions from `Prototype` to `Built`.
+130. **Distributor Reorder Links:** One-click search and reorder links for DigiKey, Mouser, Adafruit, SparkFun, AliExpress, and McMaster-Carr.
+131. **Physical Bin Indexer (Gridfinity Support):** Map components to physical storage drawer locations (e.g., `Rack A -> Drawer 2 -> Bin 4`).
+132. **Camera QR & Barcode Scanner (Mobile & Desktop):** Scan physical bin labels directly using your smartphone camera or USB webcam for instant stock lookup and deduction.
+
+### 3.16. Maker Tools & Lab Bench Helpers
+133. **Interactive Electronic Calculators:** Built-in interactive calculators for Ohm's law, voltage dividers, LED current-limiting resistors, and battery life estimation.
+134. **Stepper Motor & 3D Printer Calculator:** Compute steps/mm based on belt pitch, pulley tooth count, lead-screw pitch, and microstepping settings.
+135. **PCB Trace Width & Current Capacity Calculator:** Calculate internal/external copper trace dimensions based on IPC-2152 standards.
+136. **RF & Antenna Length Calculator:** Quick calculations for quarter-wave and dipole antenna lengths for 433MHz, 868MHz, 915MHz, and 2.4GHz Wi-Fi.
+137. **Interactive MCU Pinout Explorer:** Visual pinout cheatsheets for ESP32-S3, RP2040, Arduino Nano, and STM32 with searchable pin functions (PWM, ADC, I2C, SPI).
+138. **Datasheet PDF Quick-Annotator:** Built-in PDF reader with text search, pin diagram bookmarking, and snippet clipping into notes.
+139. **KiCad Schematic & PCB Viewer:** Native read-only preview of KiCad schematics (`.kicad_sch`) and PCB layouts (`.kicad_pcb`) with interactive BOM highlighting.
+140. **3D Printer Telemetry Bar:** Live MQTT/Moonraker status widget in the application header showing nozzle/bed temperatures, print progress percentage, and webcam snapshot.
+
+---
+
+## 4. Phased Development Roadmap
+
+### Phase 1: Core Shell, Zero-Latency Window Manager & File Engine
+- [ ] Application architecture setup (Tauri 2.0 desktop wrapper with native Rust bridges).
+- [ ] **Scrollable Tiling Window Manager (Niri/MangoWC style):**
+  - [ ] High-performance horizontal ribbon layout engine (<8ms input latency, 60fps pan).
+  - [ ] Smooth two-finger trackpad, mouse wheel, and touch gesture panning.
+  - [ ] Vertical column splitting for stacked sub-panes.
+  - [ ] Column fullscreen expansion (`Super+F`) and drag-to-reorder.
+  - [ ] Multi-project Virtual Desktops with independent ribbon scroll states and hotkey switching (`Super+1..9`).
+- [ ] Central Project Dashboard (project creation, recent files, template selection).
+- [ ] Local filesystem storage engine with safe file watcher (standard raw file access).
+- [ ] **Selective Encryption & Encrypted VHD Container Support:**
+  - [ ] Per-note/per-file selective encryption lock with `#encrypted` frontmatter.
+  - [ ] Encrypted Virtual Hard Disk (VHD / LUKS container) volume creation, mounting, and auto-lock on inactivity.
+- [ ] **Cross-Project File Browser, Omnisearch & Backup Management:**
+  - [ ] Universal cross-project search bar (`Ctrl+Shift+F`) with SQLite FTS5 / Rust indexing.
+  - [ ] Global file tree across all project virtual desktops.
+  - [ ] Dedicated Backup & Snapshot Manager with `.tar.zst` export and point-in-time recovery.
+- [ ] Default debounced auto-save mechanism with atomic write protections.
+- [ ] Snapshot micro-versioning engine (local delta history with visual time-machine slider).
+- [ ] Markdown editor core with split-window source/preview and synchronized scroll.
+
+### Phase 2: Visual Workspaces: Markdown Mindmaps & Kanban
+- [ ] **Markdown-Native Mindmap Engine:**
+  - [ ] Parser/generator converting Markdown bullet lists & headings to visual node tree.
+  - [ ] Interactive canvas with zoom, pan, node drag-and-drop, and branch folding.
+  - [ ] Real-time bi-directional sync with underlying `.md` file.
+  - [ ] Node styling, wiki-links, SKU tags, and vector SVG/PNG export.
+- [ ] **Markdown-Native Kanban Boards:**
+  - [ ] Headings-to-columns (`## Backlog`, `## In Progress`, `## Done`) and task card parser.
+  - [ ] Drag-and-drop card UI with reordering and column transfers.
+  - [ ] Card metadata chips (due dates, priority, sub-task checklists, `@part` tags).
+  - [ ] 1-click toggle between Kanban board and raw Markdown editor.
+  - [ ] Multi-project global task aggregator on virtual desktops.
+
+### Phase 3: Intelligent AI-Augmented Templating Engine
+- [ ] Template parser with Jinja/Handlebars syntax for variables (`{{ project.name }}`).
+- [ ] Interactive input form generator (`{{ input.field | prompt(...) }}`).
+- [ ] Multi-file reading & transclusion helpers (`{{ file.read("src/main.cpp") }}`).
+- [ ] Embedded AI prompt execution engine (`{{ ai.prompt("prompt text", engine="local"|"cloud") }}`).
+- [ ] Built-in templates: Firmware script docs, hardware test report, Git changelog, and BOM compiler.
+- [ ] Live template playground with token cost estimation and dry-run preview.
+
+### Phase 4: Universal Download & Upload Transfer Manager
+- [ ] Central transfer queue UI with active, completed, and failed tasks.
+- [ ] Chunked HTTP/HTTPS downloader with pause/resume and SHA256 checksums.
+- [ ] 3D printer network upload client (Moonraker/Klipper, OctoPrint, PrusaLink, Bambu MQTT/FTP).
+- [ ] Microcontroller wireless OTA flashing runner (ESP-OTA / ElegantOTA).
+- [ ] SFTP background upload/download queue with auto-retry and conflict resolution.
+- [ ] 1-click datasheet and 3D asset grabber from web links.
+- [ ] Notification and audio completion alerts with post-transfer hooks.
+
+### Phase 5: Embedded Code Studio & Arduino Toolchain
+- [ ] Monaco code editor integration with multi-language syntax highlighting and keybindings.
+- [ ] **First-Class Arduino Integration:**
+  - [ ] `arduino-cli` binary detection and embedded runner.
+  - [ ] Board & Port selector UI with automatic hardware detection.
+  - [ ] Board Manager & Library Manager index search and installer.
+  - [ ] One-click Verify & Upload workflow.
+  - [ ] Smart upload serial port lock/release handoff.
+- [ ] Clangd C/C++ LSP integration for embedded navigation and error diagnostics.
+- [ ] PlatformIO project detection and task runner.
+- [ ] Embedded host PTY terminal with multi-tab / split pane support.
+- [ ] Compiled binary and disassembly inspector (`.hex`, `.bin`, `.elf`).
+
+### Phase 6: Version Control & Remote Lab Connectivity
+- [ ] **Git Repository Engine:**
+  - [ ] Interactive commit graph visualization with branch merge trees.
+  - [ ] Fast Branch Switcher dropdown (`Ctrl+B`) with branch creation/deletion.
+  - [ ] Working tree status panel, side-by-side diff viewer, and staging actions.
+  - [ ] AI-assisted commit message generator.
+- [ ] **Remote Lab (SSH & SFTP):**
+  - [ ] Remote host connection manager with auto-reconnect.
+  - [ ] Integrated SSH terminal panes embedded in the ribbon.
+  - [ ] SFTP remote file browser with transparent live editing in Monaco.
+  - [ ] SSH Port forwarding tunnel configuration (Klipper, OctoPrint, Node-RED).
+- [ ] **Encrypted SSH Key Vault:**
+  - [ ] OS keychain / encrypted master key store integration.
+  - [ ] Ed25519/RSA key generator and key importer.
+  - [ ] 1-click "Copy Public Key" and `ssh-copy-id` deployment helper.
+  - [ ] Per-host and per-git remote key association.
+
+### Phase 7: Parametric CAD Live Preview (OpenSCAD & 3D Engine)
+- [ ] 3D WebGL/WebGPU Three.js viewport integration (60fps, orbit controls, shading modes, grid plane).
+- [ ] Multi-threaded OpenSCAD WebAssembly / worker rendering pipeline for `.scad` files.
+- [ ] Parameter Customizer panel (automatic extraction of SCAD variables into UI widgets).
+- [ ] **OpenSCAD Library Manager & Community Registry:**
+  - [ ] Browser and installer for official OpenSCAD libraries catalog ([openscad.org/libraries.html](https://openscad.org/libraries.html)) and GitHub repos.
+  - [ ] Pre-bundled offline core libraries (BOSL2, NopSCADlib, Round-Anything, Catch'n'Hole, Gridfinity).
+  - [ ] Monaco LSP module introspection, autocomplete, and hover documentation.
+- [ ] 3D model loaders for STL, 3MF, STEP, and OBJ with wireframe and measurement calipers.
+- [ ] One-click slicer export actions (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura).
+- [ ] Layer-by-layer G-code toolpath visualizer and print volume bounds checker.
+
+### Phase 8: Dual-Tier AI (Sub-50ms Local In-App Engine & Cloud AI Hub)
+- [ ] In-app local model inference runtime with KV-cache pre-warming (llama.cpp native / WebGPU).
+- [ ] User model selector for inline autocomplete (compact GGUF/ONNX weights).
+- [ ] Real-time response time metrics logger (Time-To-First-Token, tokens/sec, round-trip latency).
+- [ ] **Hardened Encrypted Response Vault & Key Isolation:**
+  - [ ] ChaCha20-Poly1305 / AES-256-XTS authenticated encryption with Zstandard compression.
+  - [ ] Air-gapped / offline master key storage (removable USB key, FIDO2/YubiKey, Argon2id passphrase).
+  - [ ] Isolated MicroVM / Enclave key daemon (Firecracker / TPM 2.0 / Apple Secure Enclave / Android StrongBox).
+  - [ ] Memory locking (`mlock`), zeroization on drop (`zeroize`), and emergency zeroize panic switch.
+  - [ ] Searchable encrypted history log and automatic retention/shredding policies.
+- [ ] Sub-50ms ghost-text code and markdown autocompletion.
+- [ ] Model management UI: download, select, and benchmark local GGUF/ONNX weights.
+- [ ] Privacy & Data Context Firewall modal (context radius, token budget, exclusion patterns, inspection log).
+- [ ] Sensitive file blacklist engine (`.env`, SSH keys, password notes).
+- [ ] AI Chat panel supporting subscription APIs (Claude Code, OpenAI Codex, Antigravity/Gemini).
+- [ ] Context attachment badges (`@file`, `@terminal`, `@part`, `@git-diff`, `@kanban`, `@schematic`) and inline diff applier.
+- [ ] **Dual Human & AI Work Environments & Metadata Layer:**
+  - [ ] Ephemeral worktree / sandbox isolation for background AI agents.
+  - [ ] Synchronized side-by-side diff monitor and merge inspector on the ribbon.
+  - [ ] Optional non-intrusive AI metadata sidecars (`.maker/ai/`) with 1-click hide/disable toggle.
+
+### Phase 9: Material & Hardware Inventory Management
+- [ ] Inventory database schema (SQLite/local JSON) for components, fasteners, and materials.
+- [ ] Stockroom visual dashboard (category tree, search, filter, stock thresholds).
+- [ ] Fastener specs and filament spool tracking module.
+- [ ] Dynamic Project BOM component: link parts to markdown notes, calculate build cost, track reserves.
+- [ ] Mobile camera barcode & QR code scanner integration (Gridfinity bin lookup).
+- [ ] Parts vendor export (CSV / copyable BOM for DigiKey/Mouser cart import).
+
+### Phase 10: Hardware Lab Bench & Test Instruments
+- [ ] Native USB Serial monitor with auto-baud detection, line ending control, and timestamping (WebSerial for browser).
+- [ ] Real-time multi-channel Serial Plotter for sensor streaming and diagnostics.
+- [ ] Logic analyzer viewer (Sigrok / PulseView integration).
+- [ ] Bus packet sniffer for I2C, SPI, UART, and CAN protocols.
+- [ ] Oscilloscope waveform capture bridge and USB power profiler.
+- [ ] Built-in interactive maker calculators (Ohm's law, voltage dividers, steps/mm, LED resistors, trace width, RF antenna).
+- [ ] Interactive MCU pinout overlays and embedded PDF datasheet reader.
+- [ ] KiCad schematic and PCB layout viewer with interactive BOM cross-probing.
+- [ ] 3D printer telemetry status widget (Moonraker / OctoPrint / Bambu MQTT).
+
+### Phase 11: Standalone Mobile & Optional Server Container / Sync
+- [ ] **Mobile Standalone App (Android & iOS):**
+  - [ ] Touchscreen responsive ribbon navigation and bottom-sheet controls.
+  - [ ] Mobile camera barcode scanner for bin management.
+  - [ ] 100% offline local SQLite/Markdown cache.
+- [ ] **Optional Server / Sealed Container Setup:**
+  - [ ] Lightweight sealed Docker container (`linux/amd64`, `linux/arm64` for Raspberry Pi).
+  - [ ] Ultra-low RAM footprint (~25MB) Rust web server serving PWA client over HTTP/HTTPS.
+  - [ ] WebSerial / WebUSB shims and remote serial proxying.
+  - [ ] Multi-user auth & role-based access control.
+- [ ] **Optimistic Local-First Sync Daemon:**
+  - [ ] Non-blocking background sync between Desktop, Mobile, and optional Server container with conflict-free delta resolution.
+
+---
+
+## 5. Technology Stack Recommendations
+
+| Component | Recommended Technology | Rationale |
+| :--- | :--- | :--- |
+| **Desktop Framework** | Tauri 2.0 (Rust + Web) | Small binary size (~15MB), low memory footprint, sub-millisecond native Rust speed for serial ports, SSH, transfers & filesystems. |
+| **Mobile Framework** | Tauri 2.0 Mobile (Android / iOS) | Shared web frontend with native mobile camera, filesystem, and touch gesture APIs. |
+| **Optional Server / Docker** | Rust (`axum` / `tokio`) Docker container | Ultra-low RAM footprint (~25MB), high concurrency, serves browser frontend with zero external dependencies. |
+| **Window Manager** | Custom Virtual Ribbon (Niri-inspired CSS/Canvas) | Implements infinite horizontal strip scrolling with columns and vertical sub-splits for mouse, trackpad, and touch. |
+| **UI Framework** | React / Solid.js + Tailwind CSS | Fast rendering for dense toolbars, flexible dockable panels, and rich custom controls. |
+| **Templating Engine**| Minijinja (Rust) / Handlebars | Fast, secure sandboxed templating engine supporting custom async filters and functions (`ai.prompt`). |
+| **Transfer Engine** | Native Rust async streams (`reqwest`, `ssh2`, `tokio`) | High-throughput chunked transfers, low CPU overhead, pause/resume support. |
+| **Visual Mindmap** | Markmap / React Flow / d3-hierarchy | Transforms standard indented markdown lists and headings into interactive, zoomable SVG/canvas mindmaps. |
+| **Kanban Engine** | dnd-kit / Pragmatic Drag and Drop | High-performance drag-and-drop card UI reading from and writing to Markdown headings/lists. |
+| **Code Editor** | Monaco Editor | Industry standard from VS Code; excellent language server support and diff engines. |
+| **Language Server**| Clangd (C/C++) via LSP WebSocket | Fast code navigation, definitions, and errors for embedded firmware. |
+| **Arduino Backend** | `arduino-cli` | Official headless CLI for board/library management, compilation, and flashing. |
+| **Git Engine** | `git2-rs` / `isomorphic-git` | Native performance for visual graph generation, commit diffs, and rapid branch switching. |
+| **SSH & SFTP** | `russh` / `ssh2` (Rust) | Native SSH/SFTP client connection, remote terminal PTY, and stream tunnels. |
+| **SSH Key Vault** | `keyring-rs` + AES-256-GCM | Encrypted storage tied to OS-level secure credential storage (libsecret/Keychain). |
+| **Markdown Engine**| Milkdown / TipTap or CodeMirror 6 | Robust live-preview markdown with split synchronized scrolling and interactive widgets. |
+| **3D CAD Viewport** | Three.js / WebGPU + OpenSCAD WASM | Multi-worker background compilation and 60fps rendering without main-thread blocking. |
+| **Terminal Core** | xterm.js + portable-pty (Rust) | Standard terminal emulator used in VS Code; robust ANSI/VT100 support. |
+| **Hardware Sniffer**| `libsigrok` / WebUSB / WebSerial | Open-source hardware signal capture and bus decoding across native and browser environments. |
+| **Local AI Engine** | `llama.cpp` (Rust bindings) / WebGPU (browser/mobile) | Sub-50ms ghost-text completions with KV-cache pre-warming. |
+| **Encrypted VHD & Containers** | LUKS / cryptsetup / sparse disk image / VHD | Support for mounting encrypted container volumes as workspace desktops for confidential/NDA hardware projects. |
+| **Response Vault Crypto** | ChaCha20-Poly1305 / AES-256-XTS + zstd + Argon2id | Hardened at-rest encryption with offline USB / MicroVM enclave key isolation & memory zeroization. |
+| **Database & Sync** | SQLite (via `rusqlite`) + CRDT / Git sync | Optimistic local-first sync with instantaneous local writes and background delta exchange. |
+
+---
+
+## 6. Contribution & Next Steps
+
+1. **Review and Refine:** Validate keyboard navigation maps for the scrollable ribbon window manager (`Super+H/L`, column split commands) and fast branch switcher shortcut (`Ctrl+B`).
+2. **Prototype Phase 1, 2 & 3:** Set up repository scaffolding, the infinite horizontal ribbon layout, Markdown-native Mindmap/Kanban parsers, and the AI Templating Engine.
+3. **Spec Review:** Validate the Local AI privacy firewall schema, `arduino-cli` hooks, printer upload protocols (Moonraker/OctoPrint/Bambu), SSH Vault security model, and optional sealed Docker container specifications.
