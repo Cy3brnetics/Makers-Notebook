@@ -33,6 +33,8 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 10. **Hardware Bench & Lab Instruments:** Integrated logic analyzer viewer, protocol packet sniffer (I2C/SPI/UART), real-time sensor plotter, oscilloscope bridge, and USB power profiler.
 11. **Dual-Tier AI (Offline Privacy + Cloud Superpowers):** In-app local model for private, offline autocomplete, code generation, and math (via llama.cpp native or WebGPU on browser/mobile), coupled with subscription cloud LLMs (Claude Code, OpenAI, Antigravity) for deep multi-file engineering.
 12. **Physical Reality Awareness:** Integrated component inventory, Gridfinity bin locator, camera QR/barcode scanner on mobile, interactive microcontroller pinouts, and live lab calculators.
+13. **Interactive Computational Notebooks & Lab Dashboards (Jupyter/Observable Style):** Embed executable computational cells (Python, JS/TS, Lua, Shell) directly into markdown documents with reactive UI widgets (sliders, knobs, toggles), live telemetry charts, dynamic card dashboard grids, and embedded API/HTTP request runners.
+14. **Visual Flow Logic & Omnipresent Event-Driven Automation (Node-RED/n8n Style):** Visual node-graph automation canvas with multi-language embedded script interpreters (Python, JS/TS, Lua, POSIX Shell) hooked into a deep application-wide event bus (`on_file_save`, `on_file_edit`, `on_window_focus`, `on_serial_data`, `on_print_finished`, `on_git_commit`, timers). Capable of automating any workflow, UI state, or hardware action in the notebook.
 
 ---
 
@@ -63,6 +65,12 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 │    INTELLIGENT AI TEMPLATING ENGINE      │           PHYSICAL BENCH & STOCKROOM INVENTORY       │
 │ • Dynamic variables & file transclusion  │ • Fastener, Filament & Electronics Inventory (BOM)   │
 │ • {{ ai.prompt(...) }} template blocks   │ • Gridfinity QR / Barcode physical bin tracking      │
+├──────────────────────────────────────────┴──────────────────────────────────────────────────────┤
+│        COMPUTATIONAL NOTEBOOKS & VISUAL AUTOMATION FLOWS (Jupyter & Node-RED Inspired)          │
+│ • Executable cells in MD (Python, JS, Lua, Bash)  • Reactive UI widgets (sliders, knobs, toggles)│
+│ • Interactive plots (ECharts/Plotly) & Dashboards • Embedded HTTP/API runner (REST, WebSocket)  │
+│ • Node-RED/n8n visual flow canvas with wires      • Universal Event Bus (save, edit, focus, bus)│
+│ • Full Notebook Automation API for all UI/lab ops • Multi-language interpreters (QuickJS, mlua) │
 │ • Automated script docs & test reports   │ • Logic Analyzer (Sigrok) & I2C/SPI Packet Sniffer   │
 │ • Multi-file synthesis & BOM compiler    │ • KiCad schematic viewer & Engineering Calculators   │
 └──────────────────────────────────────────┴──────────────────────────────────────────────────────┘
@@ -279,6 +287,65 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 139. **KiCad Schematic & PCB Viewer:** Native read-only preview of KiCad schematics (`.kicad_sch`) and PCB layouts (`.kicad_pcb`) with interactive BOM highlighting.
 140. **3D Printer Telemetry Bar:** Live MQTT/Moonraker status widget in the application header showing nozzle/bed temperatures, print progress percentage, and webcam snapshot.
 
+### 3.17. Interactive Computational Notebooks & Dynamic Lab Dashboards (Jupyter & Observable Style)
+141. **Executable Computational Code Blocks in Markdown Notes:**
+    - Embed executable computational code blocks directly inside standard Markdown documents with interactive language tags (````python {run}````, ````js {run}````, ````lua {run}````, ````bash {run}````).
+    - In-gutter 1-click execution button (`Shift+Enter`), execution order badges (`[1]`, `[2]`), execution timer (e.g. `12ms`), and "Run All Below" controls.
+    - Persistent stateful execution kernels where variables, functions, and imports persist across cells within the same notebook document.
+142. **Dynamic UI Widget Bindings (Reactive Sliders, Toggles, Knobs & Selectors):**
+    - Markdown-native reactive widgets embedded via inline tags (e.g., `@slider(min=0, max=255, step=1, var="pwm_duty")`, `@toggle(var="relay_pin_12")`, `@dropdown(options=["9600", "115200"], var="baud_rate")`, `@knob(var="frequency_hz")`).
+    - Moving a slider or toggling a switch immediately injects new values into the notebook kernel, re-computing formulas and updating live serial outputs or charts with zero UI hitching.
+143. **Rich Computational Outputs & Interactive Scientific Plots:**
+    - Native cell output rendering for interactive 2D/3D charts (via Plotly, Vega-Lite, and Apache ECharts), auto-paginated interactive data tables (DataFrames), audio spectrum visualizers, and rendered LaTeX equations.
+    - Export rendered plots directly to SVG, PNG, or embed them into project build documentation with one click.
+144. **Dynamic Dashboard Grid Layout Mode:**
+    - Switch any markdown notebook into a responsive dashboard grid view with 1-click (`Super+D`).
+    - Cells, markdown blocks, and output widgets automatically tile into customizable, resizable card tiles (gauges, metric cards, status LED lamps, toggle switchboards, and line charts).
+    - Allows makers to rapidly construct bespoke test-jig cockpits, battery cycle monitors, or lab sensor dashboards without writing boilerplate web code.
+145. **Embedded HTTP & API Request Runner (Postman/cURL Style):**
+    - First-class API request blocks inside markdown (HTTP/REST, WebSocket, SSE, and GraphQL) with full header, query parameter, and payload customization.
+    - Send requests directly to local lab devices (e.g., ESP32 REST servers, Klipper Moonraker API, Home Assistant endpoints) or external cloud APIs.
+    - Real-time response inspection (status code, latency, headers, body formatting) with the ability to pipe response JSON payloads directly into downstream Python or JavaScript notebook variables.
+146. **Reactive Graph Execution vs. Linear Step-by-Step Execution:**
+    - Support for two distinct execution paradigms selectable per notebook:
+      - *Reactive Graph Mode (Observable / Marimo style):* A Directed Acyclic Graph (DAG) traces variable dependencies. Editing an upstream variable or slider automatically cascades execution only to affected downstream cells.
+      - *Linear State Mode (Jupyter style):* Traditional linear top-to-bottom step execution with manual cell control and kernel state restart capabilities.
+
+### 3.18. Visual Flow Logic Editor & Automation Engine (Node-RED & n8n Style)
+147. **Infinite Visual Automation Flow Canvas (Node-RED / n8n Style):**
+    - Dedicated visual node-graph canvas pane embedded directly in the horizontal ribbon window manager.
+    - Drag-and-drop nodes connected by animated Bezier curve wires showing live data packet pulses as messages flow between nodes.
+    - Palette categories: *Triggers*, *Logic & Gates*, *Interpreters*, *Hardware & Serial*, *Network & API*, *File I/O*, *AI Prompts*, *UI & Notifications*, and *Custom Sub-Flows*.
+148. **Universal Event Bus & Deep Trigger Matrix (Full Program Lifecycle Automation):**
+    - Program-wide event bus allowing visual flows or automation scripts to fire triggers from almost any event inside Maker's Notebook:
+      - **Document & File Lifecycle:** `on_file_save`, `on_file_edit` (debounced or per-keystroke), `on_file_open`, `on_file_close`, `on_file_create`, `on_file_delete`.
+      - **Workspace & Window Focus:** `on_window_focus`, `on_window_blur` (gain/lose application focus), `on_column_focus`, `on_desktop_switch`, `on_app_idle_timeout`.
+      - **Hardware & Bus Events:** `on_serial_data` (regex / byte sequence match), `on_serial_connect`, `on_serial_disconnect`, `on_mqtt_topic_receive`, `on_ble_advertisement`.
+      - **Fabrication & Lab Events:** `on_print_started`, `on_print_finished`, `on_print_paused`, `on_layer_change`, `on_bed_temp_reached`.
+      - **Toolchain & Build Events:** `on_compile_start`, `on_compile_success`, `on_compile_error`, `on_flash_success`, `on_flash_fail`.
+      - **Version Control Events:** `on_git_commit`, `on_git_push`, `on_branch_switch`, `on_tag_created`.
+      - **Time & Webhook Events:** Interval timers (`every 5s`), cron schedules (`0 8 * * *`), incoming local webhook listener (`http://localhost:port/webhook/...`), and global keyboard shortcuts.
+149. **Comprehensive Notebook & Lab Bench Automation API:**
+    - Automation nodes and scripts have full programmatic control over Maker's Notebook functionality:
+      - Open, close, navigate, and resize ribbon columns or switch virtual desktops.
+      - Programmatically create, edit, transclude, or append log entries to Markdown notes and BOM tables.
+      - Adjust OpenSCAD parametric variables and trigger background headless rendering.
+      - Dispatch G-code or 3MF print files directly to 3D printers via Moonraker/OctoPrint/Bambu protocols.
+      - Trigger microcontroller firmware compilation and flashing via `arduino-cli` or PlatformIO.
+      - Send desktop notifications, chime sound effects, or trigger external shell commands.
+150. **Multi-Language Embedded Script Interpreters:**
+    - Built-in, zero-dependency sandboxed code execution nodes supporting four native interpreters:
+      - **Python Interpreter:** Native Python environment via local virtualenv integration, with WebAssembly **Pyodide** fallback for isolated, zero-setup execution on mobile and browser.
+      - **JavaScript / TypeScript Interpreter:** High-speed V8 / Deno core engine for desktop, coupled with an ultra-lightweight **QuickJS** sandboxed evaluator for instant event handling.
+      - **Lua Interpreter:** High-performance, zero-overhead embedded **Lua 5.4 / LuaJIT** via Rust `mlua` for sub-millisecond automation scripts and tight loops.
+      - **POSIX Shell & CLI Bridge:** Sandboxed command node for executing local bash, zsh, or powershell scripts with streaming stdout/stderr parsing.
+151. **Visual Flow Debugger, Payload Peeking & Wire Breakpoints:**
+    - Interactive inspect bubbles attached to wires showing real-time message payloads as structured JSON or raw bytes.
+    - Per-node execution diagnostics: latency metrics (microseconds/milliseconds), invocation counter, error traces, and pause-on-wire breakpoints for step-by-step logic tracing.
+152. **Sub-Flows & Modular Reusable Automation Libraries:**
+    - Group complex node networks into clean, reusable single-block "Sub-Flow" components with configurable input/output pins.
+    - Community library sharing: export and import flow recipes as human-readable JSON/YAML files stored in the project's `flows/` directory or embedded in markdown documents (````flow ... ````).
+
 ---
 
 ## 4. Phased Development Roadmap
@@ -429,6 +496,23 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 - [ ] **Optimistic Local-First Sync Daemon:**
   - [ ] Non-blocking background sync between Desktop, Mobile, and optional Server container with conflict-free delta resolution.
 
+### Phase 12: Computational Notebooks, Interpreters & Visual Automation (Jupyter & Node-RED Engine)
+- [ ] **Interactive Computational Notebook Core (Jupyter & Observable Style):**
+  - [ ] Markdown-embedded executable code blocks (````python {run}````, ````js {run}````, ````lua {run}````).
+  - [ ] Reactive UI widgets (sliders, knobs, toggles, dropdowns) with bi-directional variable binding.
+  - [ ] Rich output visualizers (Plotly / Apache ECharts, data tables, KaTeX, SVG renders).
+  - [ ] 1-click dynamic dashboard grid mode (`Super+D`) with draggable telemetry cards.
+  - [ ] Embedded HTTP & API request block runner (REST, WebSocket, SSE) with payload piping.
+  - [ ] Dual execution engine: Reactive DAG dependency mode + Linear state step-by-step mode.
+- [ ] **Visual Flow Logic Editor & Automation Engine (Node-RED & n8n Style):**
+  - [ ] Canvas-based node-graph editor with smooth Bezier connections and animated data pulses.
+  - [ ] Node palette (Triggers, Logic, Hardware, Network, AI, File I/O, Sub-flows).
+  - [ ] Universal Event Bus hooking into all program triggers (`on_file_save`, `on_window_focus`, `on_serial_data`, `on_print_finished`, `on_compile_error`, cron/timers).
+  - [ ] Full Notebook Automation API (programmatic ribbon navigation, note generation, CAD export, printer dispatch, serial writes).
+  - [ ] Multi-language interpreter runtimes: Python (native + Pyodide WASM), JavaScript/TypeScript (Deno/QuickJS), Lua (LuaJIT/mlua), and POSIX Shell bridge.
+  - [ ] Visual flow debugger with wire payload peeking, execution latency metrics, and breakpoints.
+  - [ ] Declarative JSON/YAML flow storage under `flows/` with Git version control.
+
 ---
 
 ## 5. Technology Stack Recommendations
@@ -458,6 +542,11 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 | **Encrypted VHD & Containers** | LUKS / cryptsetup / sparse disk image / VHD | Support for mounting encrypted container volumes as workspace desktops for confidential/NDA hardware projects. |
 | **Response Vault Crypto** | ChaCha20-Poly1305 / AES-256-XTS + zstd + Argon2id | Hardened at-rest encryption with offline USB / MicroVM enclave key isolation & memory zeroization. |
 | **Database & Sync** | SQLite (via `rusqlite`) + CRDT / Git sync | Optimistic local-first sync with instantaneous local writes and background delta exchange. |
+| **Computational Notebooks** | Pyodide (WASM Python) + Native Python venv / Jupyter Kernel protocol | Sub-millisecond cell execution in notes with persistent memory states across cells. |
+| **Interactive Plotting** | Apache ECharts / Plotly / Vega-Lite | High-performance interactive 2D/3D telemetry and scientific plotting in notebook outputs. |
+| **Visual Flow Canvas** | Svelte Flow / React Flow / custom Canvas DAG engine | Fluid node-graph editing with animated data pulses, wire peeking, and sub-flow nesting. |
+| **Embedded Script Interpreters** | QuickJS (JS), `mlua` (Lua 5.4/LuaJIT), Pyodide/PyO3 (Python) | Zero-dependency, lightweight sandboxed script execution for sub-millisecond event automation. |
+| **Event Bus & Automation Engine** | Tokio Broadcast Channels + Cross-thread Event Dispatcher (Rust) | Low-latency pub/sub event system unifying file, UI, serial, MQTT, git, and timer triggers. |
 
 ---
 
