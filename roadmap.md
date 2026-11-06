@@ -281,74 +281,80 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 118. **Subscription Cloud AI Chat Panel:** Dedicated conversational side-panel connecting to user subscriptions (Claude Code, OpenAI Codex, Antigravity/Gemini).
 119. **Context Attachment Chips:** Tag items explicitly into AI chat queries (`@file`, `@cad-model`, `@bom`, `@terminal`, `@git-diff`, `@schematic`).
 120. **Interactive Inline Diff Reviewer:** Cloud AI proposed code edits appear as side-by-side or inline diffs with "Accept", "Reject", or "Edit" controls.
-121. **Dual Human & AI Work Environments (Synchronized Sandboxes & Worktrees):**
+121. **Multi-Subscription Pool & Automatic AI Account / Provider Failover:**
+    - **Multi-Account Credential Vault:** Add and manage multiple AI subscription accounts and API keys across providers (e.g., multiple Claude Pro/Team seats, multiple OpenAI/Codex accounts, Google Antigravity/Gemini keys, DeepSeek, OpenRouter, and custom endpoint pools).
+    - **Live Quota & Rate-Limit Telemetry:** Continuous real-time tracking of subscription utilization, rate-limit headers (`x-ratelimit-remaining`, `retry-after`), token burn rates, and daily/monthly quota ceilings per account.
+    - **Seamless Zero-Drop Failover Engine:** When an active subscription exhausts its usage allowance, hits a 429 rate limit, or triggers a billing quota cap, Maker's Notebook automatically and invisibly reroutes the active prompt/agent turn to the next prioritized standby account or secondary provider with zero dropped context and zero turn disruption.
+    - **Intelligent Tiered Fallback Matrix:** User-configurable priority hierarchy (e.g., `Primary Claude Pro Account A` -> `Backup Claude Pro Account B` -> `Codex Subscription` -> `Antigravity` -> `High-Speed Offline Local Model`).
+    - **Automatic Account Cooldown & Recovery Scheduler:** Automatically puts quota-depleted accounts into a timed cooldown based on vendor reset headers (e.g. "Quota resets at 3:00 PM") and silently returns them to the active routing pool once limits replenish.
+122. **Dual Human & AI Work Environments (Synchronized Sandboxes & Worktrees):**
     - AI agents operate in isolated, independent work environments (ephemeral Git worktrees or isolated sub-workspace sandboxes) so background agents never disrupt the human maker's active cursor, typing flow, or open files.
     - Synchronized live diff monitor and merge inspector on the horizontal ribbon: review AI agent changes, CAD parameter tweaks, or firmware patches side-by-side with 1-click merge, reject, or partial cherry-pick.
-122. **Non-Intrusive & Optional AI Metadata & Tagging Layer:**
+123. **Non-Intrusive & Optional AI Metadata & Tagging Layer:**
     - AI agents can auto-generate semantic tags, version notes, file summaries, and changelog annotations stored in clean sidecar files (`.maker/ai/`) or metadata overlays.
     - **Strict User Opt-Out & Toggleable Visibility:** If the user prefers a clean workspace without AI annotations, AI tags and notes can be toggled invisible or completely disabled with one switch (`ai_metadata: false`), keeping files 100% human-authored and pristine.
 
 ### 3.14. Host Terminal, USB Serial Lab & Hardware Instruments
-123. **Embedded Host PTY Terminal:** Embedded terminal emulator (`xterm.js`) supporting native host shells (`bash`, `zsh`, `powershell`) with tabs and splits.
-124. **Native USB Serial Monitor:** Serial communication with baud rate selector, DTR/RTS toggles, line ending choices, and timestamped logging (with WebSerial fallback on browser).
-125. **Multi-Channel Real-Time Serial Plotter:** Live 2D graphs plotting streaming sensor values (temperature, accelerometer, ADC) with zoom and pause controls.
-126. **Data Logger & CSV Export:** Stream serial telemetry directly into CSV files or timestamped markdown tables in project notes.
-127. **Logic Analyzer Visualizer (Sigrok / PulseView bridge):** Embedded visualizer for digital signal captures from low-cost USB logic analyzers.
-128. **Bus Packet Sniffer (I2C / SPI / UART / CAN):** Protocol decoder displaying decoded bus packets, device addresses, and ACK/NACK status frames.
-129. **Oscilloscope Bridge:** Interface for popular DIY and benchtop USB oscilloscopes to capture and embed waveform screenshots directly into lab notes.
-130. **USB Power Delivery & Current Profiler:** Monitor voltage/current draw over time from supported smart power supplies and USB meters.
+124. **Embedded Host PTY Terminal:** Embedded terminal emulator (`xterm.js`) supporting native host shells (`bash`, `zsh`, `powershell`) with tabs and splits.
+125. **Native USB Serial Monitor:** Serial communication with baud rate selector, DTR/RTS toggles, line ending choices, and timestamped logging (with WebSerial fallback on browser).
+126. **Multi-Channel Real-Time Serial Plotter:** Live 2D graphs plotting streaming sensor values (temperature, accelerometer, ADC) with zoom and pause controls.
+127. **Data Logger & CSV Export:** Stream serial telemetry directly into CSV files or timestamped markdown tables in project notes.
+128. **Logic Analyzer Visualizer (Sigrok / PulseView bridge):** Embedded visualizer for digital signal captures from low-cost USB logic analyzers.
+129. **Bus Packet Sniffer (I2C / SPI / UART / CAN):** Protocol decoder displaying decoded bus packets, device addresses, and ACK/NACK status frames.
+130. **Oscilloscope Bridge:** Interface for popular DIY and benchtop USB oscilloscopes to capture and embed waveform screenshots directly into lab notes.
+131. **USB Power Delivery & Current Profiler:** Monitor voltage/current draw over time from supported smart power supplies and USB meters.
 
 ### 3.15. Material & Hardware Stockroom Inventory (BOM Engine)
-131. **Digital Component Stockroom:** Database for electronic components, fasteners, and fabrication materials.
-132. **Fastener Catalog:** Metric/Imperial specs (M2, M3, M4 socket heads, nuts, heat-set inserts, washers) with thread pitch and length filters.
-133. **Filament & Resin Spool Manager:** Track filament types (PLA, PETG, TPU, ABS, CF-Nylon), brand, color, remaining spool weight, and optimal print temperatures.
-134. **Electronics & Microcontroller Catalog:** Microcontrollers, ICs, passives, sensors, and breakout boards with pin counts, package types, and operating voltages.
-135. **Dynamic Project BOM (Bill of Materials) Engine:** Link inventory items directly into markdown project notes using `@part-sku` with automated total build cost calculations.
-136. **Stock Allocation & Deduction:** Automatically reserve or deduct parts when a project transitions from `Prototype` to `Built`.
-137. **Distributor Reorder Links:** One-click search and reorder links for DigiKey, Mouser, Adafruit, SparkFun, AliExpress, and McMaster-Carr.
-138. **Physical Bin Indexer (Gridfinity Support):** Map components to physical storage drawer locations (e.g., `Rack A -> Drawer 2 -> Bin 4`).
-139. **Camera QR & Barcode Scanner (Mobile & Desktop):** Scan physical bin labels directly using your smartphone camera or USB webcam for instant stock lookup and deduction.
+132. **Digital Component Stockroom:** Database for electronic components, fasteners, and fabrication materials.
+133. **Fastener Catalog:** Metric/Imperial specs (M2, M3, M4 socket heads, nuts, heat-set inserts, washers) with thread pitch and length filters.
+134. **Filament & Resin Spool Manager:** Track filament types (PLA, PETG, TPU, ABS, CF-Nylon), brand, color, remaining spool weight, and optimal print temperatures.
+135. **Electronics & Microcontroller Catalog:** Microcontrollers, ICs, passives, sensors, and breakout boards with pin counts, package types, and operating voltages.
+136. **Dynamic Project BOM (Bill of Materials) Engine:** Link inventory items directly into markdown project notes using `@part-sku` with automated total build cost calculations.
+137. **Stock Allocation & Deduction:** Automatically reserve or deduct parts when a project transitions from `Prototype` to `Built`.
+138. **Distributor Reorder Links:** One-click search and reorder links for DigiKey, Mouser, Adafruit, SparkFun, AliExpress, and McMaster-Carr.
+139. **Physical Bin Indexer (Gridfinity Support):** Map components to physical storage drawer locations (e.g., `Rack A -> Drawer 2 -> Bin 4`).
+140. **Camera QR & Barcode Scanner (Mobile & Desktop):** Scan physical bin labels directly using your smartphone camera or USB webcam for instant stock lookup and deduction.
 
 ### 3.16. Maker Tools & Lab Bench Helpers
-140. **Interactive Electronic Calculators:** Built-in interactive calculators for Ohm's law, voltage dividers, LED current-limiting resistors, and battery life estimation.
-141. **Stepper Motor & 3D Printer Calculator:** Compute steps/mm based on belt pitch, pulley tooth count, lead-screw pitch, and microstepping settings.
-142. **PCB Trace Width & Current Capacity Calculator:** Calculate internal/external copper trace dimensions based on IPC-2152 standards.
-143. **RF & Antenna Length Calculator:** Quick calculations for quarter-wave and dipole antenna lengths for 433MHz, 868MHz, 915MHz, and 2.4GHz Wi-Fi.
-144. **Interactive MCU Pinout Explorer:** Visual pinout cheatsheets for ESP32-S3, RP2040, Arduino Nano, and STM32 with searchable pin functions (PWM, ADC, I2C, SPI).
-145. **Datasheet PDF Quick-Annotator:** Built-in PDF reader with text search, pin diagram bookmarking, and snippet clipping into notes.
-146. **KiCad Schematic & PCB Viewer:** Native read-only preview of KiCad schematics (`.kicad_sch`) and PCB layouts (`.kicad_pcb`) with interactive BOM highlighting.
-147. **3D Printer Telemetry Bar:** Live MQTT/Moonraker status widget in the application header showing nozzle/bed temperatures, print progress percentage, and webcam snapshot.
+141. **Interactive Electronic Calculators:** Built-in interactive calculators for Ohm's law, voltage dividers, LED current-limiting resistors, and battery life estimation.
+142. **Stepper Motor & 3D Printer Calculator:** Compute steps/mm based on belt pitch, pulley tooth count, lead-screw pitch, and microstepping settings.
+143. **PCB Trace Width & Current Capacity Calculator:** Calculate internal/external copper trace dimensions based on IPC-2152 standards.
+144. **RF & Antenna Length Calculator:** Quick calculations for quarter-wave and dipole antenna lengths for 433MHz, 868MHz, 915MHz, and 2.4GHz Wi-Fi.
+145. **Interactive MCU Pinout Explorer:** Visual pinout cheatsheets for ESP32-S3, RP2040, Arduino Nano, and STM32 with searchable pin functions (PWM, ADC, I2C, SPI).
+146. **Datasheet PDF Quick-Annotator:** Built-in PDF reader with text search, pin diagram bookmarking, and snippet clipping into notes.
+147. **KiCad Schematic & PCB Viewer:** Native read-only preview of KiCad schematics (`.kicad_sch`) and PCB layouts (`.kicad_pcb`) with interactive BOM highlighting.
+148. **3D Printer Telemetry Bar:** Live MQTT/Moonraker status widget in the application header showing nozzle/bed temperatures, print progress percentage, and webcam snapshot.
 
 ### 3.17. Interactive Computational Notebooks & Dynamic Lab Dashboards (Jupyter & Observable Style)
-148. **Executable Computational Code Blocks in Markdown Notes:**
+149. **Executable Computational Code Blocks in Markdown Notes:**
     - Embed executable computational code blocks directly inside standard Markdown documents with interactive language tags (````python {run}````, ````js {run}````, ````lua {run}````, ````bash {run}````).
     - In-gutter 1-click execution button (`Shift+Enter`), execution order badges (`[1]`, `[2]`), execution timer (e.g. `12ms`), and "Run All Below" controls.
     - Persistent stateful execution kernels where variables, functions, and imports persist across cells within the same notebook document.
-149. **Dynamic UI Widget Bindings (Reactive Sliders, Toggles, Knobs & Selectors):**
+150. **Dynamic UI Widget Bindings (Reactive Sliders, Toggles, Knobs & Selectors):**
     - Markdown-native reactive widgets embedded via inline tags (e.g., `@slider(min=0, max=255, step=1, var="pwm_duty")`, `@toggle(var="relay_pin_12")`, `@dropdown(options=["9600", "115200"], var="baud_rate")`, `@knob(var="frequency_hz")`).
     - Moving a slider or toggling a switch immediately injects new values into the notebook kernel, re-computing formulas and updating live serial outputs or charts with zero UI hitching.
-150. **Rich Computational Outputs & Interactive Scientific Plots:**
+151. **Rich Computational Outputs & Interactive Scientific Plots:**
     - Native cell output rendering for interactive 2D/3D charts (via Plotly, Vega-Lite, and Apache ECharts), auto-paginated interactive data tables (DataFrames), audio spectrum visualizers, and rendered LaTeX equations.
     - Export rendered plots directly to SVG, PNG, or embed them into project build documentation with one click.
-151. **Dynamic Dashboard Grid Layout Mode:**
+152. **Dynamic Dashboard Grid Layout Mode:**
     - Switch any markdown notebook into a responsive dashboard grid view with 1-click (`Super+D`).
     - Cells, markdown blocks, and output widgets automatically tile into customizable, resizable card tiles (gauges, metric cards, status LED lamps, toggle switchboards, and line charts).
     - Allows makers to rapidly construct bespoke test-jig cockpits, battery cycle monitors, or lab sensor dashboards without writing boilerplate web code.
-152. **Embedded HTTP & API Request Runner (Postman/cURL Style):**
+153. **Embedded HTTP & API Request Runner (Postman/cURL Style):**
     - First-class API request blocks inside markdown (HTTP/REST, WebSocket, SSE, and GraphQL) with full header, query parameter, and payload customization.
     - Send requests directly to local lab devices (e.g., ESP32 REST servers, Klipper Moonraker API, Home Assistant endpoints) or external cloud APIs.
     - Real-time response inspection (status code, latency, headers, body formatting) with the ability to pipe response JSON payloads directly into downstream Python or JavaScript notebook variables.
-153. **Reactive Graph Execution vs. Linear Step-by-Step Execution:**
+154. **Reactive Graph Execution vs. Linear Step-by-Step Execution:**
     - Support for two distinct execution paradigms selectable per notebook:
       - *Reactive Graph Mode (Observable / Marimo style):* A Directed Acyclic Graph (DAG) traces variable dependencies. Editing an upstream variable or slider automatically cascades execution only to affected downstream cells.
       - *Linear State Mode (Jupyter style):* Traditional linear top-to-bottom step execution with manual cell control and kernel state restart capabilities.
 
 ### 3.18. Visual Flow Logic Editor & Automation Engine (Node-RED & n8n Style)
-154. **Infinite Visual Automation Flow Canvas (Node-RED / n8n Style):**
+155. **Infinite Visual Automation Flow Canvas (Node-RED / n8n Style):**
     - Dedicated visual node-graph canvas pane embedded directly in the horizontal ribbon window manager.
     - Drag-and-drop nodes connected by animated Bezier curve wires showing live data packet pulses as messages flow between nodes.
     - Palette categories: *Triggers*, *Logic & Gates*, *Interpreters*, *Hardware & Serial*, *Network & API*, *File I/O*, *AI Prompts*, *UI & Notifications*, and *Custom Sub-Flows*.
-155. **Universal Event Bus & Deep Trigger Matrix (Full Program Lifecycle Automation):**
+156. **Universal Event Bus & Deep Trigger Matrix (Full Program Lifecycle Automation):**
     - Program-wide event bus allowing visual flows or automation scripts to fire triggers from almost any event inside Maker's Notebook:
       - **Document & File Lifecycle:** `on_file_save`, `on_file_edit` (debounced or per-keystroke), `on_file_open`, `on_file_close`, `on_file_create`, `on_file_delete`.
       - **Workspace & Window Focus:** `on_window_focus`, `on_window_blur` (gain/lose application focus), `on_column_focus`, `on_desktop_switch`, `on_app_idle_timeout`.
@@ -357,7 +363,7 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
       - **Toolchain & Build Events:** `on_compile_start`, `on_compile_success`, `on_compile_error`, `on_flash_success`, `on_flash_fail`.
       - **Version Control Events:** `on_git_commit`, `on_git_push`, `on_branch_switch`, `on_tag_created`.
       - **Time & Webhook Events:** Interval timers (`every 5s`), cron schedules (`0 8 * * *`), incoming local webhook listener (`http://localhost:port/webhook/...`), and global keyboard shortcuts.
-156. **Comprehensive Notebook & Lab Bench Automation API:**
+157. **Comprehensive Notebook & Lab Bench Automation API:**
     - Automation nodes and scripts have full programmatic control over Maker's Notebook functionality:
       - Open, close, navigate, and resize ribbon columns or switch virtual desktops.
       - Programmatically create, edit, transclude, or append log entries to Markdown notes and BOM tables.
@@ -365,48 +371,48 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
       - Dispatch G-code or 3MF print files directly to 3D printers via Moonraker/OctoPrint/Bambu protocols.
       - Trigger microcontroller firmware compilation and flashing via `arduino-cli` or PlatformIO.
       - Send desktop notifications, chime sound effects, or trigger external shell commands.
-157. **Multi-Language Embedded Script Interpreters:**
+158. **Multi-Language Embedded Script Interpreters:**
     - Built-in, zero-dependency sandboxed code execution nodes supporting four native interpreters:
       - **Python Interpreter:** Native Python environment via local virtualenv integration, with WebAssembly **Pyodide** fallback for isolated, zero-setup execution on mobile and browser.
       - **JavaScript / TypeScript Interpreter:** High-speed V8 / Deno core engine for desktop, coupled with an ultra-lightweight **QuickJS** sandboxed evaluator for instant event handling.
       - **Lua Interpreter:** High-performance, zero-overhead embedded **Lua 5.4 / LuaJIT** via Rust `mlua` for sub-millisecond automation scripts and tight loops.
       - **POSIX Shell & CLI Bridge:** Sandboxed command node for executing local bash, zsh, or powershell scripts with streaming stdout/stderr parsing.
-158. **Visual Flow Debugger, Payload Peeking & Wire Breakpoints:**
+159. **Visual Flow Debugger, Payload Peeking & Wire Breakpoints:**
     - Interactive inspect bubbles attached to wires showing real-time message payloads as structured JSON or raw bytes.
     - Per-node execution diagnostics: latency metrics (microseconds/milliseconds), invocation counter, error traces, and pause-on-wire breakpoints for step-by-step logic tracing.
-159. **Sub-Flows & Modular Reusable Automation Libraries:**
+160. **Sub-Flows & Modular Reusable Automation Libraries:**
     - Group complex node networks into clean, reusable single-block "Sub-Flow" components with configurable input/output pins.
     - Community library sharing: export and import flow recipes as human-readable JSON/YAML files stored in the project's `flows/` directory or embedded in markdown documents (````flow ... ````).
 
 ### 3.19. Universal File Engine, Archive Inspector & Document Cleanup Workbench
-160. **Universal File Preview & Magic-Byte Signature Routing:** Sniffs file magic bytes to accurately detect and preview file formats even if extensions are missing or altered.
-161. **In-Place Virtual Archive Inspector:** Mount and explore compressed archives (`.zip`, `.tar`, `.tar.gz`, `.tar.zst`, `.tar.bz2`, `.tar.xz`, `.7z`, `.rar`, `.gz`, `.zst`, `.bz2`, `.xz`) virtually without extracting to disk.
-162. **Interactive Hex Grid & Binary Inspector:** Hex viewer with address offsets, hex columns, ASCII/UTF-8 sidebar, variable type inspector (`uint8`..`float64`), Shannon entropy graphs, and binary diffing.
-163. **High-Performance Virtualized Structured Data Grid:** Rapid virtualized grid viewer for `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.xml`, and `.kdl` with multi-column sorting and regex filtering.
-164. **Universal Character Encoding Auto-Detection:** Backed by ICU/`encoding_rs` detecting UTF-8, UTF-16, Latin1, Windows-1252, Shift-JIS, GBK, etc., with manual override dropdown.
-165. **Non-Destructive Byte Order Mark (BOM) Management:** Automatically detects, preserves, or strips UTF-8 and UTF-16 BOMs to prevent compiler/script errors.
-166. **Line Ending Detection & 1-Click Normalization:** Status bar indicator (`LF`, `CRLF`, `CR`) with 1-click conversion and `.gitattributes` auto-enforcement.
-167. **Trojan Source & Malicious Unicode Security Scanner:** Detects and flags zero-width spaces (`\u200B`), non-breaking spaces, Cyrillic homoglyphs, and bi-directional Unicode override attacks (`\u202E`, `\u2066`).
-168. **Universal Tree-Sitter & Monaco Syntax Highlighting:** 100+ language grammars spanning embedded C/C++, Rust, Assembly (ARM, RISC-V, AVR), OpenSCAD, KiCad S-expressions, G-code, Klipper `printer.cfg`, DeviceTree, Python, Lua, Shell, and SCPI.
-169. **Document & Code Prettifiers / Formatters:** Prettier, clang-format, rustfmt, ruff/black, and shfmt integration with 1-click "Format Document" (`Shift+Alt+F`).
-170. **Whitespace Sanitization & Cleanup:** Trims trailing whitespace, converts tabs to spaces or spaces to tabs, and collapses multiple blank lines.
-171. **Log Sanitization & ANSI Escape Sequence Stripper:** 1-click scrubber removing ANSI color codes, VT100 control sequences, and carriage returns (`\r`) from raw serial and terminal logs.
-172. **Data & Line Manipulation Tools:** Alphabetical/numerical line sorting, deduplication, regex line filtering, text wrap/unwrap, and table format conversions (CSV <-> TSV <-> Markdown <-> JSON).
-173. **Case Conversion Utilities:** Instant case transformation across camelCase, snake_case, kebab-case, PascalCase, CONSTANT_CASE, and Title Case.
-174. **Forensic Encoders, Decoders & Radix Tools:** Base64, Hex, URL, and HTML entity converters, endianness byte-swapper (16/32/64-bit), and live Binary/Octal/Decimal/Hex radix calculator.
-175. **Cryptographic Checksums & Regex Extraction Workbench:** Instant MD5, SHA-1, SHA-256, CRC32, BLAKE3 checksum generator with vendor hash verifier, paired with a live regex testing and batch token extraction workbench.
+161. **Universal File Preview & Magic-Byte Signature Routing:** Sniffs file magic bytes to accurately detect and preview file formats even if extensions are missing or altered.
+162. **In-Place Virtual Archive Inspector:** Mount and explore compressed archives (`.zip`, `.tar`, `.tar.gz`, `.tar.zst`, `.tar.bz2`, `.tar.xz`, `.7z`, `.rar`, `.gz`, `.zst`, `.bz2`, `.xz`) virtually without extracting to disk.
+163. **Interactive Hex Grid & Binary Inspector:** Hex viewer with address offsets, hex columns, ASCII/UTF-8 sidebar, variable type inspector (`uint8`..`float64`), Shannon entropy graphs, and binary diffing.
+164. **High-Performance Virtualized Structured Data Grid:** Rapid virtualized grid viewer for `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.xml`, and `.kdl` with multi-column sorting and regex filtering.
+165. **Universal Character Encoding Auto-Detection:** Backed by ICU/`encoding_rs` detecting UTF-8, UTF-16, Latin1, Windows-1252, Shift-JIS, GBK, etc., with manual override dropdown.
+166. **Non-Destructive Byte Order Mark (BOM) Management:** Automatically detects, preserves, or strips UTF-8 and UTF-16 BOMs to prevent compiler/script errors.
+167. **Line Ending Detection & 1-Click Normalization:** Status bar indicator (`LF`, `CRLF`, `CR`) with 1-click conversion and `.gitattributes` auto-enforcement.
+168. **Trojan Source & Malicious Unicode Security Scanner:** Detects and flags zero-width spaces (`\u200B`), non-breaking spaces, Cyrillic homoglyphs, and bi-directional Unicode override attacks (`\u202E`, `\u2066`).
+169. **Universal Tree-Sitter & Monaco Syntax Highlighting:** 100+ language grammars spanning embedded C/C++, Rust, Assembly (ARM, RISC-V, AVR), OpenSCAD, KiCad S-expressions, G-code, Klipper `printer.cfg`, DeviceTree, Python, Lua, Shell, and SCPI.
+170. **Document & Code Prettifiers / Formatters:** Prettier, clang-format, rustfmt, ruff/black, and shfmt integration with 1-click "Format Document" (`Shift+Alt+F`).
+171. **Whitespace Sanitization & Cleanup:** Trims trailing whitespace, converts tabs to spaces or spaces to tabs, and collapses multiple blank lines.
+172. **Log Sanitization & ANSI Escape Sequence Stripper:** 1-click scrubber removing ANSI color codes, VT100 control sequences, and carriage returns (`\r`) from raw serial and terminal logs.
+173. **Data & Line Manipulation Tools:** Alphabetical/numerical line sorting, deduplication, regex line filtering, text wrap/unwrap, and table format conversions (CSV <-> TSV <-> Markdown <-> JSON).
+174. **Case Conversion Utilities:** Instant case transformation across camelCase, snake_case, kebab-case, PascalCase, CONSTANT_CASE, and Title Case.
+175. **Forensic Encoders, Decoders & Radix Tools:** Base64, Hex, URL, and HTML entity converters, endianness byte-swapper (16/32/64-bit), and live Binary/Octal/Decimal/Hex radix calculator.
+176. **Cryptographic Checksums & Regex Extraction Workbench:** Instant MD5, SHA-1, SHA-256, CRC32, BLAKE3 checksum generator with vendor hash verifier, paired with a live regex testing and batch token extraction workbench.
 
 ### 3.20. Project Configuration Engine & Settings Studio (`.maker/config.json`)
-176. **Master Project Configuration (`.maker/config.json`):** Self-contained JSON project configuration controlling model selection, compiler backends, hardware baud rates, and CAD slicer paths without global settings bleed.
-177. **Per-Project AI Model Selector:** Specify which model to use for ghost-text inline completions (`local:qwen-2.5-coder-1.5b`, `cloud:claude-3-5-haiku`, or `disabled`) and chat reasoning (`claude-3-7-sonnet`, `gemini-2.5-pro`, `gpt-4o`, `deepseek-r1`).
-178. **Context Boundary Whitelist & Blacklist:** Explicit project-level file globs whitelisting source/CAD files while blacklisting secrets, `.env`, and private credentials from ever touching model contexts.
-179. **Multi-Toolchain & Compiler Backend Selector ("If Any"):** Select active build systems per project (`none`, `arduino-cli`, `platformio`, `cmake`, `make`, `cargo`, `custom_script`) or toggle compilers off entirely for pure CAD/notes builds.
-180. **Microcontroller Target Architecture & Board FQBN:** Configure target board FQBN (`esp32:esp32:esp32s3`, `rp2040:rp2040:pico`), custom preprocessor defines, and flash tool (`esptool`, `probe-rs`, `picotool`, `openocd`).
-181. **Custom Build & Flash Script Runners:** Execute bespoke shell scripts for proprietary hardware builds with regex-based syntax error line parsing.
-182. **Project CAD & Slicer Machine Profile:** Specify OpenSCAD Manifold multi-threading settings, external slicer binary path, build volume bounds `[x,y,z]`, and nozzle diameter per project.
-183. **Hardware Lab & Default Serial Profile:** Set default USB serial device, baud rate (`115200`), DTR/RTS reset line behavior, and registered SCPI lab equipment.
-184. **Interactive Project Settings Studio UI (`Ctrl+,`):** Tabbed graphical configuration wizard with live environment detection (`✓ arduino-cli detected`, `✓ arm-none-eabi-gcc detected`, `✓ OrcaSlicer detected`) and 1-click install suggestions.
-185. **Version-Controlled Project Portability:** Pure JSON schema enabling team members and CI pipelines to clone repositories and inherit identical toolchains and build rules immediately.
+177. **Master Project Configuration (`.maker/config.json`):** Self-contained JSON project configuration controlling model selection, compiler backends, hardware baud rates, and CAD slicer paths without global settings bleed.
+178. **Per-Project AI Model Selector:** Specify which model to use for ghost-text inline completions (`local:qwen-2.5-coder-1.5b`, `cloud:claude-3-5-haiku`, or `disabled`) and chat reasoning (`claude-3-7-sonnet`, `gemini-2.5-pro`, `gpt-4o`, `deepseek-r1`).
+179. **Context Boundary Whitelist & Blacklist:** Explicit project-level file globs whitelisting source/CAD files while blacklisting secrets, `.env`, and private credentials from ever touching model contexts.
+180. **Multi-Toolchain & Compiler Backend Selector ("If Any"):** Select active build systems per project (`none`, `arduino-cli`, `platformio`, `cmake`, `make`, `cargo`, `custom_script`) or toggle compilers off entirely for pure CAD/notes builds.
+181. **Microcontroller Target Architecture & Board FQBN:** Configure target board FQBN (`esp32:esp32:esp32s3`, `rp2040:rp2040:pico`), custom preprocessor defines, and flash tool (`esptool`, `probe-rs`, `picotool`, `openocd`).
+182. **Custom Build & Flash Script Runners:** Execute bespoke shell scripts for proprietary hardware builds with regex-based syntax error line parsing.
+183. **Project CAD & Slicer Machine Profile:** Specify OpenSCAD Manifold multi-threading settings, external slicer binary path, build volume bounds `[x,y,z]`, and nozzle diameter per project.
+184. **Hardware Lab & Default Serial Profile:** Set default USB serial device, baud rate (`115200`), DTR/RTS reset line behavior, and registered SCPI lab equipment.
+185. **Interactive Project Settings Studio UI (`Ctrl+,`):** Tabbed graphical configuration wizard with live environment detection (`✓ arduino-cli detected`, `✓ arm-none-eabi-gcc detected`, `✓ OrcaSlicer detected`) and 1-click install suggestions.
+186. **Version-Controlled Project Portability:** Pure JSON schema enabling team members and CI pipelines to clone repositories and inherit identical toolchains and build rules immediately.
 
 ---
 
@@ -526,6 +532,11 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 - [ ] Privacy & Data Context Firewall modal (context radius, token budget, exclusion patterns, inspection log).
 - [ ] Sensitive file blacklist engine (`.env`, SSH keys, password notes).
 - [ ] AI Chat panel supporting subscription APIs (Claude Code, OpenAI Codex, Antigravity/Gemini).
+- [ ] **Multi-Subscription Account Pool & Automatic Usage Failover Engine:**
+  - [ ] Multi-account credential pool management across providers (Claude, OpenAI, Antigravity, OpenRouter).
+  - [ ] Real-time quota, token burn, and rate-limit header tracking (`429` / remaining quota detection).
+  - [ ] Automatic zero-disruption account failover and tiered fallback priority matrix.
+  - [ ] Cooldown timer and automatic account re-activation on quota window reset.
 - [ ] Context attachment badges (`@file`, `@terminal`, `@part`, `@git-diff`, `@kanban`, `@schematic`) and inline diff applier.
 - [ ] **Dual Human & AI Work Environments & Metadata Layer:**
   - [ ] Ephemeral worktree / sandbox isolation for background AI agents.
