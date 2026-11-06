@@ -168,14 +168,15 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 58. **Multi-Project Task Aggregator:** Global task board aggregating open checkboxes across all project notes on a virtual desktop.
 
 ### 3.8. Universal Download & Upload Transfer Manager
+> **Workflow Note (Slicer vs. Notebook):** Slicers (PrusaSlicer, OrcaSlicer, Bambu Studio, Cura) natively generate G-code and dispatch prints directly to Moonraker, OctoPrint, and Bambu Cloud. Maker's Notebook avoids duplicating slicing engines and instead integrates with 3D printers via **Passive Telemetry Monitoring, Automated Visual Build Logging, Spool Inventory Tracking, and Klipper Remote Lab Management**, while the Transfer Hub focuses on direct pipelines: **Wireless Microcontroller OTA Flashing (ESP32, Pico W), Remote SBC/Server SFTP Sync, and Accelerated Asset/Toolchain Downloads**.
 59. **Central Multi-Protocol Transfer Hub:** Unified progress tray and full-height ribbon panel monitoring all inbound and outbound file transfers.
-60. **3D Printer Network Dispatch:** Direct wireless G-code/3MF dispatch to **Moonraker/Klipper**, **OctoPrint**, **PrusaLink**, and **Bambu Lab (MQTT/FTP)** with an optional "Upload and Start Print" trigger.
-61. **Wireless Microcontroller OTA Flashing:** Over-The-Air firmware flashing over Wi-Fi for ESP32/ESP8266 (ArduinoOTA / ElegantOTA) and Raspberry Pi Pico W.
-62. **SFTP / SCP Batch File Transfer:** Multi-file queue for remote SBCs and lab servers with auto-resume and conflict handling (Overwrite, Rename, Skip).
-63. **Datasheet & 3D Asset Downloader:** 1-click download of PDF datasheets and STEP/STL files straight into project folders from component distributor links.
-64. **Chunked HTTP/HTTPS Accelerated Downloader:** Multi-part segmented downloads with pause/resume support and automatic SHA256 checksum verification.
-65. **Background Board Toolchain Downloader:** Background downloading and extraction of heavy Arduino/PlatformIO toolchains without blocking the editor UI.
-66. **Post-Transfer Automation Hooks:** Configurable actions on transfer completion (e.g., auto-open in editor, switch to serial monitor, or execute test commands).
+60. **Wireless Microcontroller OTA Flashing:** Over-The-Air firmware flashing over Wi-Fi for ESP32/ESP8266 (ArduinoOTA / ElegantOTA) and Raspberry Pi Pico W (where no intermediate slicer exists).
+61. **Remote Lab SFTP / SCP Batch Sync:** Multi-file queue for remote SBCs and lab servers with auto-resume, conflict handling (Overwrite, Rename, Skip), and in-place remote config editing.
+62. **Datasheet & 3D Asset Downloader:** 1-click download of PDF datasheets and STEP/STL files straight into project folders from component distributor and model links.
+63. **Chunked HTTP/HTTPS Accelerated Downloader:** Multi-part segmented downloads with pause/resume support and automatic SHA256 checksum verification.
+64. **Background Board Toolchain Downloader:** Background downloading and extraction of heavy Arduino/PlatformIO toolchains without blocking the editor UI.
+65. **Post-Transfer Automation Hooks:** Configurable actions on transfer completion (e.g., auto-open in editor, switch to serial monitor, or execute test commands).
+66. **Optional Calibration G-Code Re-run Dispatch:** Direct fallback dispatch to Moonraker / OctoPrint specifically for re-running pre-sliced, verified calibration models (bed leveling, temp towers) without re-opening the slicer.
 
 ### 3.9. First-Class Arduino & Embedded Toolchain
 67. **Native Arduino Sketch Support:** First-class editing and structure handling for `.ino`, `.cpp`, `.h` sketches and multi-tab sketch folders.
@@ -423,14 +424,14 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 - [ ] Built-in templates: Firmware script docs, hardware test report, Git changelog, and BOM compiler.
 - [ ] Live template playground with token cost estimation and dry-run preview.
 
-### Phase 4: Universal Download & Upload Transfer Manager
+### Phase 4: Universal Transfer Hub, Wireless MCU OTA & Slicer Ingest
 - [ ] Central transfer queue UI with active, completed, and failed tasks.
-- [ ] Chunked HTTP/HTTPS downloader with pause/resume and SHA256 checksums.
-- [ ] 3D printer network upload client (Moonraker/Klipper, OctoPrint, PrusaLink, Bambu MQTT/FTP).
-- [ ] Microcontroller wireless OTA flashing runner (ESP-OTA / ElegantOTA).
-- [ ] SFTP background upload/download queue with auto-retry and conflict resolution.
-- [ ] 1-click datasheet and 3D asset grabber from web links.
-- [ ] Notification and audio completion alerts with post-transfer hooks.
+- [ ] Wireless microcontroller OTA flashing runner (ESP32 ArduinoOTA / ElegantOTA, Pico W).
+- [ ] Chunked HTTP/HTTPS downloader with pause/resume and SHA256 checksums for toolchains and datasheets.
+- [ ] SFTP background upload/download queue with auto-retry, conflict resolution, and remote config sync.
+- [ ] Slicer handoff helper (`Ctrl+Shift+S`) and Slicer G-code/3MF output watcher with metadata extraction.
+- [ ] 3D printer telemetry listener, automated print-finish webcam snapshot capture to `build_log.md`, and Spoolman inventory auto-deduction.
+- [ ] Optional pre-sliced calibration G-code re-run dispatch (fallback mode).
 
 ### Phase 5: Embedded Code Studio & Arduino Toolchain
 - [ ] Monaco code editor integration with multi-language syntax highlighting and keybindings.

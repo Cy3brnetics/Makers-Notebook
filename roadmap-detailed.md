@@ -353,34 +353,39 @@ Templates can execute synchronous or asynchronous AI prompt blocks during genera
 
 ### 3.8 Universal Download & Upload Transfer Manager
 
-#### 3.8.1 Multi-Protocol Architecture
-Central progress drawer and dedicated ribbon panel managing all inbound/outbound lab file streams with chunking, retry mechanisms, and bandwidth shaping.
+#### 3.8.1 Multi-Protocol Architecture & Slicer Workflow Clarification
+> **Architectural Boundary Note (Slicer vs. Notebook):** In standard 3D printing workflows, dedicated slicers (**PrusaSlicer**, **OrcaSlicer**, **Bambu Studio**, **Cura**) natively handle G-code toolpath generation and direct network upload to printers (Moonraker, OctoPrint, PrusaLink, Bambu Cloud). Maker's Notebook **does not duplicate slicing engines** and recognizes that users slice and dispatch prints directly from their slicer.
+>
+> Consequently, Maker's Notebook's 3D printer integration is architected around **Passive Telemetry Monitoring, Automated Visual Build Logging, Spool Inventory Tracking, and Klipper Remote Lab Management**, while the Universal Transfer Hub focuses on domains where direct local-first file transfer is genuinely needed: **Wireless Microcontroller OTA Flashing (ESP32, RP2040), Remote SBC/Server SFTP Sync, and Accelerated Asset/Toolchain Downloads**.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
 │                        UNIVERSAL TRANSFER HUB — PROTOCOL ENGINE                              │
 ├─────────────────────┬──────────────────────┬──────────────────────┬──────────────────────────┤
-│ 3D PRINTER DISPATCH │ WIRELESS MCU OTA     │ REMOTE SBC & CLOUD   │ ASSET DOWNLOADER         │
-│ • Moonraker/Klipper │ • ESP32 ArduinoOTA   │ • SFTP Batch Queue   │ • Chunked HTTP/HTTPS     │
-│ • OctoPrint REST    │ • ElegantOTA Web     │ • SCP Direct Copy    │ • SHA256 Verification    │
-│ • PrusaLink API     │ • RP2040 Pico W OTA  │ • Rsync Bridge       │ • Auto-resume on drop    │
-│ • Bambu MQTT / FTPS │ • STM32 HTTP Boot    │ • Remote SSH Tunnel  │ • Background Toolchains  │
+│ WIRELESS MCU OTA    │ REMOTE SBC & LAB     │ ASSET & TOOLCHAIN    │ OPTIONAL G-CODE RE-RUN   │
+│ • ESP32 ArduinoOTA  │ • SFTP Batch Queue   │ • Chunked HTTP/HTTPS │ • Moonraker/OctoPrint    │
+│ • ElegantOTA Web    │ • SCP Direct Copy    │ • SHA256 Checksums   │ • Pre-sliced test prints │
+│ • RP2040 Pico W OTA │ • Rsync Bridge       │ • Auto-resume drops  │ • Headless batch prints  │
+│ • STM32 HTTP Boot   │ • Remote SSH Tunnels │ • Compiler Packages  │ • (Slicer handles main)  │
 └─────────────────────┴──────────────────────┴──────────────────────┴──────────────────────────┘
 ```
 
-#### 3.8.2 3D Printer Network Dispatch
-- **Direct Moonraker / Klipper Integration:** Dispatches sliced G-code via HTTP POST to Moonraker API, with optional `start_print: true` flag and live WebSocket status stream.
-- **OctoPrint API:** Authenticates via API key; streams upload progress and layer counts.
-- **PrusaLink & Prusa Connect:** Native HTTP digest authentication and upload dispatch.
-- **Bambu Lab MQTT & FTPS:** Local network mode connection via FTPS (port 990) with MQTT telemetry feedback for X1/P1/A1 printers.
+#### 3.8.2 Wireless Microcontroller OTA Flashing (Zero-Slicer Direct Pipeline)
+- Because microcontrollers do not use an intermediate slicer, direct network flashing from the IDE is essential:
+  - Flashes compiled firmware `.bin` files wirelessly over LAN to ESP32/ESP8266 devices using ArduinoOTA (UDP port 3232) or ElegantOTA HTTP endpoints.
+  - Supports Raspberry Pi Pico W OTA flashing and STM32 HTTP bootloaders.
+  - Auto-discovers local OTA-enabled microcontrollers via mDNS (`_arduino._tcp` and `_http._tcp`).
 
-#### 3.8.3 Wireless Microcontroller OTA Flashing
-- Flashes firmware `.bin` files wirelessly over LAN to ESP32/ESP8266 devices using ArduinoOTA (UDP port 3232) or ElegantOTA HTTP endpoints.
-- Auto-discovers local OTA-enabled microcontrollers via mDNS (`_arduino._tcp` and `_http._tcp`).
+#### 3.8.3 Remote Lab SFTP Batch Sync & Configuration Management
+- Multi-file queue for remote SBCs (Raspberry Pi, Orange Pi, Klipper hosts) and lab servers.
+- Automatic resume on connection drop, conflict resolution (Overwrite, Rename, Skip), and background sync.
 
-#### 3.8.4 Accelerated Asset Downloader
+#### 3.8.4 Accelerated Asset & Toolchain Downloader
 - Multi-part segmented HTTP/HTTPS downloader with automated resume and SHA256 checksum verification.
-- In-place background extraction of heavy compiler toolchains (`arm-none-eabi-gcc`, `riscv32-unknown-elf-gcc`, `arduino-cli`) without freezing the user interface.
+- In-place background extraction of heavy compiler toolchains (`arm-none-eabi-gcc`, `riscv32-unknown-elf-gcc`, `arduino-cli`) and 3D assets/datasheets without freezing the user interface.
+
+#### 3.8.5 Optional Pre-Sliced G-Code Re-run Dispatch (Fallback Mode)
+- While the primary slicer dispatches new prints, Maker's Notebook retains a lightweight Moonraker / OctoPrint API client for re-running pre-sliced, verified calibration models (bed level test, temperature tower, tolerance coin) directly from project archives without re-opening the slicer.
 
 ---
 
@@ -516,13 +521,19 @@ Maker's Notebook allows configuring **multiple version control engines concurren
   ```
 - Adjusting sliders or dropdowns updates customizer variables in memory and re-evaluates the 3D mesh in sub-100ms.
 
-#### 3.12.3 3D Viewport Tools & Slicer Integration
-- **Measurement Calipers:** Interactive 3D snap-to-vertex and point-to-point distance measurement calipers with bounding-box volume calculations.
-- **Cross-Section Cut Planes:** Interactive XYZ clipping planes for inspecting internal wall clearances and snap-fit tolerances.
+#### 3.12.3 3D Viewport Tools & Slicer Handoff Architecture
+- **Measurement Calipers & Tolerances:** Interactive 3D snap-to-vertex and point-to-point distance measurement calipers with bounding-box volume calculations.
+- **Cross-Section Cut Planes:** Interactive XYZ clipping planes for inspecting internal wall clearances, infill spaces, and snap-fit tolerances.
 - **Multi-Format 3D Viewer:** Native viewer for STL, 3MF, STEP (via OpenCASCADE WASM), and OBJ files.
-- **One-Click Slicer Export & Launch:** Exports rendered geometry to STL/3MF and launches external slicers (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura) via hotkey.
-- **Layer-by-Layer G-Code Previewer:** Visualizes slicer toolpaths, nozzle travel moves, retraction points, and estimated print duration.
-- **Print Volume Bounds Checker:** Visual boundary warning if a model exceeds the configured 3D printer build volume.
+- **1-Click "Slice in External Slicer" (`Ctrl+Shift+S`):**
+  - Exports the current OpenSCAD parametric model to `.3mf` or `.step` (with embedded metadata, part dimensions, and filament tags).
+  - Immediately launches the configured external slicer (**OrcaSlicer**, **PrusaSlicer**, **Bambu Studio**, or **Cura**) with the exported model placed on the virtual bed.
+  - Leaves toolpath generation, support strategies, multi-material painting, and printer dispatch to the dedicated slicer.
+- **Slicer Ingest & Metadata Watcher:**
+  - Watches the project's `cad/exports/` folder and listens for slicer output files.
+  - When the slicer exports or uploads G-code, Maker's Notebook automatically reads the slicer's header comments, extracting estimated print time, filament consumption (grams and meters), layer count, and optimal temperatures, logging them into project specs.
+- **Layer-by-Layer G-Code Toolpath Inspector:** Visual inspection tool for loaded G-code files showing travel paths, retraction points, speed heatmaps, and volumetric extrusion rates.
+- **Print Volume Bounds Checker:** Visual boundary warning if a parametric model exceeds the physical build dimensions of the target 3D printer profile.
 
 #### 3.12.4 OpenSCAD Community Library Manager & GitHub Registry
 - Integrated package manager aggregating the official OpenSCAD library catalog ([openscad.org/libraries.html](https://openscad.org/libraries.html)) and curated GitHub repositories.
@@ -648,11 +659,18 @@ Maker's Notebook implements both an **MCP Client** and an **MCP Hardware Server*
 - Interactive component cross-probing: clicking a component on the schematic highlights its physical footprint and routed traces on the PCB view.
 - Interactive BOM generator extracting part values, footprints, and manufacturer part numbers directly from schematic files.
 
-#### 3.16.4 3D Printer Telemetry Header Bar
-- Live status widget in the application header connected to Moonraker, OctoPrint, or Bambu Lab printers:
-  - Nozzle and bed real-time temperatures.
-  - Print progress percentage bar and remaining time estimate.
-  - Live webcam snapshot or MJPEG stream overlay.
+#### 3.16.4 3D Printer Cockpit Telemetry, Build Logging & Spool Tracking (Moonraker / OctoPrint / Bambu)
+- **Passive Lab Telemetry Widget:** Displays live nozzle/bed temperatures, fan speed, chamber temperature, print progress percentage, and time remaining in the notebook header or lab bench column without interrupting notes or code editing.
+- **Automated Visual Build Logs (`on_print_finished` Snapshot Capture):**
+  - When Moonraker, OctoPrint, or Bambu Lab emits a print completion event, Maker's Notebook automatically queries the printer's webcam endpoint (`GET /webcam/?action=snapshot`).
+  - Downloads the high-resolution photo of the finished part on the build plate to `assets/prints/`.
+  - Automatically appends a structured entry into `docs/build_log.md` containing the timestamp, total print duration, layer count, sliced file name, and embedded photo.
+- **Spool Inventory Auto-Deduction (Spoolman Integration):**
+  - Slicers embed exact filament usage metadata (`filament used [g]`) into the G-code header.
+  - When the print finishes, Maker's Notebook captures the extruded weight and automatically decrements the remaining grams from the corresponding spool in the Material Stockroom (Phase 9 / Section 3.15), keeping physical inventory synchronized with zero manual entry.
+- **Klipper Remote Lab Configuration & MCU Toolhead Flashing:**
+  - In-place editing of `printer.cfg`, macros, and `moonraker.conf` over SFTP/SSH directly in Monaco with Klipper syntax highlighting and automated `RESTART` / `FIRMWARE_RESTART` macros.
+  - Flashing Klipper toolhead MCU boards (CAN-bus toolheads like EBB36/EBB42, BTT Octopus, RP2040 toolhead boards) via USB DFU or CAN-bus bootloaders from the embedded terminal.
 
 ---
 
@@ -936,13 +954,14 @@ my-hardware-project/
 - [ ] Build live template playground modal with dry-run preview and token cost estimator.
 - [ ] Ship pre-built engineering templates: firmware API docs, hardware test reports, changelogs, and BOM synthesizer.
 
-### Phase 4: Universal Transfer Hub & Printer Network Dispatch
+### Phase 4: Universal Transfer Hub, Wireless MCU OTA & Slicer Ingest
 - [ ] Build centralized multi-protocol transfer queue drawer with chunked progress tracking.
-- [ ] Implement Moonraker / Klipper API dispatcher with G-code upload and automatic print start trigger.
-- [ ] Implement OctoPrint REST API client and PrusaLink HTTP digest client.
-- [ ] Implement Bambu Lab local network FTPS / MQTT telemetry bridge.
 - [ ] Build wireless microcontroller OTA flashing engine for ESP32 (ArduinoOTA / ElegantOTA) and RP2040 Pico W.
-- [ ] Implement accelerated chunked HTTP downloader with SHA256 verification and resume support.
+- [ ] Implement accelerated chunked HTTP downloader with SHA256 verification and resume support for toolchains and datasheets.
+- [ ] Implement remote SBC batch SFTP file synchronization and remote config live-editing.
+- [ ] Build 1-click external slicer launch (`Ctrl+Shift+S`) and Slicer G-code/3MF output watcher with metadata extraction.
+- [ ] Implement Moonraker, OctoPrint, and Bambu Lab telemetry listener, automated print-finish webcam snapshot capture to `build_log.md`, and Spoolman inventory auto-deduction.
+- [ ] Add optional pre-sliced G-code calibration model re-run dispatch (fallback mode).
 
 ### Phase 5: Embedded Code Studio, Arduino CLI & Disassembly
 - [ ] Embed `arduino-cli` JSON-RPC background service in Rust backend.
