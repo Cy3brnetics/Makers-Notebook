@@ -54,7 +54,13 @@ pub async fn vcs_routes(state: State<'_, AppState>) -> CmdResult<Value> {
         Ok(json!({
             "routes": routes,
             "configured": configured,
-            "tools": { "git": true, "jj": have("jj", "--version"), "fossil": have("fossil", "version") },
+            "tools": {
+                "git": true,
+                "jj": have("jj", "--version"),
+                "fossil": have("fossil", "version"),
+                "mercurial": std::process::Command::new(mn_vcs::hg::tool_for(mn_vcs::hg::Flavor::Mercurial)).arg("--version").output().map(|o| o.status.success()).unwrap_or(false),
+                "sapling": mn_vcs::hg::check_sapling(&mn_vcs::hg::tool_for(mn_vcs::hg::Flavor::Sapling)).is_ok(),
+            },
         }))
     })
     .await
@@ -94,6 +100,44 @@ pub async fn vcs_log(route: String, limit: usize, state: State<'_, AppState>) ->
         Ok(History { commits, graph })
     })
     .await
+}
+
+/// Mercurial/Sapling smartlog: draft work, bookmarks and the checkout.
+#[tauri::command]
+pub async fn vcs_smartlog(route: String, limit: usize, state: State<'_, AppState>) -> CmdResult<History> {
+    let root = state.root()?;
+    blocking(move || {
+        let commits = open(&root, &load(&root)?, &route)?.smartlog(limit.clamp(1, 500)).map_err(err)?;
+        let graph = mn_vcs::graph::layout(&commits);
+        Ok(History { commits, graph })
+    })
+    .await
+}
+
+/// Subversion / Perforce exclusive locks for the project (none for other systems).
+#[tauri::command]
+pub async fn vcs_locks(state: State<'_, AppState>) -> CmdResult<Value> {
+    let root = state.root()?;
+    blocking(move || match mn_vcs::locks::Locks::detect(&root) {
+        None => Ok(json!({ "system": null, "locks": [], "needs_lock": [] })),
+        Some(l) => {
+            let st = l.state().map_err(err)?;
+            Ok(json!({ "system": l.system, "locks": st.locks, "needs_lock": st.needs_lock }))
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn vcs_lock(paths: Vec<String>, comment: String, state: State<'_, AppState>) -> CmdResult<()> {
+    let root = state.root()?;
+    blocking(move || mn_vcs::locks::Locks::detect(&root).ok_or("this project is not a Subversion or Perforce workspace")?.lock(&paths, &comment).map_err(err)).await
+}
+
+#[tauri::command]
+pub async fn vcs_unlock(paths: Vec<String>, force: bool, state: State<'_, AppState>) -> CmdResult<()> {
+    let root = state.root()?;
+    blocking(move || mn_vcs::locks::Locks::detect(&root).ok_or("this project is not a Subversion or Perforce workspace")?.unlock(&paths, force).map_err(err)).await
 }
 
 #[tauri::command]

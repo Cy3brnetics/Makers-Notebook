@@ -9,6 +9,7 @@
   import { app, openFile } from "../state.svelte";
   import { showMenu } from "../contextmenu.svelte";
   import { deleteEntry, pathItems, renameEntry } from "../filemenu";
+  import { locks, lockPaths, lockState, unlockPaths } from "../locks.svelte";
   import Self from "./TreeNode.svelte";
 
   let { entry, depth, marks }: { entry: DirEntry; depth: number; marks: Map<string, string> } = $props();
@@ -23,9 +24,21 @@
   });
 
   function menu(e: MouseEvent): void {
+    const ls = lockState(entry.path);
+    const lockItems = !entry.is_dir && locks.system
+      ? [
+          "separator" as const,
+          ls.kind === "mine"
+            ? { label: "Release lock", action: () => unlockPaths([entry.path]) }
+            : ls.kind === "other"
+              ? { label: `Locked by ${ls.owner}: break lock…`, action: () => confirm(`Break ${ls.owner}'s lock on ${entry.path}? They may lose work.`) && unlockPaths([entry.path], true) }
+              : { label: "Lock for editing", action: () => lockPaths([entry.path], prompt("Lock comment (optional)") ?? "") },
+        ]
+      : [];
     showMenu(e, [
       entry.is_dir && { label: expanded ? "Collapse" : "Expand", action: toggle },
       ...pathItems(entry.path, entry.is_dir, mark),
+      ...lockItems,
     ]);
   }
 
@@ -47,6 +60,7 @@
     return c?.kind === "editor" && c.path === entry.path;
   });
   const mark = $derived(marks.get(entry.path));
+  const lk = $derived(entry.is_dir ? { kind: "none" as const } : lockState(entry.path));
 
   async function toggle(): Promise<void> {
     if (!entry.is_dir) return openFile(entry.path);
@@ -68,6 +82,7 @@
 >
   <span class="icon">{entry.is_dir ? (expanded ? "▾" : "▸") : ""}</span>
   <span class="name" class:dir={entry.is_dir}>{entry.name}</span>
+  {#if lk.kind !== "none"}<span class="lock" class:mine={lk.kind === "mine"} class:other={lk.kind === "other"} data-lock={lk.kind} title={lk.kind === "mine" ? "Locked by you" : lk.kind === "other" ? `Locked by ${lk.owner}` : "Needs a lock before editing"}>{lk.kind === "needs" ? "⊘" : "🔒"}</span>{/if}
   {#if mark}<span class="mark mono" data-m={mark}>{mark}</span>{/if}
 </button>
 
@@ -78,6 +93,17 @@
 {/if}
 
 <style>
+  .lock {
+    font-size: 10px;
+    margin-left: auto;
+    opacity: 0.8;
+  }
+  .lock.mine {
+    color: var(--green);
+  }
+  .lock.other {
+    color: var(--red);
+  }
   .row {
     width: 100%;
     border: none;

@@ -1,46 +1,111 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<p align="center">
+  <img src="assets/icon.svg" width="72" height="72" alt="">
+</p>
 
-# Makers-Notebook
+<h1 align="center">Maker's Notebook</h1>
 
-> **Status: early development, not released.** Phases 1–9 of the roadmap are built: the shell (column strip with tabs, maximize, vertical stacks and momentum panning; graphics self-test; config; event bus; file engine with encoding override; search), visual workspaces (Kanban, mindmap with SVG/PNG/PDF export, calendar with Day view, spans, CalDAV sync and triggers; archive/hex/grid inspectors incl. RAR, tar.xz and Parquet; Cleanup Workbench), templates, the transfer hub (verified downloads, FTP/FTPS, WebDAV, S3, TFTP, rsync, MQTT, Lan-Drop encrypted LAN sharing, ESP32/ESP8266 OTA, Klipper/OctoPrint/Bambu telemetry, slicer handoff), the embedded code studio (Arduino, PlatformIO, CMake, Cargo, clangd, binary inspector), multi-VCS and the remote lab (Git/jj/Fossil, SSH, SFTP, key vault with OS keychain unlock), the CAD studio (OpenSCAD live preview, library manager with offline bundles, KiCad and 3D diffs, Box studio with on-mesh handles and SVG/DXF outlines), optional AI (privacy firewall, local and API-key providers, chat, ghost text, encrypted vault, MCP gateway) and the inventory (stockroom, BOM builds, barcode scanning incl. photos, Mouser/Octopart prices, Spoolman, InvenTree, PartKeepr import, WLED pick-to-light, scales, NFC, a local REST/WebSocket API). Items closed by decision are marked `[-]` in the roadmap with their ADR (0006–0014). Phases 10–13 are not started. Compile, upload, serial monitor and upload handoff are tested on an Uno-compatible board; most other integrations are tested against mocks, not real services or devices. Per-item status is in [roadmap-detailed.md §5](roadmap-detailed.md#5-phased-implementation-roadmap--milestones). Everything below the line describes the full planned product, not what exists today. See [AUDIT.md](AUDIT.md) for the review.
->
-> **Run it:** `npm install && npm run tauri dev`. **Test it:** `cargo test --workspace`, `npm test`, and the end-to-end UI test `python3 -I tests/e2e/run.py` (needs `cargo install tauri-driver`, WebKitWebDriver and `npx tauri build --debug --no-bundle`).
+<p align="center">
+  <b>One desktop workspace for everything on your bench:</b><br>
+  notes and plans, firmware, 3D CAD, serial and lab instruments, parts inventory and version control.<br>
+  Local-first, works offline, no account needed.
+</p>
 
-A hybrid desktop engineering notebook and lab workspace for makers, built with a **zero-latency mindset** for near-instant responses in every interaction — from typing to AI autocomplete to 3D CAD rendering. It operates as a **100% offline standalone application on Desktop and Android**, with a zero-friction **universal installable Progressive Web App (PWA) for all systems and browsers**, and an **optional sealed Docker container / server setup** for users who want multi-device synchronization:
-- **Zero-Latency & Instant Response**: Sub-8ms typing latency, <50ms local AI ghost-text completions, 60fps WebGPU 3D viewports, and multi-threaded background OpenSCAD compilation that never hitches the UI.
-- **Deterministic Hard Logic First + Tool-Wielding AI Agents**: 100% of core operations (firmware compilers, serial parsers, SCPI lab equipment, inventory stock databases, BOM arithmetic, OpenSCAD boolean geometry, static AST/WASM security sandboxes, and visual flow logic) run on deterministic, self-sufficient native engines that execute consistently and reproducibly without AI. AI agents (cloud or local) act strictly as tool-wielding operators interacting through typed, schema-validated Layer 2 tool surfaces (Model Context Protocol). Native driver safety clamps (voltage/current ceilings, thermal shutoffs, motor travel bounds) enforce physical safety invariants, ensuring model hallucinations never harm hardware or corrupt databases.
-- **Standalone-First with Optional Sync**: Runs completely offline with zero dependencies; optional sealed Docker server container for background peer-to-peer sync between desktop, mobile, and web.
-- **Selective Encryption, Encrypted Workspaces & Consolidated Project Vault VHD**: Not everything is encrypted — normal project files, notes, and CAD scripts remain 100% open, raw, ultra-fast files on the filesystem. Users can selectively encrypt individual sensitive files (`#encrypted`) or spin up/mount an **Encrypted Virtual Hard Disk (VHD / LUKS container)** to isolate proprietary and NDA builds. For historical builds, the **Consolidated Project Vault (`makers_project_vault.vhdx`)** consolidates 50+ completed projects into a single virtual disk file on bulk HDD storage, eliminating host filesystem clutter (reducing 500,000+ loose files to 1 contiguous container file), providing application-level tiered storage (active projects on fast NVMe SSD, cold archives on HDD), zero-elevation userland browsing, and safe asynchronous vault snapshot mirroring instead of fragile virtual RAID.
-- **Per-Project Configuration Engine & Settings Studio**: Fully isolated JSON settings (`.maker/config.json`) with zero global bleed — select which AI models to use (local Qwen/DeepSeek vs cloud Claude/GPT/Gemini), which compiler backends to invoke (Arduino CLI, PlatformIO, CMake, Cargo, custom scripts, or `none` for clean CAD/notes builds), target microcontroller FQBNs, hardware baud rates, and CAD slicer profiles via an interactive graphical wizard (`Ctrl+,`).
-- **Cross-Project Omnisearch & Snapshot Backups**: Universal fuzzy search bar (`Ctrl+Shift+F`) indexing all projects, notes, code, CAD assets, and inventory, backed by a dedicated Backup & Snapshot Manager with `.tar.zst` exports and point-in-time recovery.
-- **Scrollable Tiling Ribbon & Project Desktops**: Inspired by modern scrollable window managers like **Niri** and **MangoWC** — documents, code, CAD viewports, and terminals tile across an infinite horizontal strip with dedicated virtual project desktops.
-- **Obsidian-Style Markdown & Split Editing**: Notes, bi-directional wiki-links, split-window file editing with synchronized live preview, and asset embedding.
-- **Markdown-Native Mindmaps, Kanban & Calendar/Task Studio**: Visual, interactive mindmaps and drag-and-drop Kanban boards that synchronize 100% bi-directionally with standard `.md` bullet lists and headings. Features a **Unified Engineering Calendar, Task Studio & Timeline/Gantt View (`Ctrl+Shift+C`)** with CalDAV / `.ics` sync, automated physical maintenance reminders (3D printer lubrication, desiccant bake, solder paste shelf-life, LiPo battery conditioning), active event triggers (scheduled builds, overnight SCPI bench sweeps, VCS snapshots), and an **AI Token Allocation & Autonomous Sprint Studio (`.maker/ai_budget.json`)** to schedule off-peak "token dumps" with hard cost ceilings and intelligent ROI task prioritization.
-- **AI-Augmented Templating & Report Engine**: Dynamic Jinja/Handlebars template syntax supporting live variable interpolation, interactive user input prompts, multi-file concatenation, and embedded AI prompt blocks (`{{ ai.prompt(...) }}`) to auto-generate firmware documentation, hardware test reports, changelogs, and BOMs.
-- **Universal Multi-Protocol Download / Upload Transfer Manager & Local P2P Lan-Drop Sharing**: High-performance asynchronous network transfer engine supporting HTTP/1.1, HTTP/2, and HTTP/3 (QUIC), FTP/FTPS (explicit TLS), SFTP/SCP, WebDAV remote mounts, Rsync differential delta-sync (transmitting only modified byte blocks of large project archives), AWS S3 / MinIO compatible object storage, TFTP client/server for PXE and network hardware recovery, IoT telemetry (MQTT v3.1.1/v5.0 & CoAP), embedded BitTorrent client, and IPFS content-addressed retrieval. Features **Zero-Config Local P2P Discovery & Lan-Drop Sharing** operating 100% offline via mDNS/DNS-SD (`_makers-notebook._tcp`), BLE proximity beaconing, and SSDP with Ed25519 node identities, LocalSend/AirDrop-style end-to-end encrypted direct peer transfers (TLS 1.3 / Noise Protocol + ChaCha20-Poly1305), visual SAS PIN / QR-code verification, 1-click ribbon file/project drop, and BitTorrent Local Peer Discovery (LPD) LAN swarming. Integrates with dedicated slicers (OrcaSlicer, PrusaSlicer, Bambu Studio) via 1-click launch (`Ctrl+Shift+S`) and metadata watchers, coupled with Moonraker/OctoPrint/Bambu telemetry, automated print-finish webcam snapshot capture to build logs, and Spoolman inventory auto-deduction.
-- **Tactile Embedded Toolchain & Micro-Firmware Studio**: Embedded code editor, host terminal, first-class `arduino-cli` integration, PlatformIO support, and Clangd C/C++ LSP diagnostics with inline hardware telemetry.
-- **Hardware Bench, Bluetooth Multimeters & Automotive Telemetry**: USB Serial Monitor & multi-channel real-time plotter, Sigrok logic analyzer viewer, I2C/SPI/CAN bus packet sniffer, oscilloscope waveform bridge, Universal Bluetooth (BLE) Multimeter Dissector & Protocol Reverse-Engineering Workbench (`.maker-ble-driver.json`), and Universal OBD-II & Automotive Telemetry Interface (ELM327 / STN11xx / CAN OBD bridge) with 50,000+ offline DTC library, live PID cluster dashboard, and CSV/Parquet GPS logger.
-- **Universal Radio Studio, SDR Signal Decoders, Off-Grid Mesh & RF Lab Bench**: Complete amateur, commercial, and maker RF ecosystem:
-  - **Universal Radio Programmer, Codeplug Studio & Open Firmware Flasher**: Declarative codeplug schema (`.maker-radio-codeplug.json`) unifying analog FM and digital (DMR, P25, NXDN, C4FM) channels; multi-cable USB Serial programming bridge (FTDI, CH340, CP2102, PL2303); CHIRP-compatible memory image drivers (`.img`, `.dat`, `.csv`) and binary serializers for 30+ transceivers (Baofeng, Quansheng, AnyTone DMR, Yaesu, Icom, Kenwood, TYT, Retevis); cross-vendor codeplug migration engine with band-limit clamping; live RepeaterBook/RadioReference GPS directory sync; and hackable radio bootloader flasher (Quansheng UV-K5/K6 custom firmwares Egzumer/IJV, 18–1300MHz wideband reception unlock, 128x64 boot screen canvas, battery ADC calibrator).
-  - **Software Defined Radio (SDR) Lab & Multi-Protocol Decoders**: Direct native Rust transports for RTL-SDR (v3/v4), HackRF One, Airspy, PlutoSDR, LimeSDR, and `rtl_tcp`; 60/120fps WebGPU waterfall and spectrum analyzer with SIMD-accelerated FFT (2048–16384 pts); analog demodulators (AM/NFM/WFM/USB/LSB/CW); and digital protocol decoders for DMR Tier I/II with open vocoder pipeline, P25 Phase 1 C4FM/NAC, ADS-B 1090 MHz aircraft radar with offline OpenStreetMap overlay, AIS maritime vessel tracking, ACARS/VDL2, NOAA APT false-color weather satellite image synchronizer, Meteor-M2 LRPT QPSK, ISS SSTV image decoder, APRS 1200/9600 AX.25 packet decoder/gateway, FT8/FT4 weak-signal engine, and 200+ ISM device decoders via integrated `rtl_433`.
-  - **Off-Grid LoRa Mesh Radio Workbench (Meshtastic & Reticulum RNS)**: Multi-transport hardware bridge (USB Serial, BLE, Wi-Fi/TCP) for Meshtastic nodes (Heltec, T-Beam, T-Echo, RAK4631); live force-directed mesh topology visualizer; offline vector map GIS overlay; tabbed encrypted messaging console with delivery ACK and traceroute; and Reticulum Network Stack (RNS) nomadic encrypted peer-to-peer transport node.
-  - **RF Test Bench & Vector Network Analyzer Bridge (NanoVNA & TinySA)**: High-speed USB bridge to NanoVNA (H/H4, V2, LiteVNA); real-time S11/S21 sweeps; interactive Smith Chart ($R + jX$); VSWR curves; automated antenna resonance tracker; automated $L/C$ impedance matching network synthesizer; TDR cable fault locator; Touchstone `.s1p`/`.s2p` import/export; and TinySA spectrum analyzer bridge with harmonic distortion and spur checks.
-  - **Ham Radio Station Hub, Transceiver CAT Rig Control (Hamlib) & Satellite Pass Tracker**: Hamlib `rigctl` client (USB/TCP) for 400+ transceivers with interactive VFO dial and watchdog-safe PTT; SGP4/SDP4 satellite orbit pass predictor with polar radar horizon plot and real-time Doppler shift VFO tuning; automated antenna rotator steering (Yaesu GS-232, Easycomm); ADIF 3.x station logbook with Maidenhead grid distance/bearing calculation and QRZ/HamQTH lookup; and live NOAA SWPC space weather widget (SFI, SSN, A/K index, MUF predictions).
-  - **Audio & Baseband RF Signal Inspector, Offline Decoder & I/Q Forensics**: Universal audio import (`.wav`, `.flac`, `.ogg`, `.mp3`) and baseband I/Q recording inspector (WAV I/Q, SigMF `.sigmf-data`/`.sigmf-meta`, raw `.cfile`); time-domain waveform scrubber with synchronized audio-rate spectrogram; sub-audio CTCSS tone and DCS digital squelch auto-detector; offline protocol demodulator/decoder (SSTV Robot36/Martin/Scottie image extraction, APRS AX.25 AFSK 1200 baud packet parser, NOAA APT satellite image processor, FT8 audio decoder); and baseband I/Q playback buffer with loop scrubbing, center frequency / bandwidth retuning, and SDR software re-injection.
-- **Universal Multi-VCS Hub & Multi-Engine Projects**: Support for **Git**, **Jujutsu (jj)**, **Fossil SCM**, **Sapling (sl)**, **Mercurial (hg)**, **Subversion (SVN)**, and **Perforce Helix Core (p4)**. Uniquely capable of **assigning and managing multiple VCS engines in a single project** (e.g. Git/jj for firmware code, SVN/Perforce with exclusive binary file locking for heavy 3D CAD assemblies and PCB schematics, Fossil for embedded lab notes) with a unified commit graph, fast branch switcher (`Ctrl+B`), 3D CAD visual diffs, and 1-click coordinated multi-system commits.
-- **Remote Lab (SSH, SFTP & Key Vault)**: Remote SSH terminal panes, SFTP filesystem browser with live in-place editing, port tunnels (Klipper/OctoPrint), and an encrypted SSH Key Vault with OS keychain integration.
-- **OpenSCAD Live 3D CAD, Library Manager & EDA**: In-app parametric CAD viewport with dynamic customizer sliders, slicer export, layer-by-layer G-code previewer, native KiCad schematic/PCB viewer, and an **OpenSCAD Community Library Manager** ([openscad.org/libraries.html](https://openscad.org/libraries.html) + GitHub) with 1-click install, LSP autocomplete, and bundled offline essentials (BOSL2, NopSCADlib, Round-Anything, Catch'n'Hole, Gridfinity, YAPP).
-- **Deterministic Hard Logic First & Tool-Wielding AI Agents (MCP)**: All physical and digital notebook operations (inventory queries, serial protocols, SCPI instruments, 3D CAD rendering, compiler CLI, visual flow triggers) execute deterministically via self-sufficient Layer 1 native Rust/WASM engines at zero latency and zero token cost. AI models operate strictly as tool-calling Layer 3 operators via the Model Context Protocol (MCP) and typed JSON schemas with native hardware safety clamps preventing hallucinated actions from reaching physical hardware.
-- **Cybernetic Co-Creation Master Toggle & Smallest-Viable-Model Router**: Seamlessly engage cybernetic co-creation or instantly turn off all AI agency with a global hotkey (`Super+Shift+A`) and zero-drain standby (`thread::park`, 0 background CPU cycles, 0 RAM overhead). Maximizes token efficiency by enforcing hard-logic short-circuits for deterministic tasks and employing an ultra-fast (<5ms) ONNX task difficulty classifier to route queries to the smallest viable model across a 4-tier ladder (Level 0 Hard Logic → Level 1 Tiny Local SLM 0.5B–1.5B → Level 2 Fast Cloud/Local 7B–14B → Level 3 Frontier Reasoning or Local 70B+ Workstation Weights) with self-healing escalation on compiler error loops.
-- **Universal Local Model Weights & Seamless Local ↔ Cloud Switching**: Run local models of **any weight or parameter scale** (from 0.5B SLMs to 70B, 120B, and 671B MoE architectures) across GGUF, SafeTensors, ONNX, and EXL2 with native GPU acceleration (CUDA, ROCm, Metal, Vulkan, SYCL) and dynamic VRAM layer offloading (`mmap`). Seamlessly switch between local weights and cloud providers (a frontier reasoning model, a frontier reasoning model, a frontier reasoning model, a reasoning-tier model, OpenRouter) mid-conversation in the **Chat Hub (`Ctrl+M`)** with zero context drop via the Universal Context Normalizer, and in **Editor Autocomplete (`Ctrl+Shift+M`)** with sub-20ms ghost-text and **Speculative Decoding** (small local draft model + large local/cloud verifier).
-- **Hardened Encrypted Response Vault & Multi-Credential Failover**: Shields proprietary prompts and frontier model responses against scrapers and malware via **authenticated ChaCha20-Poly1305 + zstd** encryption with **air-gapped offline key storage** (USB/YubiKey/Argon2id) or **isolated MicroVM enclave key daemons** (Firecracker/TPM). Features **API-key pooling & automatic provider failover** (switches to another API key or provider when one hits a rate limit, without dropping context; consumer subscriptions are not pooled).
-- **Hardware & Material Inventory (InvTracking Engine)**: Digital stockroom for components, fasteners, raw stock, and spools (`inventory.db`) with parametric component matching, pinout-compatible drop-in alternative suggester, project BOM tracking, kit buildability shortage calculator ("can I build N units?"), distributor 2D DataMatrix (ECC200) 1-scan receiving (DigiKey, Mouser, LCSC), live Octopart/FindChips sourcing feeds, signed HMAC-SHA256 outbound event webhooks and local inbound receiving webhooks with real-time REST/WebSocket telemetry, visual "Pick-to-Light" LED strip bin locator (WLED/WS2812B), USB digital precision counting scale bridge, JEDEC MSL moisture/shelf-life timers, NFC/RFID spool tags with multi-material AMS/MMU sync, blind cycle counting audits, scrap/magic-smoke defect tracking, and bi-directional InvenTree REST sync.
-- **Jupyter & Observable-Style Computational Notebooks & Dashboards**: Executable code cells in Markdown (Python, JavaScript/TypeScript, Lua, Bash) with persistent kernel memory, reactive UI input widgets (sliders, knobs, toggles), interactive telemetry charts (ECharts/Plotly), dynamic card dashboard grid mode (`Super+D`), and embedded HTTP/API request runners (REST/WebSocket) with response piping.
-- **Universal File Engine & In-Place Archive Inspector**: Preview and open any file format compressed or not — in-place virtual browsing of `.zip`, `.tar.gz`, `.tar.zst`, `.7z`, `.rar` without extracting to disk. Interactive hex grid and binary inspector with Shannon entropy visualizations, high-speed virtualized tabular data grids (`.csv`, `.tsv`, `.parquet`, `.json`), native PDF reader, KiCad vector viewer, G-code toolpath scrubber, and 3D mesh renderer.
-- **Universal Character Detection & Tree-Sitter Highlighting**: ICU-backed automatic encoding detection (UTF-8, UTF-16, Latin1, Shift-JIS, GBK), non-destructive BOM preservation, line ending normalizer (`LF`/`CRLF`), and malicious Unicode / Trojan Source scanner (zero-width spaces, RTL overrides). Full Tree-Sitter and CodeMirror 6 syntax highlighting across 100+ languages including embedded C/C++, Rust, Assembly (ARM, RISC-V, AVR), OpenSCAD, KiCad, G-code, Klipper CFG, Python, Lua, and SCPI.
-- **Document Analysis, Cleanup & Formatting Workbench (CyberChef/DevToys Style)**: Swiss Army Knife utility panel (`Ctrl+Shift+T`) featuring code prettifiers (clang-format, rustfmt, ruff/black, shfmt), ANSI escape sequence log stripper, whitespace/blank-line collapse, line sorting/deduplicating, case converters, Base64/Hex/URL encoders, byte-swapping endianness tools, integer radix converter, cryptographic checksums (MD5, SHA-256, CRC32, BLAKE3), and a live regex testing and token extraction workbench.
-- **Node-RED & n8n-Style Visual Automation & Interpreter Engine**: Infinite visual flow editor with animated data wires and embedded interpreters (Python via Pyodide/venv, JS via QuickJS/Deno, Lua via LuaJIT/mlua, and POSIX Shell). Hooked into an omnipresent program-wide event bus (`on_file_save`, `on_file_edit`, `on_window_focus`, `on_serial_data`, `on_print_finished`, `on_compile_error`, cron/timers) and backed by a comprehensive Automation API to control any aspect of the UI, filesystem, CAD, or lab hardware.
-- **Extensible Plugin Engine, AI Plugin Forge & Hardened Sandbox**: Create custom plugins using natural language via the AI Plugin Forge Studio (`Ctrl+Shift+P` -> "AI Plugin Forge") or compile them in Rust/TypeScript. Features an **interactive pre-install source code & `.wat` disassembly inspector**, an **action reality check** comparing declared capabilities to actual code paths, and a **model-of-choice AI security audit** allowing makers to dispatch code to any local offline model (`llama.cpp`) or frontier cloud model (a frontier reasoning model, a frontier reasoning model, a frontier reasoning model, a reasoning-tier model) for vulnerability scoring and behavioral review before running. Sandboxed execution via native Wasmtime WASI and QuickJS isolates with strict capability permissions (`cap:inventory.*`, `cap:serial.*`, `cap:scpi`, `cap:net.domains`, `cap:fs.project_only`), hardware voltage/current interlock clamps, pre-install static AST/WASM bytecode analysis, Trojan Source scanner, memory quotas, panic kill switch (`Ctrl+Alt+Shift+K`), and a community/air-gapped federated registry (`Ctrl+Shift+X`) with Ed25519 cryptographic signatures and offline sideloading.
+<p align="center">
+  <img src="docs/images/notes.png" alt="A Markdown build log with tasks and a PID tuning table, next to the project's file tree" width="900">
+</p>
 
-See the product overview roadmap in [roadmap.md](roadmap.md), the UI/UX roadmap in [ui-ux-roadmap.md](ui-ux-roadmap.md), the comprehensive speed optimizations and shared code architecture audit in [speed-optimizations-roadmap.md](speed-optimizations-roadmap.md), and the comprehensive engineering specification in [roadmap-detailed.md](roadmap-detailed.md).
+> **Status: early alpha, not released.** Most of the roadmap is built and covered by automated tests. Only the Arduino compile, upload and serial monitor were tried against a real board. The radios, CNC machines, instruments, cameras and cloud services were tested against simulators and stand-ins. Every feature's real status, including what was deliberately left out, is in the [roadmap](roadmap-detailed.md#5-phased-implementation-roadmap--milestones) and the [decision records](docs/adr/).
 
+---
+
+## What it is
+
+Maker's Notebook is a desktop app (Tauri + Rust + Svelte) that keeps a hardware project's notes, code, models, logs and parts in **one folder of ordinary files**: Markdown, `.ino`, `.scad`, CSV and KiCad. The app gives you fast, specialised views of those files, plus tools that talk to the hardware on your bench.
+
+- **Everything is a file.** Your project works with Git, any editor and any backup tool. Nothing is locked in a database.
+- **Columns, not windows.** Open notes, code, a 3D preview, a board view or a serial plot side by side on a horizontal strip, and give each project its own desktop.
+- **Offline by default.** Optional extras: your own sync server, a browser version, and AI through your own API keys or local models.
+- **Hardware stays safe.** Nothing automated, AI included, can switch a power supply, motor, heater or relay without you there.
+
+## A quick tour
+
+| | |
+| :---: | :---: |
+| ![Kanban board built from a Markdown file](docs/images/kanban.png) | ![Mind map of the same Markdown plan](docs/images/mindmap.png) |
+| **Plans are Markdown.** `## Todo` / `## Doing` / `## Done` become a drag-and-drop board… | …or a mind map. Edits in either view rewrite the Markdown. |
+| ![OpenSCAD code with a live 3D preview and customizer sliders](docs/images/cad.png) | ![Arduino sketch in the code editor](docs/images/code.png) |
+| **Parametric CAD.** OpenSCAD runs in the app: live 3D preview, sliders for parameters, measurements, STL/3MF export. | **Firmware.** Arduino CLI, PlatformIO, CMake or Cargo builds, clangd diagnostics, upload and a serial monitor. |
+| ![A simulated board streaming PID telemetry into the serial plotter](docs/images/simulator-plotter.png) | ![Engineering calculators](docs/images/lab-calculators.png) |
+| **Bench tools.** Serial monitor and plotter, logic analyzer, instruments over SCPI, oscilloscope, CAN/Modbus, SDR, OBD-II and more. Here, firmware runs in a simulator. | **Calculators** for Ohm's law, dividers, LEDs, batteries, trace widths, steppers and filters. |
+| ![Commit graph and changes in the version control column](docs/images/version-control.png) | ![The Project Vault with search results across archived projects](docs/images/project-vault.png) |
+| **Version control.** Git, Jujutsu, Fossil and Mercurial, even mixed within one project, plus Subversion/Perforce file locks. | **Project Vault.** Finished projects packed into one VHDX file, searchable without unpacking. |
+| ![The calendar and task list](docs/images/tasks-calendar.png) | ![The welcome screen with encrypted workspaces and the vault](docs/images/welcome.png) |
+| **Tasks and calendar** gathered from checkboxes in every note, plus maintenance reminders and CalDAV. | **Encrypted workspaces** keep a confidential project in a LUKS2 image, unlocked only while you work. |
+
+<p align="center">
+  <img src="docs/images/browser.png" alt="The browser version served by a self-hosted server" width="760"><br>
+  <sub>The same app in a browser, served by the optional self-hosted server (here from a Raspberry Pi on the LAN).</sub>
+</p>
+
+## Highlights
+
+| Area | What you get |
+| :--- | :--- |
+| **Notes & planning** | Markdown that opens rendered (double-click to edit), wiki links, kanban, mind maps, tasks, calendar with CalDAV, templates and reports, encrypted notes |
+| **Code & build** | CodeMirror editor, Arduino CLI / PlatformIO / CMake / Cargo, clangd, binary size inspector, upload with automatic serial hand-off |
+| **CAD & PCB** | OpenSCAD with live preview and customizer, library manager, box/enclosure studio, G-code viewer, KiCad schematic/board viewer with cross-probing and BOM, 3D and KiCad visual diffs |
+| **Lab bench** | Serial plotter, SCPI supplies/loads/scopes, battery tests, logic analyzer, CAN/Modbus, NanoVNA, ham station, SDR, LoRa mesh, radio programmer, CNC/laser, thermal camera, microscope, debug probe, TinyML, BLE meters, Wokwi/Renode simulator |
+| **Inventory** | Parts stockroom, BOM builds ("can I build 5?"), barcode receiving, distributor prices, Spoolman, InvenTree, pick-to-light |
+| **Files & data** | Archive browsing (zip, tar, 7z, rar), hex/entropy inspector, CSV/Parquet grids, PDF datasheets with notes, a cleanup workbench |
+| **Version control** | Git, jj, Fossil, Mercurial, Sapling, routed per folder; SVN/Perforce locks; remotes, merges, conflict resolution |
+| **Remote & transfer** | SSH terminal, SFTP, key vault, FTP/WebDAV/S3/rsync/MQTT, encrypted LAN drop, ESP OTA, printer telemetry |
+| **Storage & security** | Snapshots, Project Vault (VHDX), encrypted LUKS workspaces, a key held in a micro VM, a panic lock |
+| **Sync & web** | Self-hosted server (Docker, amd64/arm64) with users, passkeys and SSO; desktop sync with conflict copies; installable browser version (PWA) |
+| **AI (optional)** | Local models or your own API keys; chat, ghost text and summaries behind a privacy firewall; tools through MCP with human approval. Off by default. |
+
+See the **[wiki](docs/wiki/Home.md)** for a guided tour of each area.
+
+## Get started
+
+**Run from source** (Linux; Rust, Node 22 and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)):
+
+```sh
+npm install
+npm run tauri dev
+```
+
+**Build packages:** `npx tauri build` gives a `.deb`, an `.rpm` and an AppImage in `target/release/bundle/`. There is an Arch `PKGBUILD` in [`packaging/arch`](packaging/arch/PKGBUILD).
+
+**Self-hosted server and browser version:**
+
+```sh
+docker buildx build -f docker/Dockerfile -t makers-notebook-server .
+docker run -p 8080:8080 -v mn-data:/data makers-notebook-server
+# open http://localhost:8080 and enter the setup code from the log
+```
+
+The server's page covers TLS, roles and serial passthrough: [docker/README.md](docker/README.md).
+
+## Documentation
+
+- **[Wiki](docs/wiki/Home.md):** user guide, architecture, development and FAQ
+- **[Keyboard shortcuts](docs/keymap.md)**
+- **[Browser support](docs/browser-support.md):** what works in which browser
+- **[Decision records](docs/adr/)** and the full **[engineering specification and roadmap](roadmap-detailed.md)** (summary: [roadmap.md](roadmap.md))
+- **[CHANGELOG](CHANGELOG.md)**
+
+## Testing
+
+```sh
+cargo test --workspace          # Rust: ~540 tests across the crates
+npm test                        # frontend unit tests (vitest)
+npm run check                   # Svelte/TypeScript type check
+python3 -I tests/e2e/run.py     # the real desktop app, driven by WebDriver (over 100 checks)
+node tests/web/run.mjs          # the browser version and server, in Chromium
+```
+
+The end-to-end suite needs `tauri-driver`, WebKitWebDriver and a debug build (`npx tauri build --debug --no-bundle`). `MN_E2E_ONLY=vault,sync` runs a subset. The [wiki's development page](docs/wiki/Development.md) explains the stand-in devices the tests use.
+
+## License
+
+Not yet licensed for redistribution: all rights reserved (`UNLICENSED`) while the project is in early development. Third-party GPL tools (sigrok, Hamlib, rtl_433, Meshtastic) are run as separate programs, never linked in.

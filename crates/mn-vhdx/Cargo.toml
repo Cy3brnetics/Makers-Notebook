@@ -1,0 +1,15 @@
+[package]
+name = "mn-vhdx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Dynamic VHDX virtual disks (MS-VHDX) in pure Rust, plus a block-device adapter"
+
+[dependencies]
+thiserror.workspace = true
+uuid.workspace = true
+crc32c = "0.6"
+
+[dev-dependencies]
+tempfile = "3"

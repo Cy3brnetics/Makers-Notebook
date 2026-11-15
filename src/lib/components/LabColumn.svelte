@@ -18,6 +18,7 @@
   import SdrTool from "./lab/SdrTool.svelte";
   import MeshTool from "./lab/MeshTool.svelte";
   import RadioTool from "./lab/RadioTool.svelte";
+  import SimTool from "./lab/SimTool.svelte";
 
   // Lab tools (Phase 10): calculators and bench instruments in one column, one
   // tool at a time. The chosen tool is saved with the workspace.
@@ -70,6 +71,8 @@
       <MeshTool />
     {:else if tool === "radio"}
       <RadioTool />
+    {:else if tool === "sim"}
+      <SimTool />
     {/if}
   </div>
 </section>

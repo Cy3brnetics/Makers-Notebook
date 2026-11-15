@@ -51,6 +51,8 @@ fn tool(e: Engine) -> &'static str {
         Engine::Git => "git",
         Engine::Jj => "jj",
         Engine::Fossil => "fossil",
+        Engine::Mercurial => "hg",
+        Engine::Sapling => "sl",
     }
 }
 
@@ -101,9 +103,20 @@ impl Drop for KeyFile {
 
 fn run(e: Engine, root: &Path, args: &[&str], key: Option<&KeyFile>) -> Result<String> {
     let t = tool(e);
-    let mut cmd = Command::new(t);
+    let hgish = matches!(e, Engine::Mercurial | Engine::Sapling);
+    let mut cmd = match e {
+        Engine::Mercurial => Command::new(crate::hg::tool_for(crate::hg::Flavor::Mercurial)),
+        Engine::Sapling => Command::new(crate::hg::tool_for(crate::hg::Flavor::Sapling)),
+        _ => Command::new(t),
+    };
+    if hgish {
+        cmd.env("HGPLAIN", "1");
+        if let Some(k) = key {
+            cmd.arg("--config").arg(format!("ui.ssh={}", k.ssh_command()));
+        }
+    }
     cmd.args(args).current_dir(root).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null());
-    if let Some(k) = key {
+    if let (Some(k), false) = (key, hgish) {
         cmd.env("GIT_SSH_COMMAND", k.ssh_command());
     }
     if e == Engine::Fossil {
@@ -144,8 +157,60 @@ pub fn remotes(e: Engine, root: &Path) -> Result<Vec<Remote>> {
                 out.push(Remote { name: "default".into(), url: u.into() });
             }
         }
+        Engine::Mercurial | Engine::Sapling => {
+            for l in run(e, root, &["paths"], None).unwrap_or_default().lines() {
+                if let Some((n, u)) = l.split_once(" = ") {
+                    out.push(Remote { name: n.trim().into(), url: u.trim().into() });
+                }
+            }
+        }
     }
     Ok(out)
+}
+
+/// Mercurial and Sapling have no command to add a path: edit the repo config.
+fn hg_config(e: Engine, root: &Path) -> PathBuf {
+    if e == Engine::Sapling {
+        root.join(".sl").join("config")
+    } else {
+        root.join(".hg").join("hgrc")
+    }
+}
+
+fn hg_set_path(e: Engine, root: &Path, name: &str, url: Option<&str>) -> Result<()> {
+    let p = hg_config(e, root);
+    let text = std::fs::read_to_string(&p).unwrap_or_default();
+    let mut out = Vec::new();
+    let mut in_paths = false;
+    let mut done = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            if in_paths && !done {
+                if let Some(u) = url {
+                    out.push(format!("{name} = {u}"));
+                }
+                done = true;
+            }
+            in_paths = t == "[paths]";
+        } else if in_paths && t.split_once('=').is_some_and(|(k, _)| k.trim() == name) {
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    if !done {
+        if !in_paths {
+            if url.is_none() {
+                return std::fs::write(&p, out.join("\n") + "\n").map_err(Into::into);
+            }
+            out.push("[paths]".into());
+        }
+        if let Some(u) = url {
+            out.push(format!("{name} = {u}"));
+        }
+    }
+    std::fs::write(&p, out.join("\n") + "\n")?;
+    Ok(())
 }
 
 pub fn add_remote(e: Engine, root: &Path, name: &str, url: &str) -> Result<()> {
@@ -155,6 +220,7 @@ pub fn add_remote(e: Engine, root: &Path, name: &str, url: &str) -> Result<()> {
         Engine::Git => run(e, root, &["remote", "add", name, url], None).map(drop),
         Engine::Jj => run(e, root, &["git", "remote", "add", name, url], None).map(drop),
         Engine::Fossil => run(e, root, &["remote", url], None).map(drop),
+        Engine::Mercurial | Engine::Sapling => hg_set_path(e, root, name, Some(url)),
     }
 }
 
@@ -164,6 +230,7 @@ pub fn remove_remote(e: Engine, root: &Path, name: &str) -> Result<()> {
         Engine::Git => run(e, root, &["remote", "remove", name], None).map(drop),
         Engine::Jj => run(e, root, &["git", "remote", "remove", name], None).map(drop),
         Engine::Fossil => run(e, root, &["remote", "off"], None).map(drop),
+        Engine::Mercurial | Engine::Sapling => hg_set_path(e, root, name, None),
     }
 }
 
@@ -233,6 +300,32 @@ pub fn sync(e: Engine, root: &Path, op: SyncOp, remote: Option<&str>, branch: Op
             Ok(t)
         }
         (Engine::Fossil, SyncOp::Push) => run(e, root, &["push"], None),
+        (Engine::Mercurial | Engine::Sapling, SyncOp::Fetch) => run(e, root, &["pull", remote.unwrap_or("default")], k),
+        (Engine::Mercurial | Engine::Sapling, SyncOp::Pull) => {
+            let mut t = run(e, root, &["pull", remote.unwrap_or("default")], k)?;
+            // Update to the new tip of the current bookmark/branch, never across a merge.
+            match run(e, root, &["update", "--check"], None) {
+                Ok(u) => t.push_str(&u),
+                Err(AdapterError::Tool { msg, .. }) => t.push_str(&format!("\n(not updated: {msg})")),
+                Err(err) => return Err(err),
+            }
+            Ok(t)
+        }
+        (Engine::Mercurial, SyncOp::Push) => {
+            let mut a = vec!["push"];
+            if let Some(b) = branch {
+                a.extend(["-B", b]);
+            }
+            a.push(remote.unwrap_or("default"));
+            match run(e, root, &a, k) {
+                Err(AdapterError::Tool { msg, .. }) if msg.contains("no changes found") => Ok(msg),
+                r => r,
+            }
+        }
+        (Engine::Sapling, SyncOp::Push) => {
+            let b = branch.ok_or_else(|| AdapterError::Invalid("Sapling pushes to a named remote bookmark: choose one".into()))?;
+            run(e, root, &["push", "--to", b, remote.unwrap_or("default")], k)
+        }
     }
 }
 
@@ -260,6 +353,16 @@ pub fn tags(e: Engine, root: &Path) -> Result<Vec<Tag>> {
                 out.push(Tag { name: l.into(), target: String::new(), message: String::new() });
             }
         }
+        Engine::Mercurial | Engine::Sapling => {
+            #[derive(serde::Deserialize)]
+            struct T {
+                tag: String,
+                node: String,
+            }
+            let raw = run(e, root, &["tags", "-Tjson"], None)?;
+            let list: Vec<T> = serde_json::from_str(raw.trim()).unwrap_or_default();
+            out.extend(list.into_iter().filter(|t| t.tag != "tip").map(|t| Tag { name: t.tag, target: t.node.chars().take(12).collect(), message: String::new() }));
+        }
     }
     Ok(out)
 }
@@ -281,6 +384,15 @@ pub fn create_tag(e: Engine, root: &Path, name: &str, message: &str, rev: Option
         }
         Engine::Jj => Err(AdapterError::Unsupported { engine: "jj", what: "creating tags (use a bookmark)" }),
         Engine::Fossil => run(e, root, &["tag", "add", name, rev.unwrap_or("current")], None).map(drop),
+        Engine::Mercurial | Engine::Sapling => {
+            let msg = if message.trim().is_empty() { format!("Added tag {name}") } else { message.to_string() };
+            let mut a = vec!["tag", "-m", msg.as_str()];
+            if let Some(r) = rev {
+                a.extend(["-r", r]);
+            }
+            a.extend(["--", name]);
+            run(e, root, &a, None).map(drop)
+        }
     }
 }
 
@@ -294,6 +406,11 @@ pub fn push_tag(e: Engine, root: &Path, remote: &str, name: &str, ssh_key: Optio
         }
         Engine::Fossil => run(e, root, &["push"], None),
         Engine::Jj => Err(AdapterError::Unsupported { engine: "jj", what: "pushing tags" }),
+        // Tags are commits to .hgtags: pushing the history pushes them.
+        Engine::Mercurial | Engine::Sapling => {
+            let key = ssh_key.map(KeyFile::new).transpose()?;
+            run(e, root, &["push", remote], key.as_ref())
+        }
     }
 }
 
@@ -310,12 +427,24 @@ pub fn conflicts(e: Engine, root: &Path) -> Result<Vec<String>> {
             let t = run(e, root, &["changes", "--conflict"], None).unwrap_or_default();
             t.lines().filter_map(|l| l.trim().strip_prefix("CONFLICT").map(|p| p.trim().to_string())).collect()
         }
+        Engine::Mercurial | Engine::Sapling => {
+            #[derive(serde::Deserialize)]
+            struct R {
+                path: String,
+                mergestatus: String,
+            }
+            let raw = run(e, root, &["resolve", "--list", "-Tjson"], None).unwrap_or_default();
+            let list: Vec<R> = serde_json::from_str(raw.trim()).unwrap_or_default();
+            list.into_iter().filter(|r| r.mergestatus.eq_ignore_ascii_case("u")).map(|r| r.path).collect()
+        }
     })
 }
 
 pub fn merge_in_progress(e: Engine, root: &Path) -> bool {
     match e {
         Engine::Git => root.join(".git").join("MERGE_HEAD").exists(),
+        Engine::Mercurial => root.join(".hg").join("merge").join("state2").exists() || root.join(".hg").join("merge").join("state").exists(),
+        Engine::Sapling => root.join(".sl").join("merge").join("state2").exists(),
         _ => false,
     }
 }
@@ -328,6 +457,7 @@ pub fn merge(e: Engine, root: &Path, branch: &str) -> Result<MergeOutcome> {
         Engine::Git => run(e, root, &["merge", "--no-ff", "--no-edit", branch], None),
         Engine::Jj => run(e, root, &["new", "@", branch, "-m", &format!("merge {branch}")], None),
         Engine::Fossil => run(e, root, &["merge", branch], None),
+        Engine::Mercurial | Engine::Sapling => run(e, root, &["merge", "--tool", ":merge", "--", branch], None),
     };
     let output = match r {
         Ok(t) => t,
@@ -336,7 +466,8 @@ pub fn merge(e: Engine, root: &Path, branch: &str) -> Result<MergeOutcome> {
     };
     let conflicts = conflicts(e, root)?;
     // Git and jj record the merge themselves; Fossil needs a commit.
-    let merged = conflicts.is_empty() && e != Engine::Fossil;
+    // Fossil, Mercurial and Sapling leave the merge to be committed.
+    let merged = conflicts.is_empty() && matches!(e, Engine::Git | Engine::Jj);
     Ok(MergeOutcome { merged, conflicts, output })
 }
 
@@ -352,6 +483,7 @@ pub fn take_side(e: Engine, root: &Path, path: &str, side: Side) -> Result<()> {
         }
         Engine::Jj => run(e, root, &["resolve", "--tool", if side == Side::Ours { ":ours" } else { ":theirs" }, path], None).map(drop),
         Engine::Fossil => Err(AdapterError::Unsupported { engine: "fossil", what: "taking one side (edit the file and commit)" }),
+        Engine::Mercurial | Engine::Sapling => run(e, root, &["resolve", "--tool", if side == Side::Ours { ":local" } else { ":other" }, "--", path], None).map(drop),
     }
 }
 
@@ -366,6 +498,7 @@ pub fn mark_resolved(e: Engine, root: &Path, path: &str) -> Result<()> {
     }
     match e {
         Engine::Git => run(e, root, &["add", "--", path], None).map(drop),
+        Engine::Mercurial | Engine::Sapling => run(e, root, &["resolve", "--mark", "--", path], None).map(drop),
         // jj and Fossil notice resolved content on the next snapshot/commit.
         _ => Ok(()),
     }
@@ -376,6 +509,8 @@ pub fn abort_merge(e: Engine, root: &Path) -> Result<()> {
         Engine::Git => run(e, root, &["merge", "--abort"], None).map(drop),
         Engine::Jj => run(e, root, &["undo"], None).map(drop),
         Engine::Fossil => run(e, root, &["revert"], None).map(drop),
+        Engine::Mercurial => run(e, root, &["merge", "--abort"], None).map(drop),
+        Engine::Sapling => run(e, root, &["goto", "--clean", "."], None).map(drop),
     }
 }
 

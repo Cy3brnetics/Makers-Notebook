@@ -309,8 +309,11 @@ pub fn secure_lock(scope: String, state: State<'_, AppState>) -> CmdResult<()> {
 
 /// Panic switch (`Ctrl+Alt+Shift+Z`): zero all keys, lock everything.
 #[tauri::command]
-pub fn secure_panic(state: State<'_, AppState>) {
+pub fn secure_panic(state: State<'_, AppState>) -> Vec<String> {
     state.secure.panic();
+    // Also: drop Project Vault keys, power off the key VM, lock workspaces.
+    crate::projvault::panic();
+    crate::workspace::close_all()
 }
 
 /// Activity ping from the UI (typing in a decrypted note) so a long edit session is not cut off.

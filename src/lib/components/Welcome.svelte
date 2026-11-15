@@ -2,6 +2,9 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { api } from "../api";
   import { app, errorText, openFile, openProject, recentFiles, toast } from "../state.svelte";
+  import WorkspaceCard from "./WorkspaceCard.svelte";
+  import ProjectVaultColumn from "./ProjectVaultColumn.svelte";
+  let showVault = $state(false);
 
   const files = recentFiles().slice(0, 8);
   async function openRecentFile(root: string, path: string): Promise<void> {
@@ -105,7 +108,16 @@
         <button class="primary" type="submit" disabled={busy || !name.trim()}>Create</button>
       </div>
     </form>
+    {#if !WEB}
+      <WorkspaceCard />
+      <div class="card vaultcard">
+        <h2>Project vault</h2>
+        <p class="faint small">Finished projects packed into one VHDX file on a big drive, searchable without unpacking.</p>
+        <button onclick={() => (showVault = !showVault)}>{showVault ? "Hide vault" : "Open project vault…"}</button>
+      </div>
+    {/if}
   </div>
+  {#if showVault}<div class="vaultpane"><ProjectVaultColumn index={-1} onclose={() => (showVault = false)} /></div>{/if}
 
   <div class="status faint">
     {#if app.info}{app.info.milestone} · v{app.info.version} · arduino-cli {app.info.arduino_cli ?? "not found"}{/if}
@@ -113,6 +125,16 @@
 </section>
 
 <style>
+  .vaultcard {
+    grid-column: 1 / -1;
+  }
+  .vaultpane {
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    max-height: 70vh;
+    overflow: auto;
+  }
   .files-h {
     margin-top: 14px;
   }

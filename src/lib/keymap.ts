@@ -39,6 +39,7 @@ export type Action =
   | "transfers.open"
   | "ble.open"
   | "lab.open"
+  | "projvault.open"
   | "boards.open"
   | "boxstudio.open"
   | "slicer.open"
@@ -83,6 +84,8 @@ export const DEFAULT_KEYMAP: Record<Action, string> = {
   "ble.open": "Ctrl+Shift+E",
   // Not in the AUDIT.md conflict list.
   "lab.open": "Ctrl+Shift+L",
+  // Ctrl+K letters are all taken; Ctrl+Shift+V is paste-as-plain-text in editors.
+  "projvault.open": "Ctrl+Alt+V",
   "boards.open": "Ctrl+K K",
   "boxstudio.open": "Ctrl+K Z",
   // Spec binding (§3.8); not in the AUDIT.md conflict list.

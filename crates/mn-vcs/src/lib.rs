@@ -9,6 +9,8 @@
 pub mod adapter;
 pub mod diff;
 pub mod fossil;
+pub mod hg;
+pub mod locks;
 pub mod git;
 pub mod graph;
 pub mod jj;

@@ -25,6 +25,7 @@ export type Column = (
   | { id: number; kind: "transfers" }
   | { id: number; kind: "ble" }
   | { id: number; kind: "lab"; mode?: string }
+  | { id: number; kind: "projvault" }
   | { id: number; kind: "boards" }
   | { id: number; kind: "binary"; path: string }
   | { id: number; kind: "boxstudio"; path: string }
@@ -292,6 +293,7 @@ export function columnLabel(c: Column): string {
     transfers: "Transfers",
     ble: "Bench devices",
     lab: "Lab tools",
+    projvault: "Project vault",
     boards: "Boards & libraries",
   };
   return names[c.kind] ?? c.kind;
@@ -488,7 +490,7 @@ export function editorIsDirty(path: string): boolean {
   return allColumns().some((c) => c.kind === "editor" && c.path === path && app.dirty[c.id]);
 }
 
-export function openSingleton(kind: "build" | "settings" | "tasks" | "calendar" | "templates" | "vcs" | "remote" | "backups" | "chat" | "inventory" | "transfers" | "boards" | "ble" | "lab"): void {
+export function openSingleton(kind: "build" | "settings" | "tasks" | "calendar" | "templates" | "vcs" | "remote" | "backups" | "chat" | "inventory" | "transfers" | "boards" | "ble" | "lab" | "projvault"): void {
   const i = app.columns.findIndex((c) => c.kind === kind);
   if (i >= 0) return focusIndex(i);
   const at = app.columns.length ? app.focused + 1 : 0;
@@ -594,7 +596,7 @@ export function layoutOf(): WorkspaceLayout {
   };
 }
 
-const RESTORABLE = new Set(["editor", "kanban", "mindmap", "inspect", "cad", "mesh", "gcode", "kicad", "pdf", "tasks", "build", "settings", "calendar", "workbench", "templates", "vcs", "remote", "backups", "inventory", "transfers", "ble", "lab", "boards", "binary", "boxstudio"]);
+const RESTORABLE = new Set(["editor", "kanban", "mindmap", "inspect", "cad", "mesh", "gcode", "kicad", "pdf", "tasks", "build", "settings", "calendar", "workbench", "templates", "vcs", "remote", "backups", "inventory", "transfers", "ble", "lab", "projvault", "boards", "binary", "boxstudio"]);
 const NEEDS_PATH = new Set(["editor", "kanban", "mindmap", "inspect", "cad", "mesh", "gcode", "kicad", "pdf"]);
 
 export function columnsFrom(l: WorkspaceLayout | null): Column[] {
@@ -671,7 +673,7 @@ export async function openProject(path: string): Promise<void> {
     localStorage.setItem("mn.lastProject", app.project.root);
     const m = app.project.loaded.migrated_from;
     if (m !== null) toast(`Config migrated from schema v${m}; it is saved on the next settings change.`);
-    await Promise.all([refreshGit(), refreshPorts()]);
+    await Promise.all([refreshGit(), refreshPorts(), import("./locks.svelte").then((m) => m.refreshLocks())]);
   } catch (e) {
     toast(errorText(e), "error", 8000);
   }

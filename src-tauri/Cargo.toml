@@ -24,6 +24,10 @@ mn-events = { path = "../crates/mn-events" }
 mn-file-engine = { path = "../crates/mn-file-engine" }
 mn-project = { path = "../crates/mn-project" }
 mn-sync = { path = "../crates/mn-sync", features = ["http"] }
+mn-projvault = { path = "../crates/mn-projvault" }
+mn-enclave = { path = "../crates/mn-enclave" }
+mn-workspace = { path = "../crates/mn-workspace" }
+mn-sim = { path = "../crates/mn-sim" }
 mn-search = { path = "../crates/mn-search" }
 mn-vcs = { path = "../crates/mn-vcs" }
 mn-serial = { path = "../crates/mn-serial" }

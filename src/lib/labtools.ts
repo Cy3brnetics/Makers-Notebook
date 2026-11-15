@@ -17,6 +17,7 @@ export const LAB_TOOLS = [
   { id: "sdr", label: "SDR lab" },
   { id: "mesh", label: "LoRa mesh (Meshtastic)" },
   { id: "radio", label: "Radio programmer" },
+  { id: "sim", label: "Simulator (Wokwi / Renode)" },
 ] as const;
 
 export type LabTool = (typeof LAB_TOOLS)[number]["id"];

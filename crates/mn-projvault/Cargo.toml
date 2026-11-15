@@ -1,0 +1,32 @@
+[package]
+name = "mn-projvault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Project Vault: archived projects in one VHDX (FAT32 inside), deduplicated, compressed, optionally encrypted"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+rusqlite = { workspace = true, features = ["serialize"] }
+mn-vhdx = { path = "../mn-vhdx" }
+fatfs = "0.3"
+fastcdc = "3"
+zstd = "0.13"
+lz4_flex = "0.11"
+blake3 = "1"
+chacha20poly1305 = "0.10"
+aes-gcm = "0.10"
+argon2 = "0.5"
+hkdf = "0.12"
+sha2 = "0.10"
+rand = "0.8"
+base64 = "0.22"
+zeroize = { version = "1", features = ["derive"] }
+globset = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

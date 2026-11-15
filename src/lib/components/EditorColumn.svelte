@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { lockPaths, lockState, unlockPaths } from "../locks.svelte";
   import { can } from "../webcaps";
   import { onDestroy, onMount, tick } from "svelte";
   import { EditorView, keymap } from "@codemirror/view";
@@ -701,6 +702,9 @@
     {#if file && file.text !== null && !encrypted && can("desktopTools")}
       <button class="ghost" class:on={showHistory} onclick={toggleHistory} title="Local history: every save is a version">History</button>
     {/if}
+    {#if lockState(column.path).kind === "needs"}<button class="ghost lockchip" data-lockchip="needs" onclick={() => lockPaths([column.path])} title="This file must be locked before editing (svn:needs-lock / Perforce +l)">⊘ lock to edit</button>
+    {:else if lockState(column.path).kind === "other"}<span class="lockchip other" data-lockchip="other" title="Your edits can't be committed while they hold the lock">🔒 locked by {lockState(column.path).owner}</span>
+    {:else if lockState(column.path).kind === "mine"}<button class="ghost lockchip mine" data-lockchip="mine" onclick={() => unlockPaths([column.path])} title="You hold the lock; click to release it">🔒 yours</button>{/if}
     {#if app.autosave.enabled}<span class="auto faint" title="Autosave is on (Settings, Ctrl+K S)">auto</span>{/if}
     <button class="ghost" onclick={() => save()} disabled={!dirty || saving} title="Save now (Ctrl+S)">
       {saving ? "Saving…" : dirty ? "Save" : savedAt ? "Saved" : "Save"}
@@ -785,6 +789,15 @@
 </section>
 
 <style>
+  .lockchip {
+    font-size: 11px;
+  }
+  .lockchip.other {
+    color: var(--red);
+  }
+  .lockchip.mine {
+    color: var(--green);
+  }
   .enc-pick {
     min-height: 0;
     height: 20px;

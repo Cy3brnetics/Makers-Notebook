@@ -10,6 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Project Vault** (`Ctrl+Alt+V`, also on the welcome screen):
+  - Finished projects packed into one VHDX file: deduplicated, compressed, and optionally encrypted.
+  - Search and preview without mounting anything.
+  - Revive a project back to disk, verify the vault, and mirror it to a second drive (only changed blocks are copied).
+  - Archiving can delete the original folder, but only after every file is read back and compared byte for byte.
+  - A plain layout opens natively as ordinary folders on any OS (ADR 0019).
+- **Encrypted workspaces:**
+  - Keep a confidential project in a LUKS2 image that is unlocked only while you work on it. The app never runs as root; udisks2/polkit do the mounting.
+  - The project's local history stays inside the image.
+- **Mercurial and Sapling projects:**
+  - Commits, bookmarks, shelve, pull/push, tags and merges.
+  - A smartlog view of your draft work.
+- **Subversion and Perforce locks:** lock chips in the file tree and editor, and Lock / Release from the file menu.
+- **Simulator** (Lab tools): run firmware in Wokwi or Renode. The simulated serial output appears in the serial monitor and plotter, and a Wokwi run can pass or fail on expected output.
+- **Key VM:** encrypted vaults can keep their key in a small QEMU/KVM virtual machine that boots in under half a second. The app never holds the key; locking or the panic switch powers the VM off.
+
+### Added (Phase 11)
 - **Sync between devices (ADR 0017):**
   - Projects sync with your own server: whole files, linear revisions, conditional uploads.
   - Edits to different parts of a text file merge automatically. Overlapping edits keep both versions as a conflict copy.

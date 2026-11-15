@@ -124,7 +124,7 @@ impl Routing {
             match r.engine {
                 Engine::Git => {
                     let mut pats: Vec<String> = kids.iter().map(|k| format!("/{k}/")).collect();
-                    pats.extend([".jj/".to_string(), ".fslckout".into(), "_FOSSIL_".into(), "*.fossil".into()]);
+                    pats.extend([".jj/".to_string(), ".fslckout".into(), "_FOSSIL_".into(), "*.fossil".into(), ".hg/".into(), ".sl/".into()]);
                     crate::git::exclude(&dir, &pats)?;
                 }
                 Engine::Jj => {
@@ -139,8 +139,23 @@ impl Routing {
                 }
                 Engine::Fossil => {
                     let mut globs: Vec<String> = kids.iter().map(|k| format!("{k}/*")).collect();
-                    globs.extend([".jj/*".to_string(), ".git/*".into(), ".git".into()]);
+                    globs.extend([".jj/*".to_string(), ".git/*".into(), ".git".into(), ".hg/*".into(), ".sl/*".into()]);
                     run_tool("fossil", &dir, &["settings", "ignore-glob", &globs.join(",")])?;
+                }
+                Engine::Mercurial | Engine::Sapling => {
+                    // Mercurial reads .hgignore; Sapling reads .gitignore. A
+                    // managed block keeps the user's own patterns.
+                    let mut pats: Vec<String> = kids.iter().map(|k| format!("{k}/")).collect();
+                    pats.extend([".git/".to_string(), ".jj/".into(), ".fslckout".into(), "_FOSSIL_".into(), "*.fossil".into()]);
+                    let (file, header) = if r.engine == Engine::Mercurial { (".hgignore", "syntax: glob\n") } else { (".gitignore", "") };
+                    let path = dir.join(file);
+                    let old = std::fs::read_to_string(&path).unwrap_or_default();
+                    let keep: String = match (old.find("# >>> maker's notebook routes"), old.find("# <<< maker's notebook routes")) {
+                        (Some(a), Some(b)) => format!("{}{}", &old[..a], old[b + "# <<< maker's notebook routes".len()..].trim_start_matches('\n')),
+                        _ => old,
+                    };
+                    let block = format!("# >>> maker's notebook routes\n{header}{}\n# <<< maker's notebook routes\n", pats.join("\n"));
+                    std::fs::write(&path, format!("{}{block}", if keep.is_empty() || keep.ends_with('\n') { keep } else { format!("{keep}\n") }))?;
                 }
             }
         }

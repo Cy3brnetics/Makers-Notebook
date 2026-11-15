@@ -28,6 +28,8 @@ pub enum Engine {
     Git,
     Jj,
     Fossil,
+    Mercurial,
+    Sapling,
 }
 
 impl Engine {
@@ -36,6 +38,8 @@ impl Engine {
             Engine::Git => "git",
             Engine::Jj => "jj",
             Engine::Fossil => "fossil",
+            Engine::Mercurial => "hg",
+            Engine::Sapling => "sl",
         }
     }
 
@@ -45,6 +49,10 @@ impl Engine {
             Some(Engine::Jj)
         } else if dir.join(".fslckout").is_file() || dir.join("_FOSSIL_").is_file() {
             Some(Engine::Fossil)
+        } else if dir.join(".sl").is_dir() {
+            Some(Engine::Sapling)
+        } else if dir.join(".hg").is_dir() {
+            Some(Engine::Mercurial)
         } else if dir.join(".git").exists() {
             Some(Engine::Git)
         } else {
@@ -162,6 +170,10 @@ pub trait Vcs: Send {
     fn operations(&self, _limit: usize) -> Result<Vec<Operation>> {
         Ok(vec![])
     }
+    /// Your draft work in context (Mercurial and Sapling).
+    fn smartlog(&self, _limit: usize) -> Result<Vec<Commit>> {
+        Err(AdapterError::Unsupported { engine: self.engine().name(), what: "smartlog" })
+    }
     fn undo(&self) -> Result<()> {
         Err(AdapterError::Unsupported { engine: self.engine().name(), what: "undo" })
     }
@@ -177,6 +189,8 @@ pub fn open_as(dir: &Path, engine: Engine) -> Result<Box<dyn Vcs>> {
         Engine::Git => Box::new(crate::git::Git::open(dir)?),
         Engine::Jj => Box::new(crate::jj::Jj::open(dir)?),
         Engine::Fossil => Box::new(crate::fossil::Fossil::open(dir)?),
+        Engine::Mercurial => Box::new(crate::hg::Hg::open(dir, crate::hg::Flavor::Mercurial)?),
+        Engine::Sapling => Box::new(crate::hg::Hg::open(dir, crate::hg::Flavor::Sapling)?),
     })
 }
 
@@ -196,6 +210,8 @@ pub fn init(dir: &Path, engine: Engine) -> Result<()> {
             run_tool("fossil", dir, &["init", ".repo.fossil"])?;
             run_tool("fossil", dir, &["open", "--force", ".repo.fossil"])?;
         }
+        Engine::Mercurial => crate::hg::init(dir, crate::hg::Flavor::Mercurial)?,
+        Engine::Sapling => crate::hg::init(dir, crate::hg::Flavor::Sapling)?,
     }
     Ok(())
 }

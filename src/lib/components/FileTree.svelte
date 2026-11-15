@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { refreshLocks } from "../locks.svelte";
   import { onMount } from "svelte";
   import { api } from "../api";
   import { app, refreshGit } from "../state.svelte";
@@ -33,7 +34,11 @@
 
   onMount(() => {
     window.addEventListener("mn:tree-refresh", refresh);
-    return () => window.removeEventListener("mn:tree-refresh", refresh);
+    window.addEventListener("mn:tree-refresh", refreshLocks);
+    return () => {
+      window.removeEventListener("mn:tree-refresh", refresh);
+      window.removeEventListener("mn:tree-refresh", refreshLocks);
+    };
   });
 </script>
 

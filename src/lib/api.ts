@@ -225,7 +225,7 @@ export interface Rendered { output: string; fields: TemplateField[]; files_read:
 export type RenderResult = { Ok: Rendered } | { Err: { message: string; line: number | null } };
 
 // ---- Phase 6: version control
-export type VcsEngine = "git" | "jj" | "fossil";
+export type VcsEngine = "git" | "jj" | "fossil" | "mercurial" | "sapling";
 export interface VcsRoute { path: string; engine: VcsEngine }
 export interface VcsRoutes {
   routes: (VcsRoute & { exists: boolean })[];
@@ -432,6 +432,7 @@ export const api = {
   vcsRoutes: () => invoke<VcsRoutes>("vcs_routes"),
   vcsSetRoutes: (routes: VcsRoute[]) => invoke<void>("vcs_set_routes", { routes }),
   vcsChanges: () => invoke<RouteChanges[]>("vcs_changes"),
+  vcsSmartlog: (route: string, limit: number) => invoke<{ commits: VcsCommit[]; graph: GraphRow[] }>("vcs_smartlog", { route, limit }),
   vcsLog: (route: string, limit: number) => invoke<{ commits: VcsCommit[]; graph: GraphRow[] }>("vcs_log", { route, limit }),
   /** Recent revisions that changed a project file (engine chosen by path routing). */
   vcsFileHistory: (path: string, limit: number) => invoke<FileHistory>("vcs_file_history", { path, limit }),

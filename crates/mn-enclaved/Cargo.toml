@@ -1,0 +1,23 @@
+[package]
+name = "mn-enclaved"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Key daemon that runs as PID 1 inside the micro VM (built static)"
+
+[[bin]]
+name = "mn-enclaved"
+path = "src/main.rs"
+
+[dependencies]
+mn-enclave-proto = { path = "../mn-enclave-proto" }
+chacha20poly1305 = "0.10"
+aes-gcm = "0.10"
+argon2 = "0.5"
+hkdf = "0.12"
+sha2 = "0.10"
+blake3 = "1"
+rand = "0.8"
+zeroize = { version = "1", features = ["derive"] }
+libc = "0.2"

@@ -679,11 +679,11 @@ Physical computing, hardware fabrication, and 3D prototyping suffer from severe 
 - [ ] **Community & Air-Gapped Plugin Registry (§3.21.7):** In-app Marketplace (`Ctrl+Shift+X`), federated registry client, and offline `.maker-plugin` drag-and-drop sideloading.
 
 ### Phase 13: Advanced Isolation & Long-Tail Integrations (post-1.0)
-- [ ] Encrypted VHD/LUKS workspaces with a privileged helper.
-- [ ] **Consolidated Project Vault VHD/VHDX & Tiered Archive Engine (§3.4.6):** Single-container dynamic VHDX for consolidated historical projects; user-configurable block-level encryption (AES-256-GCM / ChaCha20-Poly1305 + Argon2id), FastCDC block deduplication (BLAKE3), and compression (LZ4 / Zstd levels 1–19); runtime profiles for Windows, Linux, Android, and Web; embedded SQLite vault catalog (`vault_index.db`, §4.2.15) for <2ms search across all historical files, FTS5 markdown notes, AST symbols, and BOM components without physical VHD mounting; zero-elevation userland archive inspector; and asynchronous vault snapshot mirroring.
-- [ ] MicroVM / hardware-enclave key daemon.
-- [ ] SVN and Perforce locking; Sapling and Mercurial.
-- [ ] Wokwi and Renode bridges; InvenTree sync.
+- [x] Encrypted VHD/LUKS workspaces with a privileged helper.
+- [x] **Consolidated Project Vault VHD/VHDX & Tiered Archive Engine (§3.4.6):** Single-container dynamic VHDX for consolidated historical projects; user-configurable block-level encryption (AES-256-GCM / ChaCha20-Poly1305 + Argon2id), FastCDC block deduplication (BLAKE3), and compression (LZ4 / Zstd levels 1–19); runtime profiles for Windows, Linux, Android, and Web; embedded SQLite vault catalog (`vault_index.db`, §4.2.15) for <2ms search across all historical files, FTS5 markdown notes, AST symbols, and BOM components without physical VHD mounting; zero-elevation userland archive inspector; and asynchronous vault snapshot mirroring.
+- [x] MicroVM / hardware-enclave key daemon.
+- [x] SVN and Perforce locking; Sapling and Mercurial. *(ADR 0020)*
+- [ ] Wokwi and Renode bridges; InvenTree sync. *Wokwi/Renode done (ADR 0021); enterprise InvenTree multi-site sync open.*
 - [ ] Enterprise private plugin registry hosting and automated CI security attestation signing.
 
 ---

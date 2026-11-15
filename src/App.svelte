@@ -108,6 +108,7 @@
     "transfers.open": () => app.project && openSingleton("transfers"),
     "ble.open": () => app.project && openSingleton("ble"),
     "lab.open": () => app.project && openSingleton("lab"),
+    "projvault.open": () => openSingleton("projvault"),
     "boards.open": () => app.project && openSingleton("boards"),
     "boxstudio.open": async () => app.project && (await import("./lib/state.svelte")).openBoxStudio(),
     "slicer.open": () => {

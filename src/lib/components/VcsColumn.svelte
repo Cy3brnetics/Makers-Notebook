@@ -128,6 +128,8 @@
   let changes = $state<RouteChanges[]>([]);
   let info = $state<RepoInfo | null>(null);
   let history = $state<{ commits: VcsCommit[]; graph: GraphRow[] } | null>(null);
+  /** Mercurial/Sapling: show the smartlog (your draft work) instead of the full log. */
+  let smart = $state(true);
   let diff = $state<FileDiff[] | null>(null);
   let diffTitle = $state("");
   let message = $state("");
@@ -138,6 +140,7 @@
   let error = $state<string | null>(null);
 
   const route = $derived(routes?.routes.find((r) => r.path === current) ?? null);
+  const hgish = $derived(route?.engine === "mercurial" || route?.engine === "sapling");
   const mine = $derived(changes.find((c) => c.route.path === current) ?? null);
   const staged = $derived(mine?.changes.filter((c) => c.staged) ?? []);
   const engine = $derived<VcsEngine | null>(route?.engine ?? null);
@@ -173,7 +176,7 @@
       history = null;
       return;
     }
-    [info, history] = await Promise.all([api.vcsBranches(current), api.vcsLog(current, 200)]);
+    [info, history] = await Promise.all([api.vcsBranches(current), smart && hgish ? api.vcsSmartlog(current, 200) : api.vcsLog(current, 200)]);
     await loadRemote();
   }
 
@@ -284,7 +287,7 @@
           <div class="rrow">
             <input class="mono" bind:value={r.path} placeholder="(project root)" aria-label="Folder" />
             <select bind:value={r.engine} aria-label="Engine">
-              {#each ["git", "jj", "fossil"] as const as e (e)}<option value={e} disabled={!routes?.tools[e]}>{e}{routes?.tools[e] ? "" : " (not installed)"}</option>{/each}
+              {#each ["git", "jj", "fossil", "mercurial", "sapling"] as const as e (e)}<option value={e} disabled={!routes?.tools[e]}>{e}{routes?.tools[e] ? "" : " (not installed)"}</option>{/each}
             </select>
             <button class="ghost" onclick={() => draft.splice(i, 1)} aria-label="Remove route">✕</button>
           </div>
@@ -299,7 +302,7 @@
     {:else if routes && !routes.routes.length}
       <p>This project has no repository.</p>
       <div class="rrow">
-        {#each ["git", "jj", "fossil"] as const as e (e)}
+        {#each ["git", "jj", "fossil", "mercurial", "sapling"] as const as e (e)}
           <button onclick={() => init(e)} disabled={!routes.tools[e] || busy}>Create {e} repository</button>
         {/each}
       </div>
@@ -482,7 +485,7 @@
                 </div>
               {/each}
             {:else if history}
-              <h4>History <span class="faint">({history.commits.length})</span></h4>
+              <h4>{smart && hgish ? "Smartlog" : "History"} <span class="faint">({history.commits.length})</span>{#if hgish}<button class="ghost tiny" data-smartlog onclick={() => { smart = !smart; void loadRoute(); }}>{smart ? "Full log" : "Smartlog"}</button>{/if}</h4>
               <div class="hist" style:height="{history.commits.length * ROW}px">
                 <svg class="graph" width={graphWidth} height={history.commits.length * ROW} aria-hidden="true">
                   {#each history.graph as g, i (i)}

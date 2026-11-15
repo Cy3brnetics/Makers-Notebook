@@ -50,6 +50,9 @@ mod mcp;
 mod pty;
 mod remote;
 mod secure;
+mod sim;
+mod projvault;
+mod workspace;
 mod sync;
 mod tools;
 mod transfer;
@@ -83,12 +86,19 @@ impl AppState {
     /// Local history store for the open project.
     fn history(&self) -> CmdResult<mn_history::history::History> {
         let root = self.root()?;
+        // Projects in an encrypted workspace keep their history inside it.
+        if let Some(m) = workspace::inside(&root) {
+            return Ok(mn_history::history::History::new(m.join(".maker").join("history")));
+        }
         Ok(mn_history::history::History::new(self.data_dir.join("history").join(mn_history::key(&root.to_string_lossy()))))
     }
 
     /// Snapshot folder for the open project.
     fn snapshot_dir(&self) -> CmdResult<PathBuf> {
         let root = self.root()?;
+        if let Some(m) = workspace::inside(&root) {
+            return Ok(m.join(".maker").join("snapshots"));
+        }
         let name: String = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect();
         Ok(self.data_dir.join("snapshots").join(format!("{name}-{}", mn_history::key(&root.to_string_lossy()))))
     }
@@ -658,6 +668,18 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
+/// Drop the open project (and its search index) if it lives under `dir`, so
+/// an encrypted workspace can be unmounted.
+pub(crate) fn release_project_under(app: &AppHandle, dir: &Path) {
+    let st = app.state::<AppState>();
+    let inside = st.project.lock().unwrap().as_ref().is_some_and(|p| p.root.starts_with(dir));
+    if inside {
+        *st.project.lock().unwrap() = None;
+        *st.search.lock().unwrap() = None;
+        st.serial.close();
+    }
+}
+
 // -------------------------------------------------------------------- run
 
 pub fn run() {
@@ -762,6 +784,39 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             sync::sync_status,
+            sim::sim_info,
+            sim::sim_set_token,
+            sim::sim_start,
+            sim::sim_stop,
+            sim::sim_running,
+            vcs::vcs_smartlog,
+            vcs::vcs_locks,
+            vcs::vcs_lock,
+            vcs::vcs_unlock,
+            projvault::pvault_create,
+            projvault::pvault_open,
+            projvault::pvault_unlock,
+            projvault::pvault_lock,
+            projvault::pvault_close,
+            projvault::pvault_info,
+            projvault::pvault_projects,
+            projvault::pvault_list,
+            projvault::pvault_read,
+            projvault::pvault_search,
+            projvault::pvault_stats,
+            projvault::pvault_archive,
+            projvault::pvault_extract,
+            projvault::pvault_remove,
+            projvault::pvault_verify,
+            projvault::pvault_mirror,
+            projvault::enclave_status,
+            projvault::enclave_stop,
+            workspace::workspace_available,
+            workspace::workspace_create,
+            workspace::workspace_open,
+            workspace::workspace_close,
+            workspace::workspace_list,
+            workspace::workspace_forget,
             sync::sync_now,
             sync::sync_has_token,
             sync::sync_set_token,

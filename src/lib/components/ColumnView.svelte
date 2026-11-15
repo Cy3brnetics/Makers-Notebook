@@ -3,6 +3,7 @@
   import EditorColumn from "./EditorColumn.svelte";
   import BuildColumn from "./BuildColumn.svelte";
   import SettingsColumn from "./SettingsColumn.svelte";
+  import ProjectVaultColumn from "./ProjectVaultColumn.svelte";
   import KanbanColumn from "./KanbanColumn.svelte";
   import TasksColumn from "./TasksColumn.svelte";
   import MindmapColumn from "./MindmapColumn.svelte";
@@ -73,6 +74,8 @@
   <PdfColumn column={col} index={i} />
 {:else if col.kind === "lab"}
   <LabColumn column={col} index={i} />
+{:else if col.kind === "projvault"}
+  <ProjectVaultColumn index={i} />
 {:else if col.kind === "boards"}
   <BoardsColumn index={i} />
 {:else if col.kind === "binary"}

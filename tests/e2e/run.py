@@ -4055,6 +4055,345 @@ def sync_flows(s, proj):
     hub.wait(5)
 
 
+def vault_flows(s, proj):
+    """Project Vault (§3.4.6) with the key in the micro VM: archive with verified delete, search, lock/unlock, revive, verify, mirror."""
+    tmp = tempfile.mkdtemp(prefix="mn-e2e-vault-")
+    src = os.path.join(tmp, "drone-fc")
+    os.makedirs(os.path.join(src, "notes"))
+    os.makedirs(os.path.join(src, "fw", ".pio", "build"))
+    with open(os.path.join(src, "notes", "log.md"), "w") as f:
+        f.write("# Drone FC\n\nBrownout fixed with 470uF on the ESP32-S3-WROOM-1 rail.\n")
+    with open(os.path.join(src, "fw", "main.cpp"), "w") as f:
+        f.write("#define MOTOR_PIN 21\nvoid arm_motors(int n) {}\n")
+    with open(os.path.join(src, "fw", ".pio", "build", "fw.bin"), "wb") as f:
+        f.write(os.urandom(4096))
+    original = {p: open(os.path.join(src, p), "rb").read() for p in ("notes/log.md", "fw/main.cpp")}
+    vault = os.path.join(tmp, "makers_project_vault.vhdx")
+    vc = col("Project vault")
+
+    def fill(label, value):
+        s.js("const i=[...document.querySelectorAll(`[aria-label=\"${arguments[0]}\"]`)].pop(); i.value=arguments[1]; i.dispatchEvent(new Event('input',{bubbles:true})); i.dispatchEvent(new Event('change',{bubbles:true}));", label, value)
+
+    def done(kind, timeout=60):
+        s.wait(f"return !{vc}.querySelector('[data-vault-job]')", timeout, f"{kind} finished")
+
+    def create_and_archive():
+        s.js("window.confirm = () => true;")
+        s.js("window.dispatchEvent(new KeyboardEvent('keydown', {key:'v', ctrlKey:true, altKey:true, bubbles:true}))")
+        s.wait(f"return !!{vc}", 5, "vault column")
+        s.click_button("New vault…", vc)
+        fill("New vault file", vault)
+        fill("Encryption", "chacha20poly1305")
+        s.wait("return !!document.querySelector('[aria-label=\"Key location\"]')", 3, "key select")
+        fill("Key location", "enclave")
+        fill("Vault passphrase", "correct horse battery")
+        fill("Vault passphrase again", "correct horse battery")
+        s.click_button("Create vault", vc)
+        s.wait(f"return !!{vc}.querySelector('[data-vault-stats]')", 60, "vault created (key VM booted)")
+        assert "key in micro VM" in s.js(f"return {vc}.querySelector('[data-vault-crypto]').textContent"), "crypto chip"
+        s.click_button("Archive a project…", vc)
+        fill("Folder to archive", src)
+        fill("Archive name", "Drone FC")
+        s.js(f"const c={vc}.querySelector('[aria-label=\"Delete after archiving\"]'); if(!c.checked) c.click();")
+        s.click_button("Archive", vc)
+        time.sleep(0.5)
+        done("archive", 120)
+        assert not os.path.exists(src), "source folder should be deleted after the verified archive"
+        st = s.js(f"return {vc}.querySelector('[data-vault-stats]').textContent")
+        assert "1 projects" in st and "2 files" in st, st
+        raw = open(vault, "rb").read()
+        for needle in (b"Brownout", b"MOTOR_PIN", b"Drone FC"):
+            assert needle not in raw, f"{needle!r} visible in the vault file"
+        s.shot("vault-01-archived", "Project vault")
+
+    check("Vault: new encrypted vault (key generated in the micro VM), archive with verified delete of the original", create_and_archive)
+
+    def search_browse():
+        fill("Search vault", "WROOM")
+        s.click_button("Search", vc)
+        s.wait(f"return !!{vc}.querySelector('[data-vault-hits] li')", 10, "search hit")
+        s.js(f"{vc}.querySelector('[data-vault-hits] button').click()")
+        s.wait(f"return ({vc}.querySelector('[data-vault-preview]')?.innerText||'').includes('470uF')", 10, "preview from the vault")
+        fill("Search vault", "arm_motors")
+        s.click_button("Search", vc)
+        s.wait(f"return ({vc}.querySelector('[data-vault-hits]')?.innerText||'').includes('fw/main.cpp')", 10, "symbol search")
+
+    check("Vault: full-text and symbol search across archived projects; preview without unpacking", search_browse)
+
+    def lock_unlock():
+        s.click_button("Lock", vc)
+        s.wait(f"return {vc}.querySelector('[data-vault-crypto]').textContent.includes('locked') && !{vc}.querySelector('[data-vault-crypto]').textContent.includes('unlocked')", 10, "locked")
+        fill("Unlock passphrase", "wrong passphrase!")
+        s.click_button("Unlock", vc)
+        s.wait("return document.querySelector('.toasts')?.innerText.includes('wrong passphrase')", 30, "wrong passphrase refused")
+        fill("Unlock passphrase", "correct horse battery")
+        s.click_button("Unlock", vc)
+        s.wait(f"return !!{vc}.querySelector('[data-vault-stats]')", 30, "unlocked")
+        s.wait(f"return ({vc}.querySelector('[data-enclave]')?.innerText||'').includes('Running')", 10, "key VM status")
+        assert "QEMU sandboxed" in s.js(f"return {vc}.querySelector('[data-enclave]').innerText")
+        s.shot("vault-02-enclave", "Project vault")
+
+    check("Vault: lock, wrong passphrase refused by the key VM, unlock; VM status shown", lock_unlock)
+
+    def revive_verify_mirror():
+        dest = os.path.join(tmp, "revived")
+        s.js(f"[...{vc}.querySelectorAll('[data-vault-projects] button')].find(b=>b.textContent.includes('Drone FC')).click()")
+        s.wait(f"return !!{vc}.querySelector('[data-vault-entries] li')", 10, "entries")
+        fill("Revive into", dest)
+        s.js("window.confirm = (m) => !m.startsWith('Open the revived');")
+        s.click_button("Revive", vc)
+        time.sleep(0.5)
+        done("revive", 60)
+        for p, data in original.items():
+            assert open(os.path.join(dest, p), "rb").read() == data, f"{p} differs after revive"
+        assert not os.path.exists(os.path.join(dest, "fw", ".pio")), "build output should have been skipped"
+        s.click_button("Verify", vc)
+        time.sleep(0.5)
+        done("verify", 60)
+        s.wait("return document.querySelector('.toasts')?.innerText.includes('all intact')", 10, "verify ok")
+        mirror = os.path.join(tmp, "mirror.vhdx")
+        fill("Mirror destination", mirror)
+        s.click_button("Mirror", vc)
+        time.sleep(0.5)
+        done("mirror", 60)
+        assert open(mirror, "rb").read() == open(vault, "rb").read(), "mirror differs"
+        r = subprocess.run(["qemu-img", "check", vault], capture_output=True, text=True)
+        assert r.returncode == 0 and "No errors" in r.stdout, r.stdout + r.stderr
+
+    check("Vault: revive matches the originals; verify; block-delta mirror; qemu-img check passes", revive_verify_mirror)
+    s.js(f"[...{vc}.querySelectorAll('button')].find(b=>b.textContent.trim()==='Close vault')?.click()")
+    s.invoke("enclave_stop")
+
+
+def workspace_flows(s, proj):
+    """Encrypted workspace (§3.4.3) through udisks2: create, work inside, lock, reopen."""
+    tmp = tempfile.mkdtemp(prefix="mn-e2e-ws-")
+    image = os.path.join(tmp, "secret.luks")
+
+    def mounted():
+        out = subprocess.run(["losetup", "-j", image], capture_output=True, text=True).stdout
+        return out.split(":")[0] if out.strip() else None
+
+    def cleanup():
+        """Lock and detach the test image whatever state a failure left it in."""
+        dev = mounted()
+        if not dev:
+            return
+        tree = subprocess.run(["lsblk", "-nrpo", "NAME,TYPE", dev], capture_output=True, text=True).stdout.split("\n")
+        for line in tree:
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == "crypt":
+                subprocess.run(["udisksctl", "unmount", "--no-user-interaction", "-b", parts[0]], capture_output=True)
+        subprocess.run(["udisksctl", "lock", "--no-user-interaction", "-b", dev], capture_output=True)
+        subprocess.run(["udisksctl", "loop-delete", "--no-user-interaction", "-b", dev], capture_output=True)
+
+    def fill(label, value):
+        s.js("const i=document.querySelector(`[aria-label=\"${arguments[0]}\"]`); i.value=arguments[1]; i.dispatchEvent(new Event('input',{bubbles:true})); i.dispatchEvent(new Event('change',{bubbles:true}));", label, value)
+
+    def welcome():
+        s.js("localStorage.removeItem('mn.lastProject'); location.reload();")
+        time.sleep(1)
+        s.wait("return !!document.querySelector('[data-workspaces]')", 15, "welcome with workspaces")
+
+    def create():
+        welcome()
+        s.click_button("New encrypted workspace…", "document.querySelector('[data-workspaces]')")
+        fill("Workspace image", image)
+        fill("Workspace project name", "NDA Prototype")
+        fill("Workspace size", "1")
+        fill("New workspace passphrase", "correct horse battery")
+        fill("New workspace passphrase again", "correct horse battery")
+        s.click_button("Create", "document.querySelector('[data-workspace-new]')")
+        s.wait("return document.querySelector('header .crumb strong')?.textContent.trim()==='NDA Prototype'", 90, "project opened inside the workspace")
+        root = s.invoke("absolute_path", {"path": "."})["ok"]
+        assert root.startswith("/run/media/") or root.startswith("/media/"), root
+        s.invoke("write_file", {"path": "notes/secret.md", "text": "the confidential design detail\n", "encoding": "utf-8", "lineEnding": "lf"})
+        assert os.path.isdir(os.path.join(root, ".maker", "history")), "local history should live inside the workspace"
+        assert b"confidential design" not in open(image, "rb").read(), "plaintext in the image file"
+        s.shot("ws-01-inside", None)
+
+    check("Workspace: create an encrypted LUKS2 workspace (no root), the project and its history live inside", create)
+
+    def lock_reopen():
+        welcome()
+        s.wait("return document.querySelector('[data-workspaces]').innerText.includes('unlocked')", 10, "listed as unlocked")
+        s.js("[...document.querySelectorAll('[data-workspaces] button')].find(b=>b.textContent.trim()==='Lock').click()")
+        s.wait("return document.querySelector('.toasts')?.innerText.includes('is locked')", 30, "locked")
+        assert mounted() is None, "loop device still attached"
+        s.js("[...document.querySelectorAll('[data-workspaces] button')].find(b=>b.textContent.includes('NDA Prototype')).click()")
+        fill("Workspace passphrase", "wrong passphrase!")
+        s.click_button("Unlock", "document.querySelector('[data-workspaces]')")
+        s.wait("return document.querySelector('.toasts')?.innerText.toLowerCase().includes('passphrase')", 30, "wrong passphrase refused")
+        assert mounted() is None, "a failed unlock left the loop device attached"
+        fill("Workspace passphrase", "correct horse battery")
+        s.click_button("Unlock", "document.querySelector('[data-workspaces]')")
+        s.wait("return document.querySelector('header .crumb strong')?.textContent.trim()==='NDA Prototype'", 60, "reopened")
+        r = s.invoke("read_file", {"path": "notes/secret.md"})
+        assert "confidential design" in r["ok"]["text"], r
+        welcome()
+        s.js("[...document.querySelectorAll('[data-workspaces] button')].find(b=>b.textContent.trim()==='Lock').click()")
+        s.wait("return document.querySelector('.toasts')?.innerText.includes('is locked')", 30, "locked again")
+
+    check("Workspace: lock detaches it; a wrong passphrase is refused; reopening shows the files", lock_reopen)
+    cleanup()
+    s.js("localStorage.setItem('mn.lastProject', arguments[0]); location.reload();", proj)
+    time.sleep(1)
+
+
+FAKE_SVN = r"""#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+st_path = os.path.join(os.getcwd(), ".svn", "locks.json")
+st = json.load(open(st_path)) if os.path.exists(st_path) else {"locks": {}}
+def save(): json.dump(st, open(st_path, "w"))
+if a[0] == "status":
+    out = ['<?xml version="1.0" encoding="UTF-8"?><status><target path=".">']
+    for p in ["cad/case.step", "cad/lid.step", "notes.md"]:
+        l = st["locks"].get(p)
+        wc = '<lock><token>opaquelocktoken:1</token><owner>me</owner><comment>%s</comment></lock>' % l["comment"] if l and l["owner"] == "me" else ""
+        rs = '<lock><token>opaquelocktoken:2</token><owner>%s</owner><comment>%s</comment></lock>' % (l["owner"], l["comment"]) if l and l["owner"] != "me" else ""
+        out.append('<entry path="%s"><wc-status item="normal" revision="3">%s</wc-status><repos-status item="none">%s</repos-status></entry>' % (p, wc, rs))
+    out.append("</target></status>")
+    print("".join(out))
+elif a[0] == "propget":
+    print('<?xml version="1.0"?><properties><target path="cad/case.step"><property name="svn:needs-lock">*</property></target><target path="cad/lid.step"><property name="svn:needs-lock">*</property></target></properties>')
+elif a[0] == "lock":
+    msg = a[a.index("-m") + 1]
+    for p in a[a.index("--") + 1:]:
+        if p in st["locks"] and st["locks"][p]["owner"] != "me":
+            sys.stderr.write("svn: warning: W160035: Path '/%s' is already locked by user '%s'\n" % (p, st["locks"][p]["owner"])); sys.exit(1)
+        st["locks"][p] = {"owner": "me", "comment": msg}
+    save()
+elif a[0] == "unlock":
+    force = "--force" in a
+    for p in a[a.index("--") + 1:]:
+        l = st["locks"].get(p)
+        if l and (l["owner"] == "me" or force): del st["locks"][p]
+        elif l: sys.stderr.write("svn: E195013: '%s' is not locked in this working copy\n" % p); sys.exit(1)
+    save()
+"""
+
+
+def vcs13_flows(s, proj):
+    """Phase 13 VCS: Mercurial smartlog (real hg), Subversion lock chips and locking (stand-in svn)."""
+    hg = os.environ.get("MN_HG")
+
+    def open_project(path, name):
+        s.js("localStorage.setItem('mn.lastProject', arguments[0]); location.reload();", path)
+        time.sleep(1)
+        s.wait(f"return document.querySelector('header .crumb strong')?.textContent.trim()==={json.dumps(name)}", 15, name)
+
+    def mercurial():
+        assert hg, "Mercurial not available (MN_HG)"
+        d = tempfile.mkdtemp(prefix="mn-e2e-hg-")
+        env = {**os.environ, "HGPLAIN": "1", "HGUSER": "Ada <ada@example.org>"}
+        os.makedirs(os.path.join(d, ".maker"))
+        with open(os.path.join(d, ".maker", "config.json"), "w") as f:
+            json.dump({"schema_version": 1, "project_name": "HG Rover"}, f)
+        subprocess.run([hg, "init"], cwd=d, env=env, check=True)
+        with open(os.path.join(d, "notes.md"), "w") as f:
+            f.write("one\n")
+        subprocess.run([hg, "commit", "-Aqm", "public base"], cwd=d, env=env, check=True)
+        subprocess.run([hg, "phase", "--public", "."], cwd=d, env=env, check=True)
+        subprocess.run([hg, "bookmark", "motor-work"], cwd=d, env=env, check=True)
+        with open(os.path.join(d, "notes.md"), "a") as f:
+            f.write("two\n")
+        subprocess.run([hg, "commit", "-qm", "draft: tune motor PID"], cwd=d, env=env, check=True)
+        open_project(d, "HG Rover")
+        s.chord("G")
+        vc = col("Version control")
+        s.wait(f"return !!{vc} && ({vc}.innerText||'').includes('Smartlog')", 15, "smartlog")
+        txt = s.js(f"return {vc}.innerText")
+        assert "draft: tune motor PID" in txt and "motor-work" in txt, txt[:600]
+        s.js(f"{vc}.querySelector('[data-smartlog]').click()")
+        s.wait(f"return ({vc}.innerText||'').includes('History')", 10, "full log")
+        assert "public base" in s.js(f"return {vc}.innerText")
+        s.shot("vcs13-01-smartlog", "Version control")
+
+    check("VCS: Mercurial project shows its smartlog (draft work + bookmarks) and full log (real hg)", mercurial)
+
+    def svn_locks():
+        d = tempfile.mkdtemp(prefix="mn-e2e-svn-")
+        os.makedirs(os.path.join(d, ".svn"))
+        os.makedirs(os.path.join(d, "cad"))
+        os.makedirs(os.path.join(d, ".maker"))
+        with open(os.path.join(d, ".maker", "config.json"), "w") as f:
+            json.dump({"schema_version": 1, "project_name": "SVN Bench"}, f)
+        for p in ("cad/case.step", "cad/lid.step", "notes.md"):
+            with open(os.path.join(d, p), "w") as f:
+                f.write("ISO-10303-21;\n" if p.endswith(".step") else "# notes\n")
+        with open(os.path.join(d, ".svn", "locks.json"), "w") as f:
+            json.dump({"locks": {"cad/lid.step": {"owner": "alice", "comment": "fixing hinge"}, "notes.md": {"owner": "alice", "comment": "meeting notes"}}}, f)
+        open_project(d, "SVN Bench")
+        name_is = lambda n: f"[...document.querySelectorAll('.rail button')].find(b=>b.querySelector('.name')?.textContent.trim()==={json.dumps(n)})"
+        s.js(f"{name_is('cad')}.click()")
+        s.wait(f"return !!{name_is('lid.step')}?.querySelector('[data-lock]')", 10, "lock chips")
+        assert s.js(f"return {name_is('lid.step')}.querySelector('[data-lock]').dataset.lock") == "other"
+        assert s.js(f"return {name_is('case.step')}.querySelector('[data-lock]').dataset.lock") == "needs"
+        assert s.js(f"return {name_is('notes.md')}.querySelector('[data-lock]').dataset.lock") == "other"
+        # Lock case.step from the context menu.
+        s.js("window.prompt = () => 'editing the boss';")
+        s.js(f"const el={name_is('case.step')}; const r=el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true,clientX:r.left+8,clientY:r.top+8}}));")
+        s.wait("return !!document.querySelector('.menu')", 3, "menu")
+        s.js("[...document.querySelectorAll('.menu .item')].find(b=>b.querySelector('.label').textContent.trim()==='Lock for editing').click()")
+        s.wait(f"return {name_is('case.step')}.querySelector('[data-lock]')?.dataset.lock==='mine'", 10, "locked by me")
+        st = json.load(open(os.path.join(d, ".svn", "locks.json")))
+        assert st["locks"]["cad/case.step"] == {"owner": "me", "comment": "editing the boss"}, st
+        # The editor says who holds notes.md.
+        s.js(f"{name_is('notes.md')}.click()")
+        s.wait("return document.querySelector('[data-lockchip=\"other\"]')?.textContent.includes('alice')", 10, "editor lock chip")
+        s.shot("vcs13-02-svn-locks", None)
+
+    check("VCS: Subversion lock chips (needs-lock, yours, someone else's); lock from the file menu; editor shows the holder", svn_locks)
+    s.js("localStorage.setItem('mn.lastProject', arguments[0]); location.reload();", proj)
+    time.sleep(1)
+
+
+def sim_flows(s, proj):
+    """Simulator lab tool: Wokwi run with an expected-output check, Renode UART streaming (stand-in CLIs)."""
+    os.makedirs(os.path.join(proj, "build"), exist_ok=True)
+    for n in ("fw.hex", "fw.elf"):
+        with open(os.path.join(proj, "build", n), "w") as f:
+            f.write(":00000001FF\n" if n.endswith(".hex") else "ELF")
+    lc = col("Lab tools")
+
+    def fill(label, value):
+        s.js("const i=[...document.querySelectorAll(`[aria-label=\"${arguments[0]}\"]`)].pop(); i.value=arguments[1]; i.dispatchEvent(new Event('input',{bubbles:true})); i.dispatchEvent(new Event('change',{bubbles:true}));", label, value)
+
+    def wokwi():
+        s.js("window.dispatchEvent(new KeyboardEvent('keydown', {key:'L', ctrlKey:true, shiftKey:true, bubbles:true}))")
+        s.wait(f"return !!{lc}", 5, "lab column")
+        s.js(f"const sel={lc}.querySelector('select'); sel.value='sim'; sel.dispatchEvent(new Event('change',{{bubbles:true}}));")
+        s.wait("return !!document.querySelector('[aria-label=\"Simulator\"]')", 5, "simulator tool")
+        fill("Simulator", "wokwi")
+        fill("Firmware file", "build/fw.hex")
+        fill("ELF file", "build/fw.elf")
+        fill("Expected text", "ready")
+        s.click_button("Run simulation", lc)
+        s.wait("return document.querySelector('[data-sim-result]')?.dataset.simResult==='0'", 20, "wokwi passed")
+        out = s.js("return document.querySelector('[data-sim-output]').textContent")
+        assert "temp:21.5" in out and "ready" in out, out
+        toml = open(os.path.join(proj, "sim", "wokwi", "wokwi.toml")).read()
+        assert "firmware = '../../build/fw.hex'" in toml, toml
+        assert json.load(open(os.path.join(proj, "sim", "wokwi", "diagram.json")))["parts"][0]["type"] == "wokwi-arduino-uno"
+        s.shot("sim-01-wokwi", "Lab tools")
+
+    check("Simulator: Wokwi run writes wokwi.toml/diagram.json and passes on expected output (stand-in CLI)", wokwi)
+
+    def renode():
+        fill("Simulator", "renode")
+        time.sleep(0.3)
+        fill("Simulated board", "stm32f4_discovery")
+        fill("ELF file", "build/fw.elf")
+        s.click_button("Run simulation", lc)
+        s.wait("return document.querySelector('[data-sim-output]').textContent.includes('count:3')", 20, "renode UART lines")
+        assert "Hello from Renode" in s.js("return document.querySelector('[data-sim-output]').textContent")
+        s.click_button("Stop", lc)
+        s.wait("return !!(" + lc + ").querySelector('button.primary')", 5, "stopped")
+
+    check("Simulator: Renode streams the board's UART over its socket terminal (stand-in renode)", renode)
+
+
 def main():
     if not os.path.exists(APP):
         sys.exit(f"{APP} missing: run `npx tauri build --debug --no-bundle` first")
@@ -4096,6 +4435,59 @@ open(out, "w").write("\\n".join(lines) + "\\n")
 """)
     os.chmod(fake, 0o755)
     os.environ["MN_SIGROK_CLI"] = fake
+    # Mercurial from the test venv when present (real hg), and a stand-in svn for lock tests.
+    for hg in ("/tmp/mnweb/hgvenv/bin/hg", shutil.which("hg") or ""):
+        if hg and os.path.exists(hg):
+            os.environ["MN_HG"] = hg
+            break
+    fake_svn = os.path.join(fake_dir, "svn")
+    with open(fake_svn, "w") as f:
+        f.write(FAKE_SVN)
+    os.chmod(fake_svn, 0o755)
+    os.environ["MN_SVN"] = fake_svn
+    # Stand-in simulators: wokwi-cli prints serial output and honours --expect-text;
+    # renode opens the UART socket named in the script and streams lines.
+    fake_wokwi = os.path.join(fake_dir, "wokwi-cli")
+    with open(fake_wokwi, "w") as f:
+        f.write("""#!/usr/bin/env python3
+import os, sys, time
+a = sys.argv[1:]
+d = a[0]
+if not os.environ.get("WOKWI_CLI_TOKEN"):
+    sys.stderr.write("Error: WOKWI_CLI_TOKEN is not set\\n"); sys.exit(1)
+toml = open(os.path.join(d, "wokwi.toml")).read()
+assert "firmware" in toml and os.path.exists(os.path.join(d, "diagram.json"))
+fw = toml.split("firmware = '")[1].split("'")[0]
+if not os.path.exists(os.path.join(d, fw)):
+    sys.stderr.write("firmware not found: " + fw + "\\n"); sys.exit(1)
+expect = a[a.index("--expect-text") + 1] if "--expect-text" in a else None
+sys.stderr.write("Wokwi CLI v0.13 (stand-in)\\nStarting simulation...\\n")
+for line in ["boot", "temp:21.5", "temp:21.7", "ready", "temp:21.9"]:
+    print(line, flush=True); time.sleep(0.15)
+    if expect and expect in line:
+        sys.stderr.write("Expected text found: " + expect + "\\n"); sys.exit(0)
+sys.exit(42 if expect else 0)
+""")
+    os.chmod(fake_wokwi, 0o755)
+    os.environ["MN_WOKWI_CLI"] = fake_wokwi
+    os.environ["WOKWI_CLI_TOKEN"] = "e2e-token"
+    fake_renode = os.path.join(fake_dir, "renode")
+    with open(fake_renode, "w") as f:
+        f.write("""#!/usr/bin/env python3
+import re, socket, sys, time, os
+script = open(sys.argv[-1]).read()
+port = int(re.search(r"CreateServerSocketTerminal (\\d+)", script).group(1))
+elf = re.search(r"LoadELF @(\\S+)", script).group(1)
+assert os.path.exists(elf), elf
+print("Renode, version 1.15 (stand-in)", flush=True)
+srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(("127.0.0.1", port)); srv.listen(1)
+c, _ = srv.accept()
+c.sendall(b"Hello from Renode\\r\\n")
+for i in range(1000):
+    c.sendall(("count:%d\\r\\n" % i).encode()); time.sleep(0.1)
+""")
+    os.chmod(fake_renode, 0o755)
+    os.environ["MN_RENODE"] = fake_renode
     # A stand-in probe-rs: list, read (returns a GPIO MODER value), reset, download, attach (prints RTT lines).
     fake_probe = os.path.join(fake_dir, "probe-rs")
     with open(fake_probe, "w") as f:
@@ -4319,7 +4711,7 @@ for line in sys.stdin:
         only = os.environ.get("MN_E2E_ONLY", "")
         if not only or "shell" in only.split(","):
             shell_flows(s, proj)
-        for name, flow in (("dock", dock_flows), ("calendar", calendar_flows), ("autosave", autosave_flows), ("cad", cad_flows), ("box", box_flows), ("ai", ai_flows), ("inventory", inventory_flows), ("transfer", transfer_flows), ("vcs", vcs_flows), ("vcsremote", vcs_remote_flows), ("remote", remote_flows), ("code", code_flows), ("ble", ble_flows), ("lab", lab_flows), ("kicad", kicad_flows), ("mdview", mdview_flows), ("sync", sync_flows)):
+        for name, flow in (("dock", dock_flows), ("calendar", calendar_flows), ("autosave", autosave_flows), ("cad", cad_flows), ("box", box_flows), ("ai", ai_flows), ("inventory", inventory_flows), ("transfer", transfer_flows), ("vcs", vcs_flows), ("vcsremote", vcs_remote_flows), ("remote", remote_flows), ("code", code_flows), ("ble", ble_flows), ("lab", lab_flows), ("kicad", kicad_flows), ("mdview", mdview_flows), ("sync", sync_flows), ("vault", vault_flows), ("workspace", workspace_flows), ("vcs13", vcs13_flows), ("sim", sim_flows)):
             if not only or name in only.split(","):
                 flow(s, proj)
 
