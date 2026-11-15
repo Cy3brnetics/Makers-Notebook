@@ -9,3 +9,7 @@ tests/e2e/out/
 dist-web/
 tests/web/out/
 __pycache__/
+dist-packages/
+packaging/arch/*.pkg.tar.*
+packaging/arch/pkg/
+packaging/arch/src/

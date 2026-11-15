@@ -1,0 +1,43 @@
+# Maker's Notebook for Arch Linux / CachyOS, packaged from a local release build.
+#
+#   npx tauri build                 # in the repository root first
+#   cd packaging/arch && makepkg -f
+pkgname=makers-notebook-bin
+pkgver=0.1.0_alpha.0
+pkgrel=1
+pkgdesc="Notes, code and bench tools for makers (desktop app)"
+arch=('x86_64')
+url="ssh://git@10.42.0.3:2222/Gabe/Makers-Notebook.git"
+license=('LicenseRef-UNLICENSED')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'cairo' 'pango' 'gdk-pixbuf2' 'glib2' 'dbus' 'systemd-libs' 'openssl')
+optdepends=(
+  'arduino-cli: build and upload sketches'
+  'clang: C/C++ code intelligence (clangd)'
+  'sigrok-cli: logic analyzer capture'
+  'probe-rs: debug probes'
+  'hamlib: rig and rotator control (rigctld/rotctld)'
+  'rtl_433: ISM-band sensor decoding'
+  'git: version control'
+)
+provides=('makers-notebook')
+conflicts=('makers-notebook')
+options=('!strip' '!debug')
+
+_root="$(realpath "$startdir/../..")"
+
+package() {
+  install -Dm755 "$_root/target/release/makers-notebook" "$pkgdir/usr/bin/makers-notebook"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/makers-notebook.desktop" <<DESKTOP
+[Desktop Entry]
+Name=Maker's Notebook
+Comment=Notes, code and bench tools for makers
+Exec=makers-notebook
+Icon=makers-notebook
+Terminal=false
+Type=Application
+Categories=Development;Electronics;Office;
+DESKTOP
+  install -Dm644 "$_root/src-tauri/icons/128x128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/makers-notebook.png"
+  install -Dm644 "$_root/src-tauri/icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/makers-notebook.png"
+  install -Dm644 "$_root/src-tauri/icons/32x32.png" "$pkgdir/usr/share/icons/hicolor/32x32/apps/makers-notebook.png"
+}
