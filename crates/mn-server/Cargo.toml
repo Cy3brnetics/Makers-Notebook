@@ -1,0 +1,38 @@
+[package]
+name = "mn-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Optional self-hosted server: serves the PWA, sync hub, serial proxy"
+
+[[bin]]
+name = "mn-server"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "ws", "json", "query"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+argon2 = "0.5"
+rand = "0.8"
+sha2 = "0.10"
+base64 = "0.22"
+webauthn-rs = "0.6"
+openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
+mn-sync = { path = "../mn-sync" }
+mn-project = { path = "../mn-project" }
+mn-config = { path = "../mn-config" }
+mn-markdown = { path = "../mn-markdown" }
+mn-search = { path = "../mn-search" }
+mn-serial = { path = "../mn-serial" }
+mn-file-engine = { path = "../mn-file-engine" }
+mn-vault = { path = "../mn-vault" }
+
+[dev-dependencies]
+mn-sync = { path = "../mn-sync", features = ["http"] }
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

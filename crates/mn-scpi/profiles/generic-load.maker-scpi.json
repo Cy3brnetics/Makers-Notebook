@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "generic-scpi-load",
+  "name": "SCPI electronic load (Rigol DL3000 / Siglent SDL style)",
+  "kind": "load",
+  "match": [
+    "DL3",
+    "SDL1",
+    "IT85"
+  ],
+  "channels": 1,
+  "cmd": {
+    "set_current": ":SOUR:CURR {v:.3}",
+    "mode_cc": ":SOUR:FUNC CURR",
+    "output_on": ":SOUR:INP:STAT ON",
+    "output_off": ":SOUR:INP:STAT OFF",
+    "measure_voltage": ":MEAS:VOLT?",
+    "measure_current": ":MEAS:CURR?",
+    "mode_cp": ":SOUR:FUNC POW",
+    "set_power": ":SOUR:POW {v:.3}",
+    "mode_cr": ":SOUR:FUNC RES",
+    "set_resistance": ":SOUR:RES {v:.3}"
+  }
+}

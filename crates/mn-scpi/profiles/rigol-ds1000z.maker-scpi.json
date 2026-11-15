@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "rigol-ds1000z",
+  "name": "Rigol DS1000Z oscilloscope (and SCPI scopes with the same waveform commands)",
+  "kind": "scope",
+  "match": [
+    "RIGOL",
+    "DS1",
+    "MSO1"
+  ],
+  "channels": 4,
+  "about": "Reads the on-screen waveform as bytes: :WAV:SOUR, :WAV:MODE NORM, :WAV:FORM BYTE, :WAV:PRE? then :WAV:DATA? (an IEEE 488.2 block).",
+  "cmd": {
+    "wave_source": ":WAV:SOUR CHAN{ch}",
+    "wave_mode": ":WAV:MODE NORM",
+    "wave_format": ":WAV:FORM BYTE",
+    "wave_preamble": ":WAV:PRE?",
+    "wave_data": ":WAV:DATA?",
+    "run": ":RUN",
+    "stop": ":STOP",
+    "single": ":SING"
+  }
+}

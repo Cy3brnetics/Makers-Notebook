@@ -1,0 +1,13 @@
+[package]
+name = "mn-logic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Logic-analyzer captures (VCD, sigrok .sr, CSV) and native protocol decoders (UART, I2C, SPI, CAN)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }

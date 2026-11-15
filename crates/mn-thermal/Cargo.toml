@@ -1,0 +1,10 @@
+[package]
+name = "mn-thermal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Thermal frames: parsing sensor lines (MLX90640, Lepton-sized), statistics, regions, demo frames"
+
+[dependencies]
+serde.workspace = true

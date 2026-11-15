@@ -1,0 +1,11 @@
+/target
+**/*.rs.bk
+.DS_Store
+/node_modules
+/dist
+/src-tauri/gen
+.maker/cache/
+tests/e2e/out/
+dist-web/
+tests/web/out/
+__pycache__/

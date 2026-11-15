@@ -1,0 +1,13 @@
+[package]
+name = "mn-obd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "OBD-II over ELM327/STN adapters: init, SAE J1979 mode 01/03/04/07/09/0A, PID formulas, DTC decoding"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+serialport.workspace = true

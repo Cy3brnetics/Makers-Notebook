@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "generic-scpi-psu",
+  "name": "SCPI power supply (single channel)",
+  "kind": "psu",
+  "match": [],
+  "channels": 1,
+  "cmd": {
+    "set_voltage": "SOUR:VOLT {v:.3}",
+    "set_current": "SOUR:CURR {v:.3}",
+    "output_on": "OUTP ON",
+    "output_off": "OUTP OFF",
+    "measure_voltage": "MEAS:VOLT?",
+    "measure_current": "MEAS:CURR?"
+  }
+}

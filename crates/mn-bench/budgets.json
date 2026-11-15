@@ -1,0 +1,9 @@
+{
+  "_note": "p95 ceilings in microseconds for `mn-bench --check`. They catch large regressions on slow CI runners, so they sit well above a developer laptop's numbers. They are not the §2.3 latency targets, which are measured input-to-DOM in the app.",
+  "file_engine.profile_256k": 10000,
+  "file_engine.sniff_8k": 200,
+  "config.load": 500,
+  "search.query_trigram_2k_docs": 5000,
+  "events.publish_1_subscriber": 50,
+  "serial.frame_and_parse_4k": 1000
+}

@@ -1,0 +1,86 @@
+[package]
+name = "makers-notebook"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Maker's Notebook: local-first engineering notebook and lab-bench cockpit"
+
+[lib]
+name = "makers_notebook_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+mn-config = { path = "../crates/mn-config" }
+mn-events = { path = "../crates/mn-events" }
+mn-file-engine = { path = "../crates/mn-file-engine" }
+mn-project = { path = "../crates/mn-project" }
+mn-sync = { path = "../crates/mn-sync", features = ["http"] }
+mn-search = { path = "../crates/mn-search" }
+mn-vcs = { path = "../crates/mn-vcs" }
+mn-serial = { path = "../crates/mn-serial" }
+mn-arduino = { path = "../crates/mn-arduino" }
+mn-markdown = { path = "../crates/mn-markdown" }
+mn-planner = { path = "../crates/mn-planner" }
+mn-workbench = { path = "../crates/mn-workbench" }
+mn-file-tools = { path = "../crates/mn-file-tools" }
+mn-template = { path = "../crates/mn-template" }
+mn-remote = { path = "../crates/mn-remote" }
+mn-keyvault = { path = "../crates/mn-keyvault" }
+mn-pty = { path = "../crates/mn-pty" }
+mn-cad = { path = "../crates/mn-cad" }
+mn-kicad = { path = "../crates/mn-kicad" }
+mn-history = { path = "../crates/mn-history" }
+mn-vault = { path = "../crates/mn-vault" }
+mn-privacy = { path = "../crates/mn-privacy" }
+mn-ai = { path = "../crates/mn-ai" }
+mn-mcp = { path = "../crates/mn-mcp" }
+base64 = "0.22"
+blake3 = "1"
+zeroize = "1"
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
+mn-calc = { path = "../crates/mn-calc" }
+mn-inventory = { path = "../crates/mn-inventory" }
+mn-transfer = { path = "../crates/mn-transfer" }
+mdns-sd = "0.21"
+mn-inventory-io = { path = "../crates/mn-inventory-io" }
+serialport = { workspace = true, features = ["libudev"] }
+mn-radio = { path = "../crates/mn-radio" }
+mn-svd = { path = "../crates/mn-svd" }
+mn-thermal = { path = "../crates/mn-thermal" }
+mn-ml = { path = "../crates/mn-ml" }
+mn-cnc = { path = "../crates/mn-cnc" }
+mn-dsp = { path = "../crates/mn-dsp" }
+mn-ham = { path = "../crates/mn-ham" }
+mn-rf = { path = "../crates/mn-rf" }
+mn-bus = { path = "../crates/mn-bus" }
+mn-obd = { path = "../crates/mn-obd" }
+mn-logic = { path = "../crates/mn-logic" }
+mn-scpi = { path = "../crates/mn-scpi" }
+mn-ble = { path = "../crates/mn-ble" }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "ws", "json", "query"] }
+hmac = "0.12"
+sha2 = "0.10"
+rand = "0.8"
+tar = "0.4"
+zstd = "0.13"
+mn-build = { path = "../crates/mn-build" }
+mn-binary = { path = "../crates/mn-binary" }
+mn-lsp = { path = "../crates/mn-lsp" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+async-trait = "0.1"
+futures-util = "0.3"
+tokio-util = "0.7"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }

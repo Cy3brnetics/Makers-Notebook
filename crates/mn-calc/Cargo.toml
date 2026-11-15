@@ -1,0 +1,11 @@
+[package]
+name = "mn-calc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic bench calculators and the hard-logic (T0) intent gate"
+
+[dependencies]
+serde.workspace = true
+regex = "1"

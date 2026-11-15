@@ -1,0 +1,11 @@
+[package]
+name = "mn-serial"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serialport.workspace = true
+serde.workspace = true
+thiserror.workspace = true

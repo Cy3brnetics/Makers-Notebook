@@ -1,0 +1,23 @@
+[package]
+name = "mn-inventory-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Inventory integrations (Phase 9): distributor sourcing, Spoolman, InvenTree, PartKeepr import, WLED pick-to-light, counting scales, NFC readers, barcode images"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "macros"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query", "form"] }
+csv = "1"
+serialport.workspace = true
+libloading = "0.8"
+rxing = { version = "0.7", default-features = false, features = ["image"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+mn-inventory = { path = "../mn-inventory" }
+
+[dev-dependencies]
+tempfile = "3"

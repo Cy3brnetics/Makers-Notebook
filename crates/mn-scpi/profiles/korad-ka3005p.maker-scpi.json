@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "id": "korad-ka3005p",
+  "name": "Korad / Tenma KA3005P power supply",
+  "kind": "psu",
+  "match": ["KORAD", "KA3005", "TENMA 72-"],
+  "about": "Korad's own command set rather than SCPI: no line terminator, replies end when the supply stops sending. Default 9600 baud over USB serial.",
+  "channels": 1,
+  "terminator": "",
+  "baud": 9600,
+  "delay_ms": 60,
+  "cmd": {
+    "set_voltage": "VSET{ch}:{v:.2}",
+    "set_current": "ISET{ch}:{v:.3}",
+    "output_on": "OUT1",
+    "output_off": "OUT0",
+    "measure_voltage": "VOUT{ch}?",
+    "measure_current": "IOUT{ch}?"
+  }
+}

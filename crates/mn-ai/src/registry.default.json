@@ -1,0 +1,15 @@
+{
+  "aliases": {
+    "tiny": { "tier": "T1" },
+    "fast": { "tier": "T2" },
+    "reasoning": { "tier": "T3" }
+  },
+  "models": [
+    {
+      "id": "ollama/example-model",
+      "capabilities": ["chat", "tool-use"],
+      "context_length": 32768,
+      "tier": "T2"
+    }
+  ]
+}

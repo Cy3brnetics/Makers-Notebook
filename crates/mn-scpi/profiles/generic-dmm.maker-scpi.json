@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "generic-scpi-dmm",
+  "name": "SCPI multimeter",
+  "kind": "dmm",
+  "match": ["34401", "34461", "34465", "DM30", "SDM3", "XDM"],
+  "channels": 1,
+  "cmd": {
+    "measure_voltage": "MEAS:VOLT:DC?",
+    "measure_voltage_ac": "MEAS:VOLT:AC?",
+    "measure_current": "MEAS:CURR:DC?",
+    "measure_resistance": "MEAS:RES?",
+    "measure_frequency": "MEAS:FREQ?"
+  }
+}

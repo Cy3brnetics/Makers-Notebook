@@ -1,0 +1,14 @@
+[package]
+name = "mn-project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+mn-file-engine = { path = "../mn-file-engine" }
+mn-vault = { path = "../mn-vault" }
+
+[dev-dependencies]
+tempfile = "3"

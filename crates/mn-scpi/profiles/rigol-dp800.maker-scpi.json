@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "rigol-dp800",
+  "name": "Rigol DP800 series power supply",
+  "kind": "psu",
+  "match": ["RIGOL", "DP8"],
+  "channels": 3,
+  "cmd": {
+    "set_voltage": ":SOUR{ch}:VOLT {v:.3}",
+    "set_current": ":SOUR{ch}:CURR {v:.3}",
+    "output_on": ":OUTP CH{ch},ON",
+    "output_off": ":OUTP CH{ch},OFF",
+    "measure_voltage": ":MEAS:VOLT? CH{ch}",
+    "measure_current": ":MEAS:CURR? CH{ch}"
+  }
+}

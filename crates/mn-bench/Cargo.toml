@@ -1,0 +1,15 @@
+[package]
+name = "mn-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+tokio.workspace = true
+mn-config = { path = "../mn-config" }
+mn-events = { path = "../mn-events" }
+mn-file-engine = { path = "../mn-file-engine" }
+mn-search = { path = "../mn-search" }
+mn-serial = { path = "../mn-serial" }

@@ -1,0 +1,30 @@
+# Example: docker compose -f docker/compose.yaml up -d
+# Then read the setup code with: docker compose -f docker/compose.yaml logs notebook
+services:
+  notebook:
+    image: makers-notebook-server
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # The address people type in the browser. Passkeys and single sign-on
+      # only work when this is exact. Use https:// behind a reverse proxy.
+      MN_PUBLIC_URL: http://localhost:8080
+      # Optional single sign-on:
+      # MN_OIDC_ISSUER: https://auth.example.org
+      # MN_OIDC_CLIENT_ID: notebook
+      # MN_OIDC_CLIENT_SECRET: change-me
+      # MN_OIDC_ROLE: guest
+    volumes:
+      - notebook-data:/data
+    # Serial proxy: pass the port through and give the container its group
+    # (numeric: the image has no /etc/group). `stat -c %g /dev/ttyACM0` on the host.
+    # devices:
+    #   - /dev/ttyACM0:/dev/ttyACM0
+    # group_add:
+    #   - "986"
+volumes:
+  notebook-data:
