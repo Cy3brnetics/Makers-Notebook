@@ -47,7 +47,7 @@
   // Persist the column layout (.maker/workspace.json) shortly after it changes.
   let wsTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    const sig = app.project ? JSON.stringify(app.columns.map((c) => [c.kind, "path" in c ? c.path : ""])) : "";
+    const sig = app.project ? JSON.stringify(app.columns.map((c) => [c.kind, "path" in c ? c.path : "", c.width ?? 0, c.split ?? 0])) : "";
     void app.focused;
     if (!sig) return;
     clearTimeout(wsTimer);

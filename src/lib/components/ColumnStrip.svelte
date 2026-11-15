@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, closeAllColumns, closeColumn, columnLabel, dockColumn, focusColumn, moveColumnTo, stackBelow, toggleMaximize, unstack, type Column } from "../state.svelte";
+  import { app, closeAllColumns, closeColumn, columnLabel, COL_MAX_W, COL_MIN_W, dockColumn, focusColumn, moveColumnTo, stackBelow, toggleMaximize, unstack, type Column } from "../state.svelte";
   import { showMenu } from "../contextmenu.svelte";
   import { pathItems } from "../filemenu";
 
@@ -43,6 +43,46 @@
   function onResize(e: PointerEvent): void {
     if (!resizing) return;
     resizing.col.split = Math.min(0.85, Math.max(0.15, (e.clientY - resizing.top) / resizing.height));
+  }
+
+  // ---- column width: drag the divider on a column's right edge
+  let widening: { col: Column; x: number; w: number } | null = $state.raw(null);
+  const clampW = (w: number) => Math.round(Math.min(COL_MAX_W, Math.max(COL_MIN_W, w)));
+  /** The box whose width the grip controls: the stack, or the lane's column. */
+  function gripTarget(grip: HTMLElement): HTMLElement | null {
+    const host = grip.parentElement;
+    if (!host) return null;
+    return host.classList.contains("stack") ? host : host.querySelector<HTMLElement>(":scope > section.col");
+  }
+  function startWiden(e: PointerEvent, col: Column): void {
+    if (e.button !== 0) return;
+    const grip = e.currentTarget as HTMLElement;
+    const box = gripTarget(grip);
+    if (!box) return;
+    e.preventDefault();
+    e.stopPropagation();
+    widening = { col, x: e.clientX, w: box.getBoundingClientRect().width };
+    grip.setPointerCapture(e.pointerId);
+    document.body.classList.add("col-resizing");
+  }
+  function onWiden(e: PointerEvent): void {
+    if (!widening) return;
+    widening.col.width = clampW(widening.w + (e.clientX - widening.x));
+  }
+  function endWiden(): void {
+    if (!widening) return;
+    widening = null;
+    document.body.classList.remove("col-resizing");
+  }
+  function gripKey(e: KeyboardEvent, col: Column): void {
+    const step = e.shiftKey ? 128 : 32;
+    const box = gripTarget(e.currentTarget as HTMLElement);
+    const w = col.width ?? box?.getBoundingClientRect().width ?? 640;
+    if (e.key === "ArrowLeft") col.width = clampW(w - step);
+    else if (e.key === "ArrowRight") col.width = clampW(w + step);
+    else if (e.key === "Home") delete col.width;
+    else return;
+    e.preventDefault();
   }
 
   // ---- momentum panning: middle-button drag anywhere, or drag on empty strip background
@@ -173,6 +213,32 @@
   </nav>
 {/if}
 
+<!-- Straddles the divider line on a column's right edge: drag to set the width, double-click to reset. -->
+{#snippet grip(col: Column)}
+  {#if app.maximized === null}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="wgrip"
+      class:active={widening?.col === col}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize {columnLabel(col)}"
+      aria-valuemin={COL_MIN_W}
+      aria-valuemax={COL_MAX_W}
+      aria-valuenow={col.width ?? 640}
+      tabindex="-1"
+      title="Drag to resize; double-click to reset"
+      onpointerdown={(e) => startWiden(e, col)}
+      onpointermove={onWiden}
+      onpointerup={endWiden}
+      onpointercancel={endWiden}
+      onlostpointercapture={endWiden}
+      ondblclick={() => delete col.width}
+      onkeydown={(e) => gripKey(e, col)}
+    ></div>
+  {/if}
+{/snippet}
+
 <div
   class="strip"
   class:maxed={app.maximized !== null}
@@ -183,17 +249,20 @@
   onpointerup={panEnd}
   onpointercancel={panEnd}>
   {#each app.columns as col, i (col.id)}
+    {@const userW = col.width ? `${col.width}px` : null}
     <!-- Columns stay mounted when another is maximized (editors keep their state). -->
     {#if col.below}
-      <div class="stack" class:hide={app.maximized !== null && app.maximized !== col.id} class:max={app.maximized === col.id} role="presentation" onpointermove={onResize} onpointerup={() => (resizing = null)}>
+      <div class="stack" class:hide={app.maximized !== null && app.maximized !== col.id} class:max={app.maximized === col.id} style:--col-user-w={userW} role="presentation" onpointermove={onResize} onpointerup={() => (resizing = null)}>
         <div class="cell" style:flex={col.split ?? 0.5}><ColumnView {col} index={i} /></div>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="gutter" onpointerdown={(e) => startResize(e, col)} ondblclick={() => unstack(i)} title="Drag to resize; double-click to unstack (Ctrl+K ↑)"></div>
         <div class="cell" style:flex={1 - (col.split ?? 0.5)}><ColumnView col={col.below} index={i} /></div>
+        {@render grip(col)}
       </div>
     {:else}
-      <div class="lane" class:hide={app.maximized !== null && app.maximized !== col.id} class:max={app.maximized === col.id}>
+      <div class="lane" class:hide={app.maximized !== null && app.maximized !== col.id} class:max={app.maximized === col.id} style:--col-user-w={userW}>
         <ColumnView {col} index={i} />
+        {@render grip(col)}
       </div>
     {/if}
   {/each}
@@ -283,11 +352,48 @@
     flex: 1 1 auto;
   }
   .stack {
-    flex: 0 0 640px;
+    flex: 0 0 var(--col-user-w, 640px);
     display: flex;
     flex-direction: column;
     min-height: 0;
     border-right: 1px solid var(--border);
+    position: relative;
+  }
+  /* Width grip: an 8px hit area centred on the column's right border, taking no layout space. */
+  .wgrip {
+    flex: 0 0 8px;
+    margin: 0 -4px;
+    align-self: stretch;
+    position: relative;
+    z-index: 5;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .stack > .wgrip {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -5px;
+    width: 8px;
+    margin: 0;
+  }
+  .wgrip::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: transparent;
+    transition: background 0.1s;
+  }
+  .wgrip:hover::after,
+  .wgrip.active::after,
+  .wgrip:focus-visible::after {
+    background: var(--cyan);
+  }
+  .wgrip:focus-visible {
+    outline: none;
   }
   .stack.max {
     flex: 1 1 auto;

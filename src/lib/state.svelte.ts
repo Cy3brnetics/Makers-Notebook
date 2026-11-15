@@ -36,7 +36,13 @@ export type Column = (
   below?: Column;
   /** Share of the height for the upper column, 0.15–0.85. */
   split?: number;
+  /** Width in px chosen by dragging the divider to the right; unset uses the kind's default. */
+  width?: number;
 };
+
+/** Bounds for a dragged column width. */
+export const COL_MIN_W = 320;
+export const COL_MAX_W = 2400;
 
 /** How a Markdown editor shows its file: rendered, source, or both side by side. */
 export type MdMode = "read" | "edit" | "split";
@@ -580,7 +586,7 @@ export function layoutOf(): WorkspaceLayout {
     version: 1,
     columns: app.columns.map((c) => {
       const one = (c: Column) => {
-        const o: { kind: string; path?: string; mode?: string; below?: { kind: string; path?: string; mode?: string }; split?: number } = { kind: c.kind };
+        const o: { kind: string; path?: string; mode?: string; below?: { kind: string; path?: string; mode?: string }; split?: number; width?: number } = { kind: c.kind };
         if ("path" in c && typeof c.path === "string") o.path = c.path;
         if ((c.kind === "inspect" || c.kind === "lab" || c.kind === "editor") && c.mode) o.mode = c.mode;
         return o;
@@ -590,6 +596,7 @@ export function layoutOf(): WorkspaceLayout {
         o.below = one(c.below);
         o.split = c.split;
       }
+      if (c.width) o.width = Math.round(c.width);
       return o;
     }),
     focused: app.focused,
@@ -612,12 +619,13 @@ export function columnsFrom(l: WorkspaceLayout | null): Column[] {
     .filter((c) => RESTORABLE.has(c.kind) && (!NEEDS_PATH.has(c.kind) || typeof c.path === "string"))
     .slice(0, 40)
     .map((c) => {
-      const raw = c as { kind: string; path?: string; mode?: string; below?: { kind: string; path?: string; mode?: string }; split?: number };
+      const raw = c as { kind: string; path?: string; mode?: string; below?: { kind: string; path?: string; mode?: string }; split?: number; width?: number };
       const col = one(raw);
       if (raw.below && RESTORABLE.has(raw.below.kind) && (!NEEDS_PATH.has(raw.below.kind) || typeof raw.below.path === "string")) {
         col.below = one(raw.below);
         col.split = typeof raw.split === "number" ? Math.min(0.85, Math.max(0.15, raw.split)) : 0.5;
       }
+      if (typeof raw.width === "number" && Number.isFinite(raw.width)) col.width = Math.min(COL_MAX_W, Math.max(COL_MIN_W, raw.width));
       return col;
     });
 }

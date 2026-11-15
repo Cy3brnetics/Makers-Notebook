@@ -148,9 +148,10 @@ kbd {
   color: var(--fg-dim);
 }
 
-/* Column strip (ribbon). Each column is a fixed-width lane that scrolls horizontally. */
+/* Column strip (ribbon). Each column is a fixed-width lane that scrolls horizontally.
+   --col-user-w (set by dragging the divider) overrides the kind's default --col-w. */
 .col {
-  flex: 0 0 var(--col-w, 640px);
+  flex: 0 0 var(--col-user-w, var(--col-w, 640px));
   min-width: 320px;
   display: flex;
   flex-direction: column;
@@ -266,4 +267,11 @@ kbd {
 }
 .web-picker-box input {
   flex: 1;
+}
+
+/* While a column divider is dragged: keep the resize cursor and stop text selection everywhere. */
+body.col-resizing,
+body.col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }

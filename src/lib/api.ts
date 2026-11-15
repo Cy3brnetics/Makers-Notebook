@@ -336,7 +336,7 @@ export interface SnapshotInfo { file: string; path: string; created_ms: number; 
 
 export interface WorkspaceLayout {
   version: 1;
-  columns: { kind: string; path?: string; mode?: string; below?: { kind: string; path?: string }; split?: number }[];
+  columns: { kind: string; path?: string; mode?: string; below?: { kind: string; path?: string }; split?: number; width?: number }[];
   focused: number;
 }
 
