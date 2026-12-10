@@ -1,8 +1,7 @@
 # cargo-deny: `cargo deny check` (licenses, bans, sources; advisories are
 # covered by `cargo audit`, see docs/security-audit.md).
 #
-# The app is UNLICENSED (all rights reserved) and links its dependencies
-# statically, so copyleft licenses that would bind the whole binary (GPL,
+# The app is WTFPL and links its dependencies statically, so copyleft licenses that would bind the whole binary (GPL,
 # AGPL, LGPL when static) are not allowed. GPL tools (sigrok, Hamlib,
 # rtl_433...) are run as separate programs, never linked.
 

@@ -123,4 +123,4 @@ The end-to-end suite needs `tauri-driver`, WebKitWebDriver and a debug build (`n
 
 ## License
 
-Not yet licensed for redistribution: all rights reserved (`UNLICENSED`) while the project is in early development. Third-party GPL tools (sigrok, Hamlib, rtl_433, Meshtastic) are run as separate programs, never linked in.
+[WTFPL](LICENSE): do what you want with it. Third-party GPL tools (sigrok, Hamlib, rtl_433, Meshtastic) are run as separate programs, never linked in.

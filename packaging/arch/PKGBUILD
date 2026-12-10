@@ -22,7 +22,7 @@ pkgrel=1
 pkgdesc="Notes, code and bench tools for makers (desktop app)"
 arch=('x86_64')
 url="ssh://git@10.42.0.3:2222/Gabe/Makers-Notebook.git"
-license=('LicenseRef-UNLICENSED')
+license=('WTFPL')
 depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'cairo' 'pango' 'gdk-pixbuf2' 'glib2' 'dbus' 'systemd-libs' 'openssl')
 optdepends=(
   'arduino-cli: build and upload sketches'
@@ -67,4 +67,5 @@ DESKTOP
   install -Dm644 "$_root/src-tauri/icons/128x128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/makers-notebook.png"
   install -Dm644 "$_root/src-tauri/icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/makers-notebook.png"
   install -Dm644 "$_root/src-tauri/icons/32x32.png" "$pkgdir/usr/share/icons/hicolor/32x32/apps/makers-notebook.png"
+  install -Dm644 "$_root/LICENSE" "$pkgdir/usr/share/licenses/makers-notebook/LICENSE"
 }
