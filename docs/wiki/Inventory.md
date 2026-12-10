@@ -24,4 +24,4 @@ A project's BOM can be a CSV (`sku`/`mpn`, `qty`, `ref`, `variant`) or Markdown 
 - **On the bench:** WLED **pick-to-light** lights the bins holding a part; counting scales read over serial; NFC tags.
 - **Local API:** REST/WebSocket with signed webhooks, for your own scripts.
 
-Enterprise multi-site InvenTree sync and automatic purchase orders are **not built** yet.
+In **Connections → InvenTree**, select **New site** and enter its address and API token. **Pull parts** imports that site's inventory. Repeating a pull reports count differences and preserves local lots. **Push counts** sends local quantities to the selected site for linked parts with one remote stock item. Sites can reuse both part numbers and remote record IDs. After upgrading a single-site stockroom, pull from its original site once to reconnect existing links.

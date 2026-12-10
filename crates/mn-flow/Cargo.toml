@@ -1,0 +1,27 @@
+[package]
+name = "mn-flow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Visual automation flows (n8n / Node-RED / Scratch style) for AI loops, tools and events: the declarative flow model (flows/<name>.flow.json), a hard-coded node catalog, a pure deterministic executor behind traits with capability checks and unattended rules, debugger records, triggers, typed ops for AI builders and starter flows. No network, no async, no model calls of its own"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+regex = "1"
+globset = "0.4"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+mn-tune = { path = "../mn-tune" }
+mn-events = { path = "../mn-events" }
+# Only for the contract test (`cargo test -p mn-flow --features mn-loop-contract`):
+# every loop job the executor sends must deserialize into `mn_loop::Job`.
+mn-loop = { path = "../mn-loop", optional = true }
+
+[features]
+mn-loop-contract = ["dep:mn-loop"]
+
+[dev-dependencies]
+tempfile = "3"

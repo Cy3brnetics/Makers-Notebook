@@ -3,6 +3,7 @@
 //! directly and drawn as a simplified (but faithful in position) SVG.
 
 mod diff;
+pub mod hierarchy;
 mod model;
 mod pcb;
 pub mod probe;

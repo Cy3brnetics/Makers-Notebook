@@ -1,0 +1,41 @@
+{
+  "format": "blade-design",
+  "version": 1,
+  "name": "Golden assembly",
+  "units": "mm",
+  "grid": { "size": 1, "angle": 15, "snap": true, "faces": true },
+  "objects": [
+    { "id": "o1", "name": "Base plate", "source": { "kind": "primitive", "shape": "cube", "params": { "size": [80, 50, 3], "center": false } },
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] }, "color": "#8fb8c9", "origin": "manual",
+      "locks": { "move": true }, "bounds": { "min": [0, 0, 0], "max": [80, 50, 3] } },
+    { "id": "o2", "source": { "kind": "library", "lib": "BOSL2", "name": "screw", "includes": ["include <BOSL2/std.scad>", "include <BOSL2/screws.scad>"], "call": "screw(\"M3\", length=10)" },
+      "transform": { "position": [5, 5, 3], "rotation": [180, 0, 0], "scale": [1, 1, 1] }, "color": "#cccccc", "origin": "ai", "by": "blade-local" },
+    { "id": "o3", "source": { "kind": "library", "lib": "BOSL2", "name": "screw", "includes": ["include <BOSL2/std.scad>", "include <BOSL2/screws.scad>"], "call": "screw(\"M3\", length=10)" },
+      "transform": { "position": [75, 5, 3], "rotation": [180, 0, 0], "scale": [1, 1, 1] }, "color": "#cccccc", "origin": "ai" },
+    { "id": "o4", "name": "Motor mount", "source": { "kind": "group", "op": "difference" },
+      "transform": { "position": [40, 25, 3], "rotation": [0, 0, 22.5], "scale": [1, 1, 1] }, "origin": "manual" },
+    { "id": "o5", "source": { "kind": "primitive", "shape": "cylinder", "params": { "h": 20, "r": 12 } },
+      "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] }, "parent": "o4", "origin": "manual" },
+    { "id": "o6", "source": { "kind": "primitive", "shape": "cylinder", "params": { "h": 22, "r": 4.25, "center": false, "fn": 32 } },
+      "transform": { "position": [0, 0, -1], "rotation": [0, 0, 0], "scale": [1, 1, 1] }, "parent": "o4", "origin": "manual" },
+    { "id": "o7", "source": { "kind": "file", "path": "parts/bracket.scad", "call": "bracket(w=12)" },
+      "transform": { "position": [-10.123456, 0.00004, 7], "rotation": [0, 90, 0], "scale": [1, -1, 2.5] }, "origin": "manual" },
+    { "id": "o8", "source": { "kind": "file", "path": "parts/logo.scad" },
+      "transform": { "position": [10, 40, 3], "rotation": [0, 0, 0], "scale": [0.5, 0.5, 0.5] }, "origin": "manual", "hidden": true },
+    { "id": "o9", "name": "Knob\nwith newline", "source": { "kind": "primitive", "shape": "torus", "params": { "R": 8, "r": 1.5 } },
+      "transform": { "position": [60, 40, 3], "rotation": [0, 0, 0], "scale": [1, 1, 1] }, "color": "#f59e0b", "origin": "ai" },
+    { "id": "o10", "source": { "kind": "primitive", "shape": "sphere", "params": { "r": 3 } },
+      "transform": { "position": [20, 40, 6], "rotation": [0, 0, 0], "scale": [1, 1, 1] }, "origin": "manual" },
+    { "id": "o11", "source": { "kind": "primitive", "shape": "cone", "params": { "h": 6, "r1": 3 } },
+      "transform": { "position": [30, 40, 3], "rotation": [0, 0, 0], "scale": [1, 1, 1] }, "origin": "manual" },
+    { "id": "o12", "name": "Snippet", "source": { "kind": "library", "lib": "MCAD", "name": "snippet", "includes": ["use <MCAD/boxes.scad>", "include <BOSL2/std.scad>"], "call": "roundedBox([10,10,4], 1, true);\ntranslate([0,0,3]) cube(2);" },
+      "transform": { "position": [70, 30, 3], "rotation": [0, 0, 0], "scale": [1, 1, 1] }, "origin": "manual" }
+  ],
+  "joints": [
+    { "id": "j1", "kind": "revolute", "child": "o4", "origin": [40, 25, 3], "axis": [0, 0, 1], "min": -90, "max": 90 }
+  ],
+  "animation": {
+    "duration": 4, "fps": 30, "loop": true,
+    "tracks": [ { "target": "joint:j1", "property": "value", "keys": [ { "t": 0, "value": 0 }, { "t": 4, "value": 90, "ease": "ease-in-out" } ] } ]
+  }
+}

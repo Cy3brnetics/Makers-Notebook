@@ -97,6 +97,15 @@ pub fn build_body(req: &ChatRequest) -> Value {
                 .collect(),
         );
     }
+    // Extra fields (llama-server extensions); they never replace the model,
+    // messages, stream flags or tools.
+    if let Some(Value::Object(extra)) = &req.extra {
+        for (k, v) in extra {
+            if !matches!(k.as_str(), "model" | "messages" | "stream" | "stream_options" | "tools") {
+                body[k.as_str()] = v.clone();
+            }
+        }
+    }
     body
 }
 
@@ -251,6 +260,17 @@ impl Decoder for OpenAiDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extra_fields_merge_but_never_replace_core_fields() {
+        let mut r = ChatRequest::new("m", DestinationClass::Local);
+        r.extra = Some(json!({"cache_prompt": true, "grammar": "root ::= \"x\"", "model": "evil", "temperature": 0.2}));
+        let b = build_body(&r);
+        assert_eq!(b["cache_prompt"], json!(true));
+        assert_eq!(b["model"], json!("m"));
+        assert!(b["grammar"].is_string());
+        assert!((b["temperature"].as_f64().unwrap() - 0.2).abs() < 1e-6);
+    }
 
     #[test]
     fn body_normalizes_roles_and_tools() {

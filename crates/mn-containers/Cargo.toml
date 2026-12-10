@@ -1,0 +1,23 @@
+[package]
+name = "mn-containers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Wolfi container templates (hard-coded, deterministic, linted), a Dockerfile linter, digest pinning, stack detection and a hardened sandbox runner for AI-written code (docker/podman CLI, fixed argv)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+regex = "1"
+sha2 = "0.10"
+toml = "0.8"
+mn-privacy = { path = "../mn-privacy" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

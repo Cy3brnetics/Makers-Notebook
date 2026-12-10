@@ -2,6 +2,20 @@
 #
 #   npx tauri build                 # in the repository root first
 #   cd packaging/arch && makepkg -f
+#
+# `tauri build` builds only the app itself. The MCP bridge (mn-mcp-server)
+# is a second binary: Claude Code runs started from the app, and outside
+# MCP clients, reach the app's tools and its approval prompt through it.
+# build() below builds it from the same checkout and package() installs it
+# next to the app, which is where the app looks for it first.
+#
+# Two more binaries come from the same build():
+#   - blade-daemon (crates/mn-daemon): the BLADE background service. Its
+#     systemd *user* unit is installed to /usr/lib/systemd/user/ but not
+#     enabled: `systemctl --user enable --now blade-daemon`.
+#   - mn-engine (crates/mn-engine): the built-in model engine. The app's
+#     cluster code (src-tauri/src/cluster.rs) looks for it next to its own
+#     executable, i.e. /usr/bin/mn-engine.
 pkgname=makers-notebook-bin
 pkgver=0.1.0_alpha.0
 pkgrel=1
@@ -19,14 +33,27 @@ optdepends=(
   'rtl_433: ISM-band sensor decoding'
   'git: version control'
 )
+makedepends=('cargo')
 provides=('makers-notebook')
 conflicts=('makers-notebook')
 options=('!strip' '!debug')
 
 _root="$(realpath "$startdir/../..")"
 
+build() {
+  # Into the repository's own target folder, beside the app `tauri build` left there.
+  CARGO_TARGET_DIR="$_root/target" cargo build --release --manifest-path "$_root/Cargo.toml" -p mn-mcp --bin mn-mcp-server \
+    -p mn-daemon --bin blade-daemon \
+    -p mn-engine --bin mn-engine
+}
+
 package() {
   install -Dm755 "$_root/target/release/makers-notebook" "$pkgdir/usr/bin/makers-notebook"
+  install -Dm755 "$_root/target/release/mn-mcp-server" "$pkgdir/usr/bin/mn-mcp-server"
+  install -Dm755 "$_root/target/release/blade-daemon" "$pkgdir/usr/bin/blade-daemon"
+  install -Dm755 "$_root/target/release/mn-engine" "$pkgdir/usr/bin/mn-engine"
+  # User unit (ExecStart=/usr/bin/blade-daemon). Not enabled by the package.
+  install -Dm644 "$_root/packaging/systemd/blade-daemon.service" "$pkgdir/usr/lib/systemd/user/blade-daemon.service"
   install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/makers-notebook.desktop" <<DESKTOP
 [Desktop Entry]
 Name=Maker's Notebook

@@ -1,0 +1,283 @@
+# LVGL 9 widget creation per component. {{x}} is a C string escape, {{{x}}}
+# is generated. `objs:` lists the lv_obj_t pointers the block creates (they
+# become file-level statics so bindings can update them). {{{style}}} holds
+# the token styles for w_<id>; {{{parent}}} is the parent object.
+%%% page
+objs: w_{{id}}
+---
+  w_{{id}} = lv_obj_create(NULL);
+  lv_obj_set_flex_flow(w_{{id}}, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_all(w_{{id}}, 12, 0);
+  lv_obj_set_style_pad_row(w_{{id}}, 12, 0);
+  lv_obj_set_style_bg_color(w_{{id}}, lv_color_hex(UI_BG), 0);
+  lv_obj_set_style_text_color(w_{{id}}, lv_color_hex(UI_FG), 0);
+{{{style}}}{{{children}}}
+%%% stack
+objs: w_{{id}}
+---
+  w_{{id}} = ui_box({{{parent}}});
+  lv_obj_set_flex_flow(w_{{id}}, {{#row}}{{#wrap}}LV_FLEX_FLOW_ROW_WRAP{{/wrap}}{{^wrap}}LV_FLEX_FLOW_ROW{{/wrap}}{{/row}}{{^row}}LV_FLEX_FLOW_COLUMN{{/row}});
+{{#row}}  lv_obj_set_flex_align(w_{{id}}, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+{{/row}}{{{style}}}{{{children}}}
+%%% grid
+objs: w_{{id}}
+---
+  w_{{id}} = ui_box({{{parent}}});
+  lv_obj_set_flex_flow(w_{{id}}, LV_FLEX_FLOW_ROW_WRAP);  /* {{{columns}}} columns: children get a share of the width */
+{{{style}}}{{{children}}}
+%%% card
+objs: w_{{id}}, w_{{id}}_title
+---
+  w_{{id}} = ui_box({{{parent}}});
+  lv_obj_set_flex_flow(w_{{id}}, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_bg_opa(w_{{id}}, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(w_{{id}}, lv_color_hex(UI_SURFACE), 0);
+  lv_obj_set_style_border_width(w_{{id}}, 1, 0);
+  lv_obj_set_style_border_color(w_{{id}}, lv_color_hex(UI_BORDER), 0);
+  lv_obj_set_style_pad_all(w_{{id}}, 10, 0);
+  w_{{id}}_title = lv_label_create(w_{{id}});
+  lv_label_set_text(w_{{id}}_title, "{{title}}");
+  lv_obj_set_style_text_color(w_{{id}}_title, lv_color_hex(UI_MUTED), 0);
+{{^title}}  lv_obj_add_flag(w_{{id}}_title, LV_OBJ_FLAG_HIDDEN);
+{{/title}}{{{style}}}{{{children}}}
+%%% tabs
+objs: w_{{id}}
+---
+  w_{{id}} = lv_tabview_create({{{parent}}});
+  lv_obj_set_size(w_{{id}}, lv_pct(100), 240);
+{{{style}}}{{{children}}}
+%%% tabs.tab
+objs: w_{{id}}_tab{{i}}
+---
+  w_{{id}}_tab{{i}} = lv_tabview_add_tab(w_{{id}}, "{{label}}");
+  lv_obj_set_flex_flow(w_{{id}}_tab{{i}}, LV_FLEX_FLOW_COLUMN);
+{{{child}}}
+%%% modal
+objs: w_{{id}}, w_{{id}}_box, w_{{id}}_title, w_{{id}}_close
+---
+  w_{{id}} = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(w_{{id}}, lv_pct(100), lv_pct(100));
+  lv_obj_set_style_bg_color(w_{{id}}, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(w_{{id}}, LV_OPA_50, 0);
+  w_{{id}}_box = ui_box(w_{{id}});
+  lv_obj_center(w_{{id}}_box);
+  lv_obj_set_width(w_{{id}}_box, lv_pct(85));
+  lv_obj_set_flex_flow(w_{{id}}_box, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_bg_opa(w_{{id}}_box, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(w_{{id}}_box, lv_color_hex(UI_SURFACE), 0);
+  lv_obj_set_style_pad_all(w_{{id}}_box, 12, 0);
+  w_{{id}}_title = lv_label_create(w_{{id}}_box);
+  lv_label_set_text(w_{{id}}_title, "{{title}}");
+  w_{{id}}_close = lv_button_create(w_{{id}}_box);
+  lv_label_set_text(lv_label_create(w_{{id}}_close), LV_SYMBOL_CLOSE " Close");
+  lv_obj_add_event_cb(w_{{id}}_close, ev_{{id}}, LV_EVENT_CLICKED, NULL);
+{{^open}}  lv_obj_add_flag(w_{{id}}, LV_OBJ_FLAG_HIDDEN);
+{{/open}}{{{style}}}{{{children}}}
+%%% form
+objs: w_{{id}}, w_{{id}}_submit
+---
+  w_{{id}} = ui_box({{{parent}}});
+  lv_obj_set_flex_flow(w_{{id}}, LV_FLEX_FLOW_COLUMN);
+{{{style}}}{{{children}}}  w_{{id}}_submit = lv_button_create(w_{{id}});
+  lv_label_set_text(lv_label_create(w_{{id}}_submit), "{{submit_label}}");
+  lv_obj_add_event_cb(w_{{id}}_submit, ev_{{id}}, LV_EVENT_CLICKED, NULL);
+%%% heading
+objs: w_{{id}}
+---
+  w_{{id}} = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}, "{{text}}");
+  ui_heading_font(w_{{id}}, {{{level}}});
+{{{style}}}
+%%% text
+objs: w_{{id}}
+---
+  w_{{id}} = lv_label_create({{{parent}}});
+  lv_label_set_long_mode(w_{{id}}, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(w_{{id}}, lv_pct(100));
+  lv_label_set_text(w_{{id}}, "{{text}}");
+{{#muted}}  lv_obj_set_style_text_color(w_{{id}}, lv_color_hex(UI_MUTED), 0);
+{{/muted}}{{{style}}}
+%%% icon
+objs: w_{{id}}
+---
+  w_{{id}} = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}, {{{symbol}}});
+{{{style}}}
+%%% divider
+objs: w_{{id}}
+---
+  w_{{id}} = lv_obj_create({{{parent}}});
+  lv_obj_set_size(w_{{id}}, lv_pct(100), 1);
+  lv_obj_set_style_border_width(w_{{id}}, 0, 0);
+  lv_obj_set_style_bg_color(w_{{id}}, lv_color_hex(UI_BORDER), 0);
+{{{style}}}
+%%% spacer
+objs: w_{{id}}
+---
+  w_{{id}} = ui_box({{{parent}}});
+  lv_obj_set_size(w_{{id}}, {{{space}}}, {{{space}}});
+{{#fill}}  lv_obj_set_flex_grow(w_{{id}}, 1);
+{{/fill}}{{{style}}}
+%%% button
+objs: w_{{id}}, w_{{id}}_label
+---
+  w_{{id}} = lv_button_create({{{parent}}});
+  w_{{id}}_label = lv_label_create(w_{{id}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+{{{variant_style}}}{{#disabled}}  lv_obj_add_state(w_{{id}}, LV_STATE_DISABLED);
+{{/disabled}}  lv_obj_add_event_cb(w_{{id}}, ev_{{id}}, LV_EVENT_CLICKED, NULL);
+{{{style}}}
+%%% toggle
+objs: w_{{id}}_row, w_{{id}}, w_{{id}}_label
+---
+  w_{{id}}_row = ui_row({{{parent}}});
+  w_{{id}} = lv_switch_create(w_{{id}}_row);
+  w_{{id}}_label = lv_label_create(w_{{id}}_row);
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+{{#value}}  lv_obj_add_state(w_{{id}}, LV_STATE_CHECKED);
+{{/value}}  lv_obj_add_event_cb(w_{{id}}, ev_{{id}}, LV_EVENT_VALUE_CHANGED, NULL);
+{{{style}}}
+%%% checkbox
+objs: w_{{id}}
+---
+  w_{{id}} = lv_checkbox_create({{{parent}}});
+  lv_checkbox_set_text(w_{{id}}, "{{label}}");
+{{#value}}  lv_obj_add_state(w_{{id}}, LV_STATE_CHECKED);
+{{/value}}  lv_obj_add_event_cb(w_{{id}}, ev_{{id}}, LV_EVENT_VALUE_CHANGED, NULL);
+{{{style}}}
+%%% slider
+objs: w_{{id}}_label, w_{{id}}
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  w_{{id}} = lv_slider_create({{{parent}}});
+  lv_obj_set_width(w_{{id}}, lv_pct(95));
+  lv_slider_set_range(w_{{id}}, {{{min}}}, {{{max}}});
+  lv_slider_set_value(w_{{id}}, {{{value}}}, LV_ANIM_OFF);
+  lv_obj_add_event_cb(w_{{id}}, ev_{{id}}, LV_EVENT_VALUE_CHANGED, NULL);
+{{{style}}}
+%%% number_input
+objs: w_{{id}}_label, w_{{id}}
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  w_{{id}} = lv_spinbox_create({{{parent}}});
+  lv_spinbox_set_digit_format(w_{{id}}, 5, 0);
+  lv_spinbox_set_range(w_{{id}}, {{{min}}}, {{{max}}});
+  lv_spinbox_set_step(w_{{id}}, {{{step}}});
+  lv_spinbox_set_value(w_{{id}}, {{{value}}});
+  lv_obj_add_event_cb(w_{{id}}, ev_{{id}}, LV_EVENT_VALUE_CHANGED, NULL);
+{{{style}}}
+%%% text_input
+objs: w_{{id}}_label, w_{{id}}
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  w_{{id}} = lv_textarea_create({{{parent}}});
+  lv_textarea_set_one_line(w_{{id}}, true);
+  lv_obj_set_width(w_{{id}}, lv_pct(95));
+  lv_textarea_set_placeholder_text(w_{{id}}, "{{placeholder}}");
+  lv_textarea_set_text(w_{{id}}, "{{value}}");
+{{#password}}  lv_textarea_set_password_mode(w_{{id}}, true);
+{{/password}}  lv_obj_add_event_cb(w_{{id}}, ev_{{id}}, LV_EVENT_VALUE_CHANGED, NULL);
+{{{style}}}
+%%% select
+objs: w_{{id}}_label, w_{{id}}
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  w_{{id}} = lv_dropdown_create({{{parent}}});
+  lv_dropdown_set_options(w_{{id}}, "{{options}}");
+  lv_dropdown_set_selected(w_{{id}}, {{{selected}}});
+  lv_obj_add_event_cb(w_{{id}}, ev_{{id}}, LV_EVENT_VALUE_CHANGED, NULL);
+{{{style}}}
+%%% radio
+objs: w_{{id}}_label, w_{{id}}
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  w_{{id}} = lv_dropdown_create({{{parent}}});  /* a radio group is a drop-down on small displays */
+  lv_dropdown_set_options(w_{{id}}, "{{options}}");
+  lv_dropdown_set_selected(w_{{id}}, {{{selected}}});
+  lv_obj_add_event_cb(w_{{id}}, ev_{{id}}, LV_EVENT_VALUE_CHANGED, NULL);
+{{{style}}}
+%%% gauge
+objs: w_{{id}}, w_{{id}}_value, w_{{id}}_label
+---
+  w_{{id}} = lv_arc_create({{{parent}}});
+  lv_obj_set_size(w_{{id}}, 140, 140);
+  lv_arc_set_bg_angles(w_{{id}}, 135, 45);
+  lv_arc_set_range(w_{{id}}, {{{min}}}, {{{max}}});
+  lv_arc_set_value(w_{{id}}, {{{value}}});
+  lv_obj_remove_style(w_{{id}}, NULL, LV_PART_KNOB);
+  lv_obj_remove_flag(w_{{id}}, LV_OBJ_FLAG_CLICKABLE);
+  w_{{id}}_value = lv_label_create(w_{{id}});
+  lv_obj_center(w_{{id}}_value);
+  lv_label_set_text(w_{{id}}_value, "{{value_text}}");
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+{{{style}}}
+%%% progress
+objs: w_{{id}}_label, w_{{id}}
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  w_{{id}} = lv_bar_create({{{parent}}});
+  lv_obj_set_width(w_{{id}}, lv_pct(95));
+  lv_bar_set_range(w_{{id}}, 0, {{{max}}});
+  lv_bar_set_value(w_{{id}}, {{{value}}}, LV_ANIM_OFF);
+{{{style}}}
+%%% led
+objs: w_{{id}}_row, w_{{id}}, w_{{id}}_label
+---
+  w_{{id}}_row = ui_row({{{parent}}});
+  w_{{id}} = lv_led_create(w_{{id}}_row);
+  lv_obj_set_size(w_{{id}}, 16, 16);
+  lv_led_set_color(w_{{id}}, lv_color_hex({{{rgb}}}));
+{{#value}}  lv_led_on(w_{{id}});
+{{/value}}{{^value}}  lv_led_off(w_{{id}});
+{{/value}}  w_{{id}}_label = lv_label_create(w_{{id}}_row);
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+{{{style}}}
+%%% readout
+objs: w_{{id}}_label, w_{{id}}_value
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  lv_obj_set_style_text_color(w_{{id}}_label, lv_color_hex(UI_MUTED), 0);
+  w_{{id}}_value = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_value, "{{value_text}}");
+  ui_heading_font(w_{{id}}_value, 1);
+{{{style}}}
+%%% chart
+objs: w_{{id}}_label, w_{{id}}
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  w_{{id}} = lv_chart_create({{{parent}}});
+  lv_obj_set_size(w_{{id}}, lv_pct(95), 100);
+  lv_chart_set_type(w_{{id}}, LV_CHART_TYPE_LINE);
+  lv_chart_set_point_count(w_{{id}}, {{{points}}});
+{{#ranged}}  lv_chart_set_range(w_{{id}}, LV_CHART_AXIS_PRIMARY_Y, {{{min}}}, {{{max}}});
+{{/ranged}}  ser_{{id}} = lv_chart_add_series(w_{{id}}, lv_color_hex(UI_ACCENT), LV_CHART_AXIS_PRIMARY_Y);
+{{{style}}}
+%%% table
+objs: w_{{id}}
+---
+  w_{{id}} = lv_table_create({{{parent}}});
+  ui_table_fill(w_{{id}}, "{{columns}}", "{{value}}");
+{{{style}}}
+%%% log
+objs: w_{{id}}_label, w_{{id}}
+---
+  w_{{id}}_label = lv_label_create({{{parent}}});
+  lv_label_set_text(w_{{id}}_label, "{{label}}");
+  w_{{id}} = lv_textarea_create({{{parent}}});
+  lv_obj_set_size(w_{{id}}, lv_pct(95), 110);
+  lv_textarea_set_cursor_click_pos(w_{{id}}, false);
+  lv_obj_remove_flag(w_{{id}}, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+  lv_textarea_set_max_length(w_{{id}}, {{{max_len}}});
+{{{style}}}
+%%% unsupported
+---
+  /* {{type}} {{id}} is not available on LVGL */

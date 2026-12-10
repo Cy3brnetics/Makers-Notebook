@@ -121,21 +121,23 @@ pub fn parse(text: &str) -> Vec<FileDiff> {
                 None => (LineKind::Context, ""),
                 _ => continue, // "\ No newline at end of file", fossil separators
             };
+            // Wrapping: a hunk header can claim any start line (fuzzing found
+            // `@@ -4294967295` overflowing); the numbers are display only.
             let dl = match kind {
                 LineKind::Add => {
                     c.added += 1;
-                    n += 1;
-                    DiffLine { kind, old: None, new: Some(n - 1), text: body.into() }
+                    n = n.wrapping_add(1);
+                    DiffLine { kind, old: None, new: Some(n.wrapping_sub(1)), text: body.into() }
                 }
                 LineKind::Remove => {
                     c.removed += 1;
-                    o += 1;
-                    DiffLine { kind, old: Some(o - 1), new: None, text: body.into() }
+                    o = o.wrapping_add(1);
+                    DiffLine { kind, old: Some(o.wrapping_sub(1)), new: None, text: body.into() }
                 }
                 LineKind::Context => {
-                    o += 1;
-                    n += 1;
-                    DiffLine { kind, old: Some(o - 1), new: Some(n - 1), text: body.into() }
+                    o = o.wrapping_add(1);
+                    n = n.wrapping_add(1);
+                    DiffLine { kind, old: Some(o.wrapping_sub(1)), new: Some(n.wrapping_sub(1)), text: body.into() }
                 }
             };
             h.lines.push(dl);

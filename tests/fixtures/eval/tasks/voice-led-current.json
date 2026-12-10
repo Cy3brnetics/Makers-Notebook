@@ -1,0 +1,27 @@
+{
+  "id": "voice-led-current",
+  "family": "voice",
+  "prompt": "uh what's like 5 volts across 220 ohms, the current I mean?",
+  "tools": [
+    "calc"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Spoken answer: at most 2 sentences, holds the fact.",
+  "checks": [
+    {
+      "kind": "answer_regex",
+      "pattern": "(?i)22\\.7|23\\s*(ma|milli)|0\\.0227|22\\.73",
+      "why": ""
+    },
+    {
+      "kind": "max_sentences",
+      "n": 2
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

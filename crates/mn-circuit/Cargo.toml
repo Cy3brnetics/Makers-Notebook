@@ -1,0 +1,16 @@
+[package]
+name = "mn-circuit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Circuits for makers: a typed part library, breadboard layout with real tie-point connectivity, a synced schematic, breadboard-to-PCB conversion with a built-in 2-layer router, ERC/DRC, KiCad/Gerber/Excellon/Specctra exports, and typed ops tagged with who made each element (you, an AI model, or a tool)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mn-kicad = { path = "../mn-kicad" }
+mn-project = { path = "../mn-project" }
+
+[dev-dependencies]
+tempfile = "3"

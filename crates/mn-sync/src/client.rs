@@ -245,7 +245,17 @@ pub fn sync_held(root: &Path, rules: &Rules, remote: &mut dyn Remote, device: &s
                         }
                     } else {
                         // Keep both: the hub's version keeps the path.
-                        let copy = conflict_name(&path, device, &conflict_stamp);
+                        // A free name: two conflicts on one file within the
+                        // same minute used to get the same name, and the
+                        // second copy overwrote the first (found by the
+                        // multi-device property test, tests/prop_converge.rs).
+                        let taken = |c: &str| root.join(c).exists() || manifest.files.contains_key(c);
+                        let mut copy = conflict_name(&path, device, &conflict_stamp);
+                        let mut n = 2;
+                        while taken(&copy) {
+                            copy = conflict_name(&path, device, &format!("{conflict_stamp} {n}"));
+                            n += 1;
+                        }
                         let copy_abs = root.join(&copy);
                         write_atomic(&copy_abs, &ours)?;
                         write_atomic(&abs, &theirs)?;

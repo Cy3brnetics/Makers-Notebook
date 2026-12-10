@@ -4,6 +4,9 @@ import { aiApi, type AiPreview, type AiStatus, type Attribution, type ChatEvent,
 import { record as recordLatency } from "./latency";
 import { api, type FileDiff } from "./api";
 import { app, errorText, openSingleton, toast } from "./state.svelte";
+import { currentFocus, openFiles } from "./editorfocus";
+import { assistantVoice } from "./assistant/voice.svelte";
+import { speakChatReply } from "./assistant/agentspeech";
 
 export interface Chip {
   id: number;
@@ -21,6 +24,21 @@ export interface LiveMessage extends Partial<StoredMessage> {
   provider?: string;
   /** Answered by deterministic hard logic (T0): no model, no tokens. */
   hard?: { rule: string; question: string };
+  /** The id of the agent run that answers this turn (Claude Code, Antigravity, Codex). */
+  agentRun?: string;
+  /** The guard replaced the streamed text with its cleaned version. */
+  cleaned?: boolean;
+}
+
+/** An agent from the picker or a `model:` ref: the chat sends it as the model reference. */
+export function isAgentRef(ref: string): boolean {
+  return /^(claude-code|claude|antigravity|agy|codex)(:|$)/.test(ref) || ref.startsWith("model:");
+}
+
+/** The agent run behind a stored reply (`attribution.credential` = `agent-run:<id>`). */
+export function agentRunOf(m: { attribution?: { credential: string } | null }): string | null {
+  const c = m.attribution?.credential ?? "";
+  return c.startsWith("agent-run:") ? c.slice("agent-run:".length) : null;
 }
 
 export const ai = $state({
@@ -28,6 +46,8 @@ export const ai = $state({
   threads: null as ThreadList | null,
   threadId: "",
   modelRef: "",
+  mode: "edit" as "edit" | "read_only",
+  unrestricted: false,
   messages: [] as LiveMessage[],
   chips: [] as Chip[],
   blocked: [] as string[],
@@ -56,9 +76,11 @@ export async function refreshStatus(): Promise<void> {
     ai.status = await aiApi.status();
     const usable = ai.status.models.filter((m) => m.usable);
     if (!ai.status.configured) {
-      // Nothing to pick from yet: do not settle on an alias that may resolve to nothing.
-      ai.modelRef = "";
-    } else if (!ai.modelRef || ![...usable.map((m) => m.id), ...ai.status.aliases].includes(ai.modelRef)) {
+      // Preserve an external agent CLI choice when no pool model is configured.
+      if (!isAgentRef(ai.modelRef)) {
+        ai.modelRef = "";
+      }
+    } else if (!ai.modelRef || (!isAgentRef(ai.modelRef) && ![...usable.map((m) => m.id), ...ai.status.aliases].includes(ai.modelRef))) {
       ai.modelRef = ai.status.privacy.default_model ?? usable[0]?.id ?? ai.status.aliases[0] ?? "";
     }
   } catch {
@@ -255,17 +277,48 @@ export async function send(text: string, force = false): Promise<void> {
       case "error":
         liveRef.error = e.message;
         break;
+      case "guard":
+        // The cleaned reply replaces what was streamed; notices are shown under it.
+        if (typeof e.text === "string") {
+          liveRef.text = e.text;
+          liveRef.cleaned = true;
+        }
+        (liveRef.notices ??= []).push(...(e.notices ?? []));
+        break;
+      case "agent":
+        liveRef.agentRun = e.run_id;
+        liveRef.provider = e.agent;
+        if (e.note) (liveRef.notices ??= []).push(e.note);
+        (liveRef.notices ??= []).push(...e.warnings);
+        break;
     }
   };
+  assistantVoice.dispatch({ type: "think" });
+  const mode = ai.mode;
+  const unrestricted = ai.unrestricted;
+  ai.unrestricted = false;
   try {
-    await aiApi.send(tid, ai.modelRef, [{ role: "user", text }], allItems(), $state.snapshot(ai.blocked), onEvent);
+    await aiApi.send(tid, ai.modelRef, [{ role: "user", text }], allItems(), $state.snapshot(ai.blocked), onEvent, {
+      focus: currentFocus(),
+      open_files: openFiles(),
+      mode,
+      unrestricted,
+    });
   } catch (e) {
     // Refused before anything was sent: show the reason, restore the draft.
     ai.error = errorText(e);
     ai.messages.splice(-2, 2); // drop the optimistic user and reply bubbles
     ai.draft = text;
     ai.busy = false;
+    assistantVoice.dispatch({ type: "done" });
     return;
+  }
+  assistantVoice.dispatch({ type: "done" });
+  // Spoken through the voice bus, in the model's voice, only when "Replies" is ticked (and not muted).
+  // Agent turns are spoken by their own agents://done line instead.
+  if (liveRef.text && !liveRef.error && !liveRef.cancelled) {
+    assistantVoice.lastLine = liveRef.text.trim();
+    if (!liveRef.agentRun) void speakChatReply(ai.modelRef, liveRef.text, liveRef.id);
   }
   liveRef.streaming = false;
   ai.busy = false;

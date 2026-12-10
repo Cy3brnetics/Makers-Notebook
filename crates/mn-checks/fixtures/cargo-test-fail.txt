@@ -1,0 +1,16 @@
+   Compiling capfail v0.1.0 (/tmp/mn-cap-7OeQuH/rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/build/capfail/ab1acbce752ac897/out/capfail-ab1acbce752ac897)
+running 1 test
+test tests::sums ... FAILED
+failures:
+---- tests::sums stdout ----
+thread 'tests::sums' (3497880) panicked at src/lib.rs:13:9:
+assertion `left == right` failed: sum of 1 and 2
+  left: 3
+ right: 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    tests::sums
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`

@@ -52,12 +52,42 @@ impl RemoteState {
         self.dir.join("remote_hosts.json")
     }
 
-    fn known(&self) -> KnownHosts {
+    pub(crate) fn known(&self) -> KnownHosts {
         KnownHosts::new(self.dir.join("known_hosts"))
     }
 
-    fn hosts(&self) -> Vec<HostProfile> {
+    pub(crate) fn hosts(&self) -> Vec<HostProfile> {
         std::fs::read_to_string(self.hosts_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub(crate) fn save_host_profile(&self, mut profile: HostProfile) -> CmdResult<HostProfile> {
+        if profile.host.trim().is_empty() || profile.user.trim().is_empty() {
+            return Err("host and user are required".into());
+        }
+        if profile.id.is_empty() {
+            profile.id = format!(
+                "h{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0)
+            );
+        }
+        if profile.name.trim().is_empty() {
+            profile.name = format!("{}@{}", profile.user, profile.host);
+        }
+        let mut hosts = self.hosts();
+        match hosts.iter_mut().find(|h| h.id == profile.id) {
+            Some(h) => *h = profile.clone(),
+            None => hosts.push(profile.clone()),
+        }
+        std::fs::create_dir_all(&self.dir).map_err(err)?;
+        std::fs::write(
+            self.hosts_path(),
+            serde_json::to_string_pretty(&hosts).expect("serializes"),
+        )
+        .map_err(err)?;
+        Ok(profile)
     }
 
     /// Key text bound to a Git remote URL (`git:<url>`), when the vault is unlocked.
@@ -66,7 +96,15 @@ impl RemoteState {
         g.as_ref()?.openssh_for(&format!("git:{url}")).ok().flatten()
     }
 
-    fn with_vault<T>(&self, f: impl FnOnce(&mut Vault) -> Result<T, mn_keyvault::VaultError>) -> CmdResult<T> {
+    pub(crate) fn vault_exists(&self) -> bool {
+        Vault::exists(&self.vault_path())
+    }
+
+    pub(crate) fn vault_unlocked(&self) -> bool {
+        self.vault.lock().unwrap().as_ref().is_some_and(|v| v.is_unlocked())
+    }
+
+    pub(crate) fn with_vault<T>(&self, f: impl FnOnce(&mut Vault) -> Result<T, mn_keyvault::VaultError>) -> CmdResult<T> {
         let mut g = self.vault.lock().unwrap();
         let v = g.as_mut().ok_or("the key vault is locked")?;
         f(v).map_err(err)
@@ -156,6 +194,51 @@ pub fn vault_remove(id: String, rs: State<'_, RemoteState>) -> CmdResult<()> {
     rs.with_vault(|v| v.remove(&id))
 }
 
+/// Export a vault private key as OpenSSH text encrypted with `passphrase`
+/// (8+ characters; the vault refuses weaker ones). With `save`, a native
+/// save dialog picks the file, written owner-only (0600); a cancelled dialog
+/// gives `saved: null`. The text is always returned for copying.
+#[tauri::command]
+pub async fn vault_export_private(id: String, passphrase: String, save: bool, app: AppHandle, rs: State<'_, RemoteState>) -> CmdResult<Value> {
+    let text = rs.with_vault(|v| v.export_private(&id, &passphrase))?;
+    let mut saved = None;
+    if save {
+        use tauri_plugin_dialog::DialogExt;
+        let name = rs.with_vault(|v| v.keys())?.into_iter().find(|k| k.id == id).map(|k| k.name).unwrap_or_else(|| "key".into());
+        let file = format!("id_{}", name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect::<String>());
+        let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title("Save encrypted private key").set_file_name(&file).blocking_save_file())
+            .await
+            .map_err(err)?;
+        if let Some(p) = picked {
+            let path = p.into_path().map_err(err)?;
+            write_private(&path, text.as_bytes()).map_err(err)?;
+            saved = Some(path.display().to_string());
+        }
+    }
+    Ok(json!({ "text": text.as_str(), "saved": saved }))
+}
+
+/// Write a secret file readable only by its owner.
+fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // An existing file keeps its old mode on open; tighten it.
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    f.write_all(data)?;
+    f.sync_all()
+}
+
 #[tauri::command]
 pub fn vault_associate(target: String, key_id: Option<String>, rs: State<'_, RemoteState>) -> CmdResult<()> {
     rs.with_vault(|v| match &key_id {
@@ -172,24 +255,8 @@ pub fn hosts_list(rs: State<'_, RemoteState>) -> Vec<HostProfile> {
 }
 
 #[tauri::command]
-pub fn hosts_save(mut profile: HostProfile, rs: State<'_, RemoteState>) -> CmdResult<HostProfile> {
-    if profile.host.trim().is_empty() || profile.user.trim().is_empty() {
-        return Err("host and user are required".into());
-    }
-    if profile.id.is_empty() {
-        profile.id = format!("h{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
-    }
-    if profile.name.trim().is_empty() {
-        profile.name = format!("{}@{}", profile.user, profile.host);
-    }
-    let mut hosts = rs.hosts();
-    match hosts.iter_mut().find(|h| h.id == profile.id) {
-        Some(h) => *h = profile.clone(),
-        None => hosts.push(profile.clone()),
-    }
-    std::fs::create_dir_all(&rs.dir).map_err(err)?;
-    std::fs::write(rs.hosts_path(), serde_json::to_string_pretty(&hosts).expect("serializes")).map_err(err)?;
-    Ok(profile)
+pub fn hosts_save(profile: HostProfile, rs: State<'_, RemoteState>) -> CmdResult<HostProfile> {
+    rs.save_host_profile(profile)
 }
 
 #[tauri::command]
@@ -407,4 +474,28 @@ pub async fn remote_copy_id(session: u64, key_id: String, rs: State<'_, RemoteSt
         v.keys()?.into_iter().find(|k| k.id == key_id).map(|k| k.public).ok_or(mn_keyvault::VaultError::NoKey(key_id.clone()))
     })?;
     rs.sftp(session).await?.copy_id(&public, None).await.map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_private;
+
+    #[test]
+    fn exported_key_file_is_owner_only_even_when_overwriting() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("id_test");
+        std::fs::write(&p, "old").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        write_private(&p, b"secret").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "secret");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
 }

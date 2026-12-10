@@ -1,0 +1,23 @@
+[package]
+name = "mn-channels"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Phone channels for BLADE: Telegram first; Matrix, Signal and email later"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+rand = "0.8"
+sha2 = "0.10"
+# Email digest: a minimal SMTP client over TLS (implicit or STARTTLS).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+webpki-roots = "1"
+base64 = "0.22"
+mn-guard = { path = "../mn-guard" }
+mn-assistant = { path = "../mn-assistant" }
+
+[dev-dependencies]
+tempfile = "3"

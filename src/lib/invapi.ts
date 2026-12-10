@@ -1,5 +1,11 @@
 // Typed wrappers for the inventory commands (src-tauri/src/inventory.rs).
 import { invoke } from "@tauri-apps/api/core";
+import { notifyInventory } from "./appevents";
+
+/** Run an import, then tell any open Inventory column to reload. */
+function refreshing<T>(p: Promise<T>): Promise<T> {
+  return p.then((r) => { notifyInventory(); return r; });
+}
 
 export interface Part {
   id: number;
@@ -188,23 +194,51 @@ export function money(n: number | null | undefined): string {
 
 // ---- Phase 9 integrations (src-tauri/src/invio.rs, invapi.rs)
 export interface Offer { source: string; distributor: string; sku: string | null; mpn: string; manufacturer: string | null; description: string | null; stock: number | null; moq: number | null; lead_days: number | null; lifecycle: string; url: string | null; datasheet: string | null; currency: string | null; breaks: [number, number][] }
-export interface Integrations { mouser: boolean; nexar: boolean; spoolman_url: string | null; inventree_url: string | null; inventree_token: boolean; wled_host: string | null; api_enabled: boolean; api_port: number; api_lan: boolean; api_token: string | null; api_running: string | null }
+export interface ErpRow { id: string; sku: string; name: string; quantity: number }
+export interface Integrations { refresh_minutes?: Record<string, number>; erp_url: string | null; erp_sites: Record<string, { mapping: Record<string,string>; authenticated: boolean }>; mouser: boolean; nexar: boolean; spoolman_url: string | null; inventree_sites: string[]; inventree_authenticated_sites: string[]; inventree_url: string | null; inventree_token: boolean; wled_host: string | null; api_enabled: boolean; api_port: number; api_lan: boolean; api_token: string | null; api_running: string | null }
 export interface Decoded { format: string; text: string }
+export interface PurchaseDraft {
+  id: string;
+  site: string;
+  supplier: number;
+  lines: { sku: string; supplier_part: number; quantity: number }[];
+  status: string;
+  detail: string;
+}
 export const ioApi = {
+  purchaseList: () => invoke<PurchaseDraft[]>("inventory_purchase_list"),
+  purchaseGenerate: (site: string) => invoke<string[]>("inventory_purchase_generate", { site }),
+  purchaseSubmit: (id: string) => invoke<void>("inventory_purchase_submit", { id }),
+  purchaseDiscard: (id: string) => invoke<void>("inventory_purchase_discard", { id }),
   integrations: () => invoke<Integrations>("inventory_integrations"),
   setIntegrations: (patch: Record<string, unknown>) => invoke<Integrations>("inventory_integrations_set", { patch }),
   decodeImage: (path: string | null, data: string | null) => invoke<{ codes: Decoded[]; receipts: unknown[] }>("inventory_decode_image", { path, data }),
   sourcing: (sku: string) => invoke<{ offers: Offer[]; errors: string[] }>("inventory_sourcing", { sku }),
   sourcingApply: (sku: string, lifecycle: string | null, datasheet: string | null, unitCost: number | null) => invoke("inventory_sourcing_apply", { sku, lifecycle, datasheet, unitCost }),
   spoolmanImport: () => invoke<{ added: number; updated: number; skipped_archived: number }>("inventory_spoolman_import"),
-  inventreePull: (search: string | null) => invoke<{ added: number; linked: number; differences: unknown[] }>("inventory_inventree_pull", { search }),
-  inventreePush: () => invoke<{ pushed: number; skipped: unknown[] }>("inventory_inventree_push"),
-  partkeeprImport: (path: string) => invoke<{ added: number; already_present: number; skipped: [number, string][] }>("inventory_partkeepr_import", { path }),
+  erpPreview: (site: string) => invoke<ErpRow[]>("inventory_erp_preview", { site }),
+  erpImport: (site: string, rows: ErpRow[]) => refreshing(invoke<number>("inventory_erp_import", { site, rows })),
+  inventreePull: (search: string | null, site: string) => refreshing(invoke<{ added: number; linked: number; differences: { sku: string; here: number; inventree: number }[] }>("inventory_inventree_pull", { search, site })),
+  inventreePush: (site: string) => invoke<{ pushed: number; skipped: unknown[] }>("inventory_inventree_push", { site }),
+  partkeeprImport: (path: string) => refreshing(invoke<{ added: number; already_present: number; skipped: [number, string][] }>("inventory_partkeepr_import", { path })),
   light: (skus: string[], color: string | null) => invoke<{ lit: number; no_led: string[] }>("inventory_light", { skus, color }),
   lightClear: () => invoke<void>("inventory_light_clear"),
   scaleRead: (port: string, baud: number | null, command: string | null) => invoke<{ grams: number; stable: boolean }>("inventory_scale_read", { port, baud, command }),
   nfcRead: () => invoke<{ uid: string; reader: string; spool: unknown }>("inventory_nfc_read"),
-  spoolTag: (id: number, uid: string | null) => invoke("inventory_spool_tag", { id, uid }),
+  spoolTag: (id: number, uid: string | null) => invoke<Spool>("inventory_spool_tag", { id, uid }),
   label3d: (sku: string, units: number | null) => invoke<string>("inventory_label_3d", { sku, units }),
   apiSet: (enabled: boolean, rotate: boolean) => invoke<Integrations>("inventory_api_set", { enabled, rotate }),
 };
+
+/** NFC/RFID tag UIDs come in 4, 7 or 10 bytes (ISO 14443) or 8 bytes (ISO 15693). */
+const UID_BYTES = [4, 7, 8, 10];
+
+/** Check a typed tag UID and normalise it the way the backend stores it (upper-case hex, no separators). */
+export function parseNfcUid(input: string): { uid: string } | { error: string } {
+  const hex = input.trim().replace(/[\s:-]/g, "");
+  if (!hex) return { error: "Enter the tag UID (hex, e.g. 04:A1:B2:C3:D4:E5:F6)" };
+  if (!/^[0-9a-f]+$/i.test(hex)) return { error: "A tag UID is hex digits (0-9, A-F), optionally separated by : - or spaces" };
+  if (hex.length % 2) return { error: "A tag UID has an even number of hex digits (two per byte)" };
+  if (!UID_BYTES.includes(hex.length / 2)) return { error: `A tag UID is 4, 7, 8 or 10 bytes; this is ${hex.length / 2} bytes` };
+  return { uid: hex.toUpperCase() };
+}

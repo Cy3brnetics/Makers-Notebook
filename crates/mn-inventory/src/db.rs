@@ -25,7 +25,7 @@ pub(crate) fn invalid<T>(m: impl Into<String>) -> crate::Result<T> {
     Err(InvError::Invalid(m.into()))
 }
 
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 5;
 
 /// v2: spools can be linked to an external system (Spoolman).
 const SCHEMA_V2: &str = "ALTER TABLE spools ADD COLUMN external_id TEXT; CREATE UNIQUE INDEX spools_external ON spools(external_id);";
@@ -576,7 +576,8 @@ impl Inventory {
     }
 
     fn init(conn: Connection) -> crate::Result<Self> {
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;")?;
+        mn_sqlite::tune(&conn)?;
+        conn.execute_batch("PRAGMA foreign_keys=ON;")?;
         let v: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if v > SCHEMA_VERSION {
             return invalid(format!("inventory database schema {v} is newer than this app ({SCHEMA_VERSION})"));
@@ -587,6 +588,35 @@ impl Inventory {
         let v: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if v < 2 {
             conn.execute_batch(&format!("BEGIN; {SCHEMA_V2} PRAGMA user_version = 2; COMMIT;"))?;
+        }
+        if v < 3 {
+            conn.execute_batch("BEGIN;
+                CREATE TABLE inventree_links (
+                    part_id INTEGER PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+                    site TEXT, pk INTEGER NOT NULL, UNIQUE(site, pk)
+                );
+                INSERT INTO inventree_links(part_id, pk)
+                    SELECT id, json_extract(params, '$.inventree_pk') FROM parts
+                    WHERE json_type(params, '$.inventree_pk') = 'integer';
+                PRAGMA user_version = 3; COMMIT;")?;
+        }
+        if v < 4 {
+            conn.execute_batch("BEGIN;
+                CREATE TABLE purchase_drafts (
+                    id TEXT PRIMARY KEY, site TEXT NOT NULL, supplier INTEGER NOT NULL,
+                    lines TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT ''
+                );
+                CREATE UNIQUE INDEX open_supplier_draft ON purchase_drafts(site, supplier) WHERE status='draft';
+                PRAGMA user_version = 4; COMMIT;")?;
+        }
+        if v < 5 {
+            conn.execute_batch("BEGIN;
+                CREATE TABLE erp_links (
+                    site TEXT NOT NULL, external_id TEXT NOT NULL,
+                    part_id INTEGER UNIQUE NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+                    PRIMARY KEY(site, external_id)
+                );
+                PRAGMA user_version = 5; COMMIT;")?;
         }
         Ok(Self { conn, clock: Arc::new(system_ms), events: Vec::new() })
     }
@@ -644,7 +674,7 @@ impl Inventory {
         let (q, f) = self.part_values(p)?;
         let params = p.params.clone().unwrap_or(Value::Object(Default::default()));
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         tx.execute(
             "INSERT INTO parts (sku, mpn, manufacturer, name, category, package, description, datasheet_url, lifecycle, unit_cost, min_stock, msl,
                 value_text, value_num, value_unit, tolerance_pct, voltage_v, power_w, dielectric, thread, length_mm, pin_group, params, created_ms)
@@ -850,7 +880,7 @@ impl Inventory {
                 return invalid("baseplate size must be 1-30 units per side");
             }
         }
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         for i in 1..segments.len() {
             let parent = segments[..i].join("/");
             tx.execute("INSERT OR IGNORE INTO locations (path, kind) VALUES (?1, 'area')", [parent])?;
@@ -936,7 +966,7 @@ impl Inventory {
         let loc = self.location_id(l.location.as_deref())?;
         let now = self.now();
         let before = self.on_hand(part.id)?;
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         tx.execute(
             "INSERT INTO lots (part_id, location_id, quantity, unit_cost, lot_code, date_code, distributor, order_id, received_ms, opened_ms, expires_ms)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
@@ -1210,9 +1240,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn legacy_inventree_links_wait_for_the_original_site() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!("{SCHEMA_V1} {SCHEMA_V2} PRAGMA user_version=2;")).unwrap();
+        conn.execute("INSERT INTO parts(sku,name,category,params,created_ms) VALUES ('A','A','misc',?1,0)",
+            [r#"{"inventree_pk":5}"#]).unwrap();
+        let mut db = Inventory::init(conn).unwrap();
+        assert!(db.inventree_counts("site-a").unwrap().is_empty());
+        let remote = part(" A ", "misc", None, None);
+        let (other_sku, new, _) = db.import_inventree("site-b", 5, remote.clone(), 8.0, false).unwrap();
+        assert!(new);
+        assert_ne!(other_sku, "A");
+        let old = db.import_inventree("site-a", 5, remote, 8.0, true).unwrap();
+        assert_eq!(old, ("A".into(), false, 0.0));
+        assert_eq!(db.inventree_counts("site-a").unwrap(), vec![("A".into(), 5, 0.0)]);
+        assert_eq!(db.inventree_counts("site-b").unwrap(), vec![(other_sku, 5, 8.0)]);
+    }
+
+    #[test]
     fn parts_upsert_search_and_parametrics() {
         let (mut inv, _) = inv();
-        assert_eq!(inv.schema_version().unwrap(), 2);
+        assert_eq!(inv.schema_version().unwrap(), SCHEMA_VERSION);
         let mut c = part("C-100N-0402", "Capacitor", Some("100n"), Some("0402"));
         c.voltage_v = Some(16.0);
         c.tolerance_pct = Some(10.0);
@@ -1324,10 +1372,121 @@ pub(crate) mod tests {
         }
         let inv = Inventory::open(&path).unwrap();
         assert_eq!(inv.part("A").unwrap().sku, "A");
-        assert_eq!(inv.schema_version().unwrap(), 2);
+        assert_eq!(inv.schema_version().unwrap(), SCHEMA_VERSION);
         // A newer schema is refused rather than damaged.
         inv.conn.execute_batch("PRAGMA user_version = 99").unwrap();
         drop(inv);
         assert!(Inventory::open(&path).is_err());
+    }
+}
+
+impl Inventory {
+    pub fn inventree_counts(&self, site: &str) -> crate::Result<Vec<(String, i64, f64)>> {
+        let mut stmt = self.conn.prepare("SELECT p.sku, i.pk, COALESCE((SELECT sum(quantity) FROM lots WHERE part_id=p.id),0)
+            FROM inventree_links i JOIN parts p ON p.id=i.part_id WHERE i.site=?1 ORDER BY p.id")?;
+        let rows = stmt.query_map([site], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Link and seed a dedicated local part atomically. Legacy links require
+    /// the original endpoint and a matching SKU on the first pull.
+    pub fn import_inventree(&mut self, site: &str, pk: i64, input: PartInput, qty: f64, legacy: bool)
+        -> crate::Result<(String, bool, f64)> {
+        let mut result = self.import_inventree_batch(site, [(pk, input, qty)], legacy)?;
+        Ok(result.pop().expect("one input row"))
+    }
+
+    pub fn import_inventree_batch(&mut self, site: &str, rows: impl IntoIterator<Item = (i64, PartInput, f64)>, legacy: bool)
+        -> crate::Result<Vec<(String, bool, f64)>> {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let events = self.events.len();
+        let result = rows.into_iter().map(|(pk, input, qty)| self.import_inventree_row(site, pk, input, qty, legacy))
+            .collect::<crate::Result<Vec<_>>>().and_then(|value| { self.conn.execute_batch("COMMIT")?; Ok(value) });
+        if result.is_err() {
+            self.events.truncate(events);
+            self.conn.execute_batch("ROLLBACK")?;
+        }
+        result
+    }
+
+    fn import_inventree_row(&mut self, site: &str, pk: i64, mut input: PartInput, qty: f64, legacy: bool)
+        -> crate::Result<(String, bool, f64)> {
+        if pk <= 0 || site.trim().is_empty() {
+            return invalid("invalid InvenTree site or part ID");
+        }
+        input.sku = input.sku.trim().to_owned();
+        if !qty.is_finite() || qty < 0.0 {
+            return invalid("invalid InvenTree quantity");
+        }
+        if legacy {
+            self.conn.execute("UPDATE inventree_links SET site=?1 WHERE site IS NULL AND pk=?2
+                AND part_id=(SELECT id FROM parts WHERE sku=?3)
+                AND NOT EXISTS(SELECT 1 FROM inventree_links WHERE site=?1 AND pk=?2)",
+                params![site, pk, input.sku])?;
+        }
+        let id: Option<i64> = self.conn.query_row("SELECT part_id FROM inventree_links WHERE site=? AND pk=?",
+            params![site, pk], |r| r.get(0)).optional()?;
+        if let Some(id) = id {
+            return Ok((self.part_by_id(id)?.sku, false, self.on_hand(id)?));
+        }
+        let mut suffix = 0;
+        while self.find_part(&input.sku)?.is_some() {
+            suffix += 1;
+            input.sku = format!("IT-{pk}-{suffix}");
+        }
+        let part = self.upsert_part(&input)?;
+        if qty > 0.0 {
+            self.receive(&LotInput { sku: part.sku.clone(), quantity: qty, location: Some("InvenTree".into()), ..Default::default() }, "inventree import")?;
+        }
+        self.conn.execute("INSERT INTO inventree_links(part_id,site,pk) VALUES(?,?,?)", params![part.id,site,pk])?;
+        Ok((part.sku, true, qty))
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ErpRow {
+    pub id: String,
+    pub sku: String,
+    pub name: String,
+    pub quantity: f64,
+}
+
+impl Inventory {
+    /// Seed each remote part once, preserving subsequent local stock movements.
+    pub fn import_erp(&mut self, site: &str, rows: &[ErpRow]) -> crate::Result<usize> {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let events = self.events.len();
+        let result = (|| {
+            let mut added = 0;
+            let mut suffix = 0;
+            let mut seen = std::collections::HashSet::new();
+            for row in rows {
+                if row.id.trim().is_empty() || !seen.insert(&row.id) || !row.quantity.is_finite() || row.quantity < 0.0 {
+                    return invalid(format!("invalid or duplicate ERP row {}", row.id));
+                }
+                let linked: bool = self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM erp_links WHERE site=? AND external_id=?)",
+                    params![site, row.id], |r| r.get(0))?;
+                if linked { continue; }
+                let mut sku = row.sku.clone();
+                while self.find_part(&sku)?.is_some() {
+                    suffix += 1;
+                    sku = format!("ERP-{suffix}");
+                }
+                let part = self.upsert_part(&PartInput { sku, name: row.name.clone(), category: "misc".into(), ..Default::default() })?;
+                if row.quantity > 0.0 {
+                    self.receive(&LotInput { sku: part.sku, quantity: row.quantity, ..Default::default() }, "ERP import")?;
+                }
+                self.conn.execute("INSERT INTO erp_links(site,external_id,part_id) VALUES(?,?,?)", params![site,row.id,part.id])?;
+                added += 1;
+            }
+            self.conn.execute_batch("COMMIT")?;
+            Ok(added)
+        })();
+        if result.is_err() {
+            self.events.truncate(events);
+            self.conn.execute_batch("ROLLBACK")?;
+        }
+        result
     }
 }

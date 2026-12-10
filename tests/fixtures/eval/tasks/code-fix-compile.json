@@ -1,0 +1,38 @@
+{
+  "id": "code-fix-compile",
+  "family": "code",
+  "prompt": "sketch/broken/broken.ino does not compile. The error is in sketch/broken/build.log. Fix the sketch.",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines",
+    "edit_file",
+    "write_file"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "file_not_regex",
+      "path": "sketch/broken/broken.ino",
+      "pattern": "\\bledSate\\b"
+    },
+    {
+      "kind": "file_regex",
+      "path": "sketch/broken/broken.ino",
+      "pattern": "ledState\\s*=\\s*!\\s*ledState\\s*;"
+    },
+    {
+      "kind": "file_regex",
+      "path": "sketch/broken/broken.ino",
+      "pattern": "bool ledState = false;"
+    },
+    {
+      "kind": "file_unchanged",
+      "path": "sketch/doorbell/doorbell.ino"
+    }
+  ]
+}

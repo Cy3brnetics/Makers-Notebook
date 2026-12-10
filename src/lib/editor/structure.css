@@ -1,0 +1,197 @@
+/* Structure tints (structure.ts): faint bands that show where functions,
+   classes and Markdown sections begin and end.
+
+   Every colour is a design token mixed with transparency, so all six designs
+   and both schemes follow. Intensity comes from <html data-mn-tints>
+   ("off" | "subtle" | "medium"; unset means subtle).
+
+   Fills use background-image, which paints over the line's own background
+   colour, so the active-line highlight still shows. The selection layer sits
+   behind the text and the tints are translucent, so selections stay visible;
+   search matches, diagnostics and bracket marks are drawn on top. */
+
+:root {
+  --mn-tint-1: 2.5%;
+  --mn-tint-2: 4%;
+  --mn-tint-3: 5.5%;
+  --mn-tint-cur: 4.5%;
+  --mn-tint-edge: 40%;
+  --mn-tint-rule: 14%;
+  --mn-tint-head: 7%;
+}
+:root[data-mn-tints="medium"] {
+  --mn-tint-1: 4%;
+  --mn-tint-2: 6.5%;
+  --mn-tint-3: 9%;
+  --mn-tint-cur: 7%;
+  --mn-tint-edge: 60%;
+  --mn-tint-rule: 24%;
+  --mn-tint-head: 11%;
+}
+
+/* ───── editor lines ───── */
+
+.cm-line.cm-mn-st {
+  background-image:
+    linear-gradient(var(--mn-st-top, transparent), var(--mn-st-top, transparent)),
+    linear-gradient(var(--mn-st-fill, transparent), var(--mn-st-fill, transparent));
+  box-shadow: inset 2px 0 0 var(--mn-st-rule, transparent);
+}
+
+/* Code: nesting depth (neutral), then the block under the cursor (accent). */
+.cm-line.cm-mn-b1 {
+  --mn-st-fill: color-mix(in srgb, var(--fg) var(--mn-tint-1), transparent);
+}
+.cm-line.cm-mn-b2 {
+  --mn-st-fill: color-mix(in srgb, var(--fg) var(--mn-tint-2), transparent);
+}
+.cm-line.cm-mn-b3 {
+  --mn-st-fill: color-mix(in srgb, var(--fg) var(--mn-tint-3), transparent);
+}
+.cm-line.cm-mn-bcur {
+  --mn-st-top: color-mix(in srgb, var(--accent) var(--mn-tint-cur), transparent);
+  --mn-st-rule: color-mix(in srgb, var(--accent) var(--mn-tint-edge), transparent);
+}
+
+/* Markdown sections, keyed by heading level. */
+.cm-line.cm-mn-s1,
+.cm-line.cm-mn-h1 {
+  --mn-sec: var(--syn-heading);
+}
+.cm-line.cm-mn-s2,
+.cm-line.cm-mn-h2 {
+  --mn-sec: var(--syn-heading-2);
+}
+.cm-line.cm-mn-s3,
+.cm-line.cm-mn-h3 {
+  --mn-sec: var(--syn-link);
+}
+.cm-line.cm-mn-s4,
+.cm-line.cm-mn-s5,
+.cm-line.cm-mn-s6,
+.cm-line.cm-mn-h4,
+.cm-line.cm-mn-h5,
+.cm-line.cm-mn-h6 {
+  --mn-sec: var(--syn-type);
+}
+.cm-line.cm-mn-sec {
+  --mn-st-fill: color-mix(in srgb, var(--mn-sec) var(--mn-tint-1), transparent);
+}
+.cm-line.cm-mn-scur {
+  --mn-st-fill: color-mix(in srgb, var(--mn-sec) var(--mn-tint-2), transparent);
+}
+.cm-line.cm-mn-head {
+  --mn-st-fill: color-mix(in srgb, var(--mn-sec) var(--mn-tint-head), transparent);
+}
+
+/* Markdown blocks: a faint rule or tint per kind; the block under the cursor gets an accent rule. */
+.cm-line.cm-mn-m-p {
+  --mn-st-rule: color-mix(in srgb, var(--fg) var(--mn-tint-rule), transparent);
+}
+.cm-line.cm-mn-m-list {
+  --mn-st-rule: color-mix(in srgb, var(--syn-link) var(--mn-tint-rule), transparent);
+}
+.cm-line.cm-mn-m-quote {
+  --mn-st-rule: color-mix(in srgb, var(--syn-punct) var(--mn-tint-edge), transparent);
+  --mn-st-top: color-mix(in srgb, var(--syn-punct) var(--mn-tint-1), transparent);
+}
+.cm-line.cm-mn-m-table {
+  --mn-st-top: color-mix(in srgb, var(--syn-type) var(--mn-tint-2), transparent);
+}
+.cm-line.cm-mn-m-code {
+  --mn-st-top: color-mix(in srgb, var(--fg) var(--mn-tint-2), transparent);
+}
+.cm-line.cm-mn-m-front {
+  --mn-st-top: color-mix(in srgb, var(--syn-meta) var(--mn-tint-2), transparent);
+}
+.cm-line.cm-mn-m-math {
+  --mn-st-top: color-mix(in srgb, var(--syn-number) var(--mn-tint-2), transparent);
+}
+.cm-line.cm-mn-m-html {
+  --mn-st-rule: color-mix(in srgb, var(--syn-meta) var(--mn-tint-rule), transparent);
+}
+.cm-line.cm-mn-mcur {
+  --mn-st-rule: color-mix(in srgb, var(--accent) var(--mn-tint-edge), transparent);
+}
+
+/* High contrast: no fills, left rules only. */
+@media (prefers-contrast: more) {
+  .cm-line.cm-mn-st {
+    background-image: none;
+  }
+  .cm-line.cm-mn-b1,
+  .cm-line.cm-mn-b2,
+  .cm-line.cm-mn-b3,
+  .cm-line.cm-mn-sec {
+    --mn-st-rule: color-mix(in srgb, var(--fg) 30%, transparent);
+  }
+  .cm-line.cm-mn-bcur,
+  .cm-line.cm-mn-mcur {
+    --mn-st-rule: var(--accent);
+  }
+}
+:root[data-design="tty"] .cm-line.cm-mn-st {
+  background-image: none;
+}
+:root[data-design="tty"] .cm-line:is(.cm-mn-b1, .cm-mn-b2, .cm-mn-b3, .cm-mn-sec) {
+  --mn-st-rule: color-mix(in srgb, var(--fg) 30%, transparent);
+}
+:root[data-design="tty"] .cm-line:is(.cm-mn-bcur, .cm-mn-mcur) {
+  --mn-st-rule: var(--accent);
+}
+@media (forced-colors: active) {
+  .cm-line.cm-mn-st {
+    background-image: none;
+    box-shadow: none;
+  }
+  .cm-line.cm-mn-bcur,
+  .cm-line.cm-mn-mcur {
+    border-left: 2px solid Highlight;
+    padding-left: 4px !important;
+  }
+}
+
+/* ───── rendered Markdown: even lighter ───── */
+
+/* Heading bands keyed by level. */
+:root:not([data-mn-tints="off"]) article.md > :is(h1, h2, h3, h4, h5, h6) {
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--mn-pv, var(--syn-heading)) var(--mn-tint-head), transparent), transparent 75%);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--mn-pv, var(--syn-heading)) var(--mn-tint-edge), transparent);
+  border-radius: 2px;
+}
+article.md > h1 {
+  --mn-pv: var(--syn-heading);
+}
+article.md > h2 {
+  --mn-pv: var(--syn-heading-2);
+}
+article.md > h3 {
+  --mn-pv: var(--syn-link);
+}
+article.md > :is(h4, h5, h6) {
+  --mn-pv: var(--syn-type);
+}
+
+/* Faint paragraph separation: a short rule in the left margin of each block. */
+:root:not([data-mn-tints="off"]) article.md > :is(p, ul, ol) {
+  position: relative;
+}
+:root:not([data-mn-tints="off"]) article.md > :is(p, ul, ol)::before {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--fg) var(--mn-tint-rule), transparent);
+  pointer-events: none;
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root:not([data-mn-tints="off"]) article.md > :is(h1, h2, h3, h4, h5, h6) {
+    background-image: none;
+  }
+}
+:root[data-design="tty"] article.md > :is(h1, h2, h3, h4, h5, h6) {
+  background-image: none;
+}

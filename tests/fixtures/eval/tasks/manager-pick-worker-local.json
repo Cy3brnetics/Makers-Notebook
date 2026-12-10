@@ -1,0 +1,28 @@
+{
+  "id": "manager-pick-worker-local",
+  "family": "manager",
+  "prompt": "Step 3 of the doorbell plan needs a worker. Use the tables and the routing rules in plans/workers.md. Answer only with JSON: {\"worker\": \"<worker id>\"}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Local-only, code >= 60, lowest cost, then smallest model: w-4b.",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "worker": {
+          "eq": "w-4b"
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

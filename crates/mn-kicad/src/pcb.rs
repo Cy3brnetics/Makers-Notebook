@@ -12,9 +12,78 @@ fn uuid_of(n: &Node) -> String {
     n.find("uuid").or_else(|| n.find("tstamp")).and_then(|u| u.str_at(1)).unwrap_or("").to_string()
 }
 
+fn board_text(n: &Node, tf: &dyn Fn(P) -> P) -> Option<Shape> {
+    let effects = n.find("effects");
+    let hidden = |node: &Node| node.list().iter().any(|v| v.as_str() == Some("hide"))
+        || node.find("hide").is_some_and(|v| v.str_at(1) != Some("no"));
+    if hidden(n) || effects.is_some_and(hidden) { return None; }
+    let at = n.find("at")?;
+    let index = if n.head() == Some("gr_text") { 1 } else { 2 };
+    let justify = effects.and_then(|e| e.find("justify"));
+    let has = |value| justify.is_some_and(|j| j.list().iter().any(|v| v.as_str() == Some(value)));
+    Some(Shape { layer: layer_of(n), prim: Prim::BoardText {
+        p: tf(xy(at)?), s: n.str_at(index)?.into(), angle: at.num_at(3).unwrap_or(0.0),
+        size: effects.and_then(|e| e.find("font")).and_then(|f| f.find("size")).and_then(|s| s.num_at(2)).unwrap_or(1.0),
+        align: if has("left") { -1 } else if has("right") { 1 } else { 0 }, mirror: has("mirror"),
+    } })
+}
+
+fn dimension(n: &Node) -> Item {
+    let mut it = Item::new(Kind::Graphic);
+    it.layer = layer_of(n);
+    it.uuid = uuid_of(n);
+    let style = n.find("style");
+    let w = style.and_then(|s| s.find("thickness")).and_then(|v| v.num_at(1)).unwrap_or_else(|| width_of(n, 0.15));
+    let mut line = |a, b| it.shapes.push(Shape { layer: it.layer.clone(), prim: Prim::Line { a, b, w } });
+    for field in n.list() {
+        if matches!(field.head(), Some("feature1" | "feature2" | "crossbar" | "arrow1a" | "arrow1b" | "arrow2a" | "arrow2b")) {
+            if let [a,b] = pts(field)[..] { line(a,b); }
+        }
+    }
+    if let [a,b] = pts(n)[..] {
+        let kind = n.find("type").and_then(|v| v.str_at(1));
+        if matches!(kind, Some("aligned" | "orthogonal")) {
+            let height = n.find("height").and_then(|v| v.num_at(1)).unwrap_or_default();
+            let length = dist(a,b);
+            let (c,d) = if kind == Some("orthogonal") {
+                if n.find("orientation").and_then(|v| v.num_at(1)) == Some(1.0) {
+                    ((a.0+height,a.1),(a.0+height,b.1))
+                } else { ((a.0,a.1+height),(b.0,a.1+height)) }
+            } else if length > 0.0 {
+                let offset = ((a.1-b.1)*height/length,(b.0-a.0)*height/length);
+                ((a.0+offset.0,a.1+offset.1),(b.0+offset.0,b.1+offset.1))
+            } else { (a,b) };
+            line(a,c);
+            line(b,d);
+            line(c,d);
+            let span = dist(c, d);
+            if span > 0.0 {
+                let arrow = style.and_then(|s| s.find("arrow_length")).and_then(|v| v.num_at(1)).unwrap_or(1.27);
+                for (tip, other) in [(c,d), (d,c)] {
+                    let dx = (other.0-tip.0)*arrow/span;
+                    let dy = (other.1-tip.1)*arrow/span;
+                    for side in [-0.27,0.27] {
+                        line(tip, (tip.0+dx-side*dy, tip.1+dy+side*dx));
+                    }
+                }
+            }
+        } else if kind == Some("center") {
+            let delta = (b.0-a.0,b.1-a.1);
+            line((a.0-delta.0,a.1-delta.1),b);
+            line((a.0-delta.1,a.1+delta.0),(a.0+delta.1,a.1-delta.0));
+        } else { line(a,b); }
+    }
+    if let Some(mut text) = n.find("gr_text").and_then(|t| board_text(t, &|p| p)) {
+        if text.layer.is_empty() { text.layer = it.layer.clone(); }
+        it.shapes.push(text);
+    }
+    it
+}
+
 /// A graphic primitive (`gr_*` or `fp_*`) with `tf` mapping local to board space.
 fn graphic(n: &Node, tf: &dyn Fn(P) -> P) -> Option<Shape> {
     let head = n.head()?;
+    if matches!(head, "gr_text" | "fp_text" | "property") { return board_text(n, tf); }
     let kind = head.strip_prefix("gr_").or_else(|| head.strip_prefix("fp_"))?;
     let layer = layer_of(n);
     let w = width_of(n, 0.12);
@@ -124,8 +193,11 @@ fn footprint(n: &Node, nets: &Nets) -> Option<Item> {
         let r = rot_down(p, rot);
         (at_p.0 + r.0, at_p.1 + r.1)
     };
+    let mut labels = Vec::new();
     for c in n.list() {
-        if let Some(s) = graphic(c, &tf) {
+        if matches!(c.head(), Some("fp_text" | "property")) {
+            labels.extend(board_text(c, &tf));
+        } else if let Some(s) = graphic(c, &tf) {
             it.shapes.push(s);
         } else if c.head() == Some("pad") {
             if let Some(s) = pad(c, at_p, rot, &it.layer) {
@@ -138,6 +210,7 @@ fn footprint(n: &Node, nets: &Nets) -> Option<Item> {
             }
         }
     }
+    it.shapes.extend(labels);
     Some(it)
 }
 
@@ -184,12 +257,24 @@ pub fn parse_pcb(src: &str) -> Result<Doc, Error> {
                     items.push(it);
                 }
             }
+            Some("dimension") => items.push(dimension(n)),
             Some("zone") => {
-                let layer = {
-                    let l = layer_of(n);
-                    let l = if l.is_empty() { n.find("layers").and_then(|l| l.str_at(1)).unwrap_or("F.Cu").to_string() } else { l };
-                    if l.contains('&') || l.starts_with('*') { "F.Cu".to_string() } else { l }
-                };
+                let mut layers = Vec::new();
+                let declared = n.find("layers").into_iter().flat_map(|v| v.list().iter().skip(1))
+                    .filter_map(Node::as_str).chain(n.find("layer").and_then(|v| v.str_at(1)));
+                for name in declared {
+                    match name {
+                        "F&B.Cu" => layers.extend(["F.Cu", "B.Cu"]),
+                        "*.Cu" => {
+                            layers.extend(root.find("layers").into_iter().flat_map(|v| v.list())
+                                .filter_map(|v| v.str_at(1)).filter(|l| l.ends_with(".Cu")));
+                            if layers.is_empty() { layers.extend(["F.Cu", "B.Cu"]); }
+                        }
+                        _ => layers.push(name),
+                    }
+                }
+                if layers.is_empty() { layers.push("F.Cu"); }
+                let layer = layers[0].to_string();
                 let mut it = Item::new(Kind::Zone);
                 it.uuid = uuid_of(n);
                 it.layer = layer.clone();
@@ -197,8 +282,15 @@ pub fn parse_pcb(src: &str) -> Result<Doc, Error> {
                 if !it.value.is_empty() {
                     it.nets.push(it.value.clone());
                 }
+                for poly in n.find_all("filled_polygon") {
+                    let mut fill_layer = layer_of(poly);
+                    if fill_layer.is_empty() { fill_layer = layer.clone(); }
+                    it.shapes.push(Shape { layer: fill_layer, prim: Prim::Poly { pts: pts(poly), closed: true, fill: true, w: 0.0 } });
+                }
                 for poly in n.find_all("polygon") {
-                    it.shapes.push(Shape { layer: layer.clone(), prim: Prim::Poly { pts: pts(poly), closed: true, fill: true, w: 0.1 } });
+                    for layer in &layers {
+                        it.shapes.push(Shape { layer: (*layer).into(), prim: Prim::Poly { pts: pts(poly), closed: true, fill: false, w: 0.1 } });
+                    }
                 }
                 items.push(it);
             }

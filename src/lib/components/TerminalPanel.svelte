@@ -6,6 +6,7 @@
   import { FitAddon } from "@xterm/addon-fit";
   import "@xterm/xterm/css/xterm.css";
   import { errorText } from "../state.svelte";
+  import { current, design } from "../design.svelte";
 
   // Host shell in the project folder. Closing the tab ends the shell.
   let { visible }: { visible: boolean } = $props();
@@ -37,7 +38,7 @@
     term = new Terminal({
       fontFamily: '"JetBrainsMono Nerd Font", "JetBrainsMono NF", "FiraCode Nerd Font", "Symbols Nerd Font Mono", "JetBrains Mono", "Fira Code", monospace',
       fontSize: 13,
-      theme: { background: "#0a0a0c", foreground: "#e4e4e7", cursor: "#06b6d4" },
+      theme: current().term,
       cursorBlink: true,
       scrollback: 5000,
     });
@@ -45,10 +46,16 @@
     term.loadAddon(fit);
     term.open(el);
     refit();
+    const opening = term;
     try {
-      id = await invoke<number>("pty_open", { cols: term.cols, rows: term.rows });
+      const opened = await invoke<number>("pty_open", { cols: opening.cols, rows: opening.rows });
+      if (term !== opening) {
+        void invoke("pty_close", { id: opened });
+        return;
+      }
+      id = opened;
     } catch (e) {
-      term.write(`\r\nCould not start a shell: ${errorText(e)}\r\n`);
+      if (term === opening) term.write(`\r\nCould not start a shell: ${errorText(e)}\r\n`);
       return;
     }
     term.onData((d) => id !== null && void invoke("pty_write", { id, data: d }));
@@ -76,6 +83,12 @@
       refit();
       term?.focus();
     });
+  });
+
+  // xterm draws to a canvas: hand it the active design's colours when they change.
+  $effect(() => {
+    void design.id;
+    if (term) term.options.theme = current().term;
   });
 
   onMount(() => {
@@ -106,7 +119,7 @@
   .wrap {
     position: relative;
     height: 100%;
-    background: #0a0a0c;
+    background: var(--term-bg, var(--bg));
   }
   .term {
     position: absolute;

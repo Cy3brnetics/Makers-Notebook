@@ -1,0 +1,19 @@
+[package]
+name = "mn-provenance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "BLADE agent provenance: per-agent Ed25519 identities, signed hash-chained ledger of chat/actions/edits/plans/runs, git blame + ledger attribution, and agent-signed commits verified against git"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+git2.workspace = true
+sha2 = "0.10"
+mn-keys = { path = "../mn-keys" }
+mn-keyvault = { path = "../mn-keyvault" }
+
+[dev-dependencies]
+tempfile = "3"

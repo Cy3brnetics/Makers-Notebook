@@ -237,7 +237,7 @@ async fn handshake(mut stream: TcpStream, id: &Identity, name: &str, initiator: 
     Ok((ch, Peer { name: their_name, fingerprint: fingerprint(&pk) }, code))
 }
 
-async fn sha256_of(p: &Path) -> Result<(u64, String)> {
+pub(crate) async fn sha256_of(p: &Path) -> Result<(u64, String)> {
     let mut f = tokio::fs::File::open(p).await?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; CHUNK];

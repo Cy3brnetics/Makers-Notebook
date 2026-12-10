@@ -1,12 +1,16 @@
 //! Benchmark harness skeleton (`roadmap-detailed.md` §7.1).
 //!
 //! Runs each L1 hot path many times and prints one JSON document with
-//! min / median / p95 / max in microseconds. These are *measurements from
-//! this machine and build*, not budgets: nothing here asserts a threshold,
-//! and no figure from a run may be quoted in docs without citing the run
-//! (`prompt.md` §6). Budgets are added once a baseline exists on CI hardware.
+//! min / median / p95 / max in microseconds. The figures are *measurements
+//! from this machine and build*; no figure from a run may be quoted in docs
+//! without citing the run (`prompt.md` §6).
 //!
-//! Usage: `cargo run --release -p mn-bench [-- --iters N] > bench.json`
+//! With `--check budgets.json` the run also compares each benchmark's p95
+//! against the ceiling in that file and exits non-zero when one is exceeded
+//! or a budgeted benchmark is missing (CI uses this). Without it nothing is
+//! asserted.
+//!
+//! Usage: `cargo run --release -p mn-bench [-- --iters N] [--check budgets.json] > bench.json`
 
 use serde_json::{json, Value};
 use std::hint::black_box;

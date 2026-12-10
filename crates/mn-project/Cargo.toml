@@ -9,6 +9,8 @@ publish.workspace = true
 serde.workspace = true
 mn-file-engine = { path = "../mn-file-engine" }
 mn-vault = { path = "../mn-vault" }
+mn-privacy = { path = "../mn-privacy" }
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile = "3"

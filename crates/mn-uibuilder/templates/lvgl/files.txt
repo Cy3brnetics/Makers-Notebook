@@ -1,0 +1,167 @@
+# LVGL 9 C skeletons. {{x}} is a C string escape, {{{x}}} is generated code.
+%%% ui.h
+---
+{{{header}}}
+// {{{title_comment}}}: LVGL 9 UI. Call ui_init() once after lv_init() and your
+// display/input driver setup; then keep calling lv_timer_handler().
+#pragma once
+#include "lvgl.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void ui_init(void);
+
+// State: set from your code (sensor readings…); the screen follows.
+{{{api}}}
+// Hardware hooks, defined in ui.c inside user-code regions: fill them in for your board.
+void ui_gpio_write(int pin, int32_t value, bool pwm);
+int32_t ui_gpio_read(int pin, bool analog);
+
+#ifdef __cplusplus
+}
+#endif
+%%% ui.c
+---
+{{{header}}}
+// {{{title_comment}}}: LVGL 9 widgets, styles from the theme tokens, and
+// handlers. Compiles against LVGL 9.x (not verified by the generator).
+#include "ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+// <user-code id=includes>
+// </user-code>
+
+#define UI_BG {{{c_bg}}}
+#define UI_SURFACE {{{c_surface}}}
+#define UI_PANEL {{{c_panel}}}
+#define UI_FG {{{c_fg}}}
+#define UI_MUTED {{{c_muted}}}
+#define UI_BORDER {{{c_border}}}
+#define UI_ACCENT {{{c_accent}}}
+#define UI_DANGER {{{c_danger}}}
+#define UI_STR 128
+
+// ---- state
+{{{state_decls}}}
+// ---- widgets
+{{{obj_decls}}}
+// ---- hardware hooks
+void ui_gpio_write(int pin, int32_t value, bool pwm) {
+  // <user-code id=gpio_write>
+  (void)pin;
+  (void)value;
+  (void)pwm;
+  // </user-code>
+}
+
+int32_t ui_gpio_read(int pin, bool analog) {
+  // <user-code id=gpio_read>
+  (void)pin;
+  (void)analog;
+  return 0;
+  // </user-code>
+}
+
+// <user-code id=globals>
+// </user-code>
+
+static lv_obj_t *ui_box(lv_obj_t *parent) {
+  lv_obj_t *o = lv_obj_create(parent);
+  lv_obj_set_size(o, lv_pct(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(o, 0, 0);
+  lv_obj_set_style_pad_all(o, 0, 0);
+  lv_obj_set_style_pad_row(o, 8, 0);
+  lv_obj_set_style_pad_column(o, 8, 0);
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  return o;
+}
+
+static lv_obj_t *ui_row(lv_obj_t *parent) {
+  lv_obj_t *o = ui_box(parent);
+  lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  return o;
+}
+
+static void ui_heading_font(lv_obj_t *o, int level) {
+#if LV_FONT_MONTSERRAT_28
+  if (level == 1) {
+    lv_obj_set_style_text_font(o, &lv_font_montserrat_28, 0);
+    return;
+  }
+#endif
+#if LV_FONT_MONTSERRAT_20
+  if (level <= 2) {
+    lv_obj_set_style_text_font(o, &lv_font_montserrat_20, 0);
+    return;
+  }
+#endif
+  (void)o;
+  (void)level;
+}
+
+/* Columns "A,B" and rows "a,1\nb,2" into a table. */
+static void ui_table_fill(lv_obj_t *t, const char *cols, const char *csv) {
+  char buf[UI_STR * 4];
+  uint32_t row = 0, col = 0;
+  snprintf(buf, sizeof buf, "%s", cols);
+  for (char *c = strtok(buf, ","); c; c = strtok(NULL, ",")) lv_table_set_cell_value(t, 0, col++, c);
+  lv_table_set_column_count(t, col ? col : 1);
+  lv_table_set_row_count(t, 1);
+  snprintf(buf, sizeof buf, "%s", csv);
+  char *line = buf;
+  while (line && *line) {
+    char *next = strchr(line, '\n');
+    if (next) *next++ = 0;
+    row++;
+    col = 0;
+    for (char *c = line; c; ) {
+      char *comma = strchr(c, ',');
+      if (comma) *comma++ = 0;
+      lv_table_set_cell_value(t, row, col++, c);
+      c = comma;
+    }
+    line = next;
+  }
+}
+
+static bool ui_truthy(const char *v) {
+  return v && (strcmp(v, "1") == 0 || strcmp(v, "true") == 0 || strcmp(v, "on") == 0);
+}
+
+// ---- declarations
+{{{protos}}}
+// ---- text of each variable (for labels)
+{{{txt_funcs}}}
+// ---- update the widgets bound to each variable
+{{{sync_funcs}}}
+static void ui_sync_all(void) {
+{{{sync_all}}}}
+
+// ---- handlers: v is the event's value as text
+{{{handler_defs}}}
+// ---- widget events
+{{{event_defs}}}
+// ---- state API
+{{{setters}}}
+void ui_init(void) {
+{{{create}}}{{{timers}}}  lv_screen_load(w_{{{first_root}}});
+  ui_sync_all();
+  // <user-code id=init>
+  // </user-code>
+}
+%%% custom_code
+---
+static void h_{{{id}}}(const char *v) {
+  // custom_code: v is the event's value; state is s_<name>; other handlers are h_<id>(v).
+  (void)v;
+  // <user-code id={{{id}}}>
+{{{code}}}  // </user-code>
+  ui_sync_all();
+}

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run a CLI from the mn-it-tools image (sigrok-cli, svn, rigctl...) as if it
+# were installed here: same uid, the current directory and /tmp bind-mounted
+# at the same paths, so file arguments and working copies line up.
+# Symlink this as `sigrok-cli` / `svn` and point MN_SIGROK_CLI / MN_SVN at it.
+tool=$(basename "$0")
+[ "$tool" = mn-it-tool ] && { tool=$1; shift; }
+exec docker run --rm -i --network host -u "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:$PWD" -v /tmp:/tmp -w "$PWD" mn-it-tools "$tool" "$@"

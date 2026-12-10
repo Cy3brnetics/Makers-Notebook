@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ioApi, type Integrations } from "../invapi";
+  import { ioApi, type ErpRow, type Integrations } from "../invapi";
   import { errorText, toast } from "../state.svelte";
 
   // Connections (Phase 9): distributor keys, Spoolman, InvenTree, PartKeepr,
@@ -8,6 +8,27 @@
   let { onchange }: { onchange: () => void } = $props();
   let s = $state<Integrations | null>(null);
   let f = $state({ mouser_key: "", nexar_client_id: "", nexar_client_secret: "", spoolman_url: "", inventree_url: "", inventree_token: "", wled_host: "", api_port: 7319, api_lan: false });
+  let review = $state<{ site: string; differences: { sku: string; here: number; inventree: number }[] } | null>(null);
+  const defaultMapping = { rows: "/parts", id: "/id", sku: "/sku", name: "/name", quantity: "/stock" };
+  let erpSite = $state("");
+  let erpToken = $state("");
+  let mapping = $state<Record<string,string>>({ ...defaultMapping });
+  let preview = $state<ErpRow[] | null>(null);
+
+  function selectErp(url: string) {
+    erpSite = url;
+    mapping = { ...(s?.erp_sites?.[url]?.mapping ?? defaultMapping) };
+    erpToken = "";
+    preview = null;
+  }
+
+  async function saveErp(forget = false) {
+    const patch: Record<string, unknown> = { erp_url: erpSite, erp_mapping: mapping };
+    if (forget || erpToken.trim()) patch.erp_token = forget ? "" : erpToken;
+    s = await ioApi.setIntegrations(patch);
+    selectErp(s.erp_url ?? "");
+  }
+
   let pkPath = $state("");
   let scale = $state({ port: "/dev/ttyUSB0", baud: 9600, command: "" });
   let lastWeight = $state<string | null>(null);
@@ -42,7 +63,7 @@
 
   const clearSecret = (k: string) => guard(async () => fill(await ioApi.setIntegrations({ [k]: "" })), "Removed");
 
-  onMount(() => void ioApi.integrations().then(fill).catch(() => {}));
+  onMount(() => void ioApi.integrations().then(x => { fill(x); selectErp(x.erp_url ?? ""); }).catch(() => {}));
 </script>
 
 {#if s}
@@ -67,13 +88,73 @@
 
   <h5>InvenTree</h5>
   <div class="row small">
-    <input class="mono grow" bind:value={f.inventree_url} placeholder="https://inventree.example" aria-label="InvenTree address" />
-    <input type="password" bind:value={f.inventree_token} placeholder={s.inventree_token ? "(token stored)" : "API token"} aria-label="InvenTree token" autocomplete="off" />
+    <label>Saved site <select aria-label="Saved site" disabled={busy} value={s.inventree_sites.includes(f.inventree_url) ? f.inventree_url : ""} onchange={(e) => { f.inventree_url = e.currentTarget.value; f.inventree_token = ""; }}>
+      <option value="">New site</option>
+      {#each s.inventree_sites as url}<option value={url}>{url}</option>{/each}
+    </select></label>
+    <input class="mono grow" disabled={busy} oninput={() => { f.inventree_token = ""; }} bind:value={f.inventree_url} placeholder="https://inventree.example" aria-label="InvenTree address" />
+    <input type="password" bind:value={f.inventree_token} disabled={busy} placeholder={s.inventree_authenticated_sites.includes(f.inventree_url) ? "(token stored)" : "API token"} aria-label="InvenTree token" autocomplete="off" />
   </div>
   <div class="row small">
-    <button onclick={() => guard(async () => { await persist(); const r = await ioApi.inventreePull(null); toast(`InvenTree: ${r.added} parts added, ${r.linked} already here${r.differences.length ? `, ${r.differences.length} with different counts` : ""}`, "ok", 8000); onchange(); })} disabled={busy || !f.inventree_url.trim()}>Pull parts</button>
-    <button onclick={() => guard(async () => { const r = await ioApi.inventreePush(); toast(`InvenTree: ${r.pushed} counts pushed${r.skipped.length ? `, ${r.skipped.length} skipped (not exactly one stock item)` : ""}`, "ok", 8000); })} disabled={busy || !s.inventree_url}>Push counts</button>
+    <button onclick={() => guard(async () => { await persist(); review = null; const r = await ioApi.inventreePull(null, f.inventree_url); review = { site: f.inventree_url, differences: r.differences }; toast(`InvenTree: ${r.added} parts added, ${r.linked} already here${r.differences.length ? `, ${r.differences.length} with different counts` : ""}`, "ok", 8000); onchange(); })} disabled={busy || !f.inventree_url.trim()}>Pull parts</button>
+    <button onclick={() => guard(async () => { await persist(); const r = await ioApi.inventreePush(f.inventree_url); toast(`InvenTree: ${r.pushed} counts pushed${r.skipped.length ? `, ${r.skipped.length} skipped (not exactly one stock item)` : ""}`, "ok", 8000); })} disabled={busy || !f.inventree_url.trim()}>Push counts</button>
   </div>
+
+  {#if s.inventree_authenticated_sites.includes(f.inventree_url)}
+    <label>Refresh interval in minutes (0 disables)
+      <input type="number" min="0" max="1440" step="1" required disabled={busy}
+        value={s.refresh_minutes?.[f.inventree_url] ?? 0}
+        onchange={(e) => {
+          const input = e.currentTarget;
+          if (!input.reportValidity()) return;
+          const minutes = input.valueAsNumber;
+          input.value = String(s?.refresh_minutes?.[f.inventree_url] ?? 0);
+          void guard(async () => { s = await ioApi.setIntegrations({ inventree_url: f.inventree_url, refresh_minutes: minutes }); });
+        }} />
+    </label>
+    {#if review && review.site === f.inventree_url && review.differences.length}
+      <table><caption>Count differences from last manual pull</caption>
+        <thead><tr><th>SKU</th><th>Local</th><th>InvenTree</th></tr></thead>
+        <tbody>{#each review.differences as row}<tr><td>{row.sku}</td><td>{row.here}</td><td>{row.inventree}</td></tr>{/each}</tbody>
+      </table>
+    {/if}
+    <button class="ghost tiny" disabled={busy} onclick={() => guard(async () => {
+      fill(await ioApi.setIntegrations({ inventree_url: f.inventree_url, inventree_token: "" }));
+    }, "Site token removed")}>Forget site token</button>
+  {/if}
+
+  <h5>Custom ERP</h5>
+  <div class="row small">
+    <label>Saved endpoint <select disabled={busy} value={s.erp_sites?.[erpSite] ? erpSite : ""} onchange={(e) => selectErp(e.currentTarget.value)}>
+      <option value="">New endpoint</option>
+      {#each Object.keys(s.erp_sites ?? {}) as site}<option value={site}>{site}</option>{/each}
+    </select></label>
+    <input class="mono grow" aria-label="ERP JSON endpoint" placeholder="https://erp.example/inventory" value={erpSite} disabled={busy} oninput={e => selectErp(e.currentTarget.value)} />
+    <input type="password" aria-label="ERP bearer token" autocomplete="off" placeholder={s.erp_sites?.[erpSite]?.authenticated ? "(token stored)" : "Bearer token"} bind:value={erpToken} oninput={() => preview = null} disabled={busy} />
+  </div>
+  <p class="hint">Enter JSON Pointers. Rows selects the array (leave blank for a root array). Each other pointer selects a value within one row.</p>
+  <div class="form">
+    {#each Object.keys(defaultMapping) as key}
+      <label class="field"><span>{key}</span><input class="mono" bind:value={mapping[key]} oninput={() => preview = null} disabled={busy} /></label>
+    {/each}
+  </div>
+  <div class="row small">
+    <button disabled={busy || !erpSite.trim()} onclick={() => guard(async () => { preview = null; await saveErp(); preview = await ioApi.erpPreview(erpSite); })}>Save and preview</button>
+    {#if s.erp_sites?.[erpSite]?.authenticated}
+      <button disabled={busy} onclick={() => guard(() => saveErp(true), "ERP token removed")}>Forget ERP token</button>
+    {/if}
+  </div>
+  {#if preview}
+    <p>{preview.length} mapped parts. Import seeds stock for new external IDs and preserves linked parts and their current stock.</p>
+    {#if preview.length}
+      <details><summary>Review mapped rows</summary>
+        <table><thead><tr><th>ID</th><th>SKU</th><th>Name</th><th>Stock</th></tr></thead>
+          <tbody>{#each preview as row}<tr><td>{row.id}</td><td>{row.sku}</td><td>{row.name}</td><td>{row.quantity}</td></tr>{/each}</tbody>
+        </table>
+      </details>
+      <button disabled={busy} onclick={() => guard(async () => { if (!preview) return; const added = await ioApi.erpImport(erpSite, preview); toast(`ERP: ${added} added, ${preview.length - added} already linked`, "ok", 6000); preview = null; onchange(); })}>Import previewed parts</button>
+    {/if}
+  {/if}
 
   <h5>PartKeepr import</h5>
   <div class="row small">

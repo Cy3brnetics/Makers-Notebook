@@ -313,6 +313,7 @@ pub fn secure_panic(state: State<'_, AppState>) -> Vec<String> {
     state.secure.panic();
     // Also: drop Project Vault keys, power off the key VM, lock workspaces.
     crate::projvault::panic();
+    crate::notebook::stop_all();
     crate::workspace::close_all()
 }
 
@@ -355,15 +356,7 @@ pub fn vault_purge(days: u32, state: State<'_, AppState>) -> CmdResult<usize> {
     let v = Vault::open(&vault_dir(&state)).map_err(err)?;
     // The AI credential record is not a prompt/response: retention must not delete API keys.
     let keep = crate::ai::protected_record_ids(&state.data_dir);
-    let cutoff = mn_vault::store::now_ms().saturating_sub(days as u64 * 86_400_000);
-    let mut n = 0;
-    for m in v.list().map_err(err)? {
-        if m.created_ms < cutoff && !keep.contains(&m.id) {
-            v.delete(&m.id).map_err(err)?;
-            n += 1;
-        }
-    }
-    Ok(n)
+    v.purge_older_than(days, mn_vault::store::now_ms(), &keep).map_err(err)
 }
 
 /// Encrypt a note. `text` is the editor's current content so no plaintext

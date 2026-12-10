@@ -30,6 +30,8 @@ struct UiApprover {
 
 impl Approver for UiApprover {
     fn request(&self, req: &ApprovalRequest) -> bool {
+        // The ledger's verdict for this call is "approved" (or "declined").
+        crate::provenance::note_prompt();
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = channel();
         self.pending.lock().unwrap().insert(id, tx);
@@ -171,10 +173,39 @@ impl BenchHost for AppHost {
         let res = tauri::async_runtime::block_on(super::arduino_upload(port.to_string(), self.app.clone()))?;
         serde_json::to_value(res).map_err(|e| e.to_string())
     }
+
+    fn flash_file(&self, f: &builtin::FlashFile) -> Result<Value, String> {
+        use builtin::FlashVia;
+        use std::process::Command;
+        let (program, args, port) = match &f.via {
+            FlashVia::Probe { .. } => (PathBuf::from(std::env::var("MN_PROBE_RS").unwrap_or_else(|_| "probe-rs".into())), f.probe_rs_args(), None),
+            FlashVia::Serial { port } => {
+                let (_, fqbn) = super::sketch_and_fqbn(&self.state())?;
+                (super::arduino()?.program, f.arduino_cli_args(&fqbn), Some(port.clone()))
+            }
+        };
+        // Same serial-monitor handoff as the sketch upload: release the port, then reconnect.
+        let resume = match &port {
+            Some(p) => super::code::upload_handoff(&self.state(), Some(p))?,
+            None => None,
+        };
+        let out = Command::new(&program).args(&args).output();
+        super::code::resume_after_upload(&self.app, resume);
+        let out = out.map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { format!("{} is not installed", program.display()) } else { e.to_string() })?;
+        let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+        let ok = out.status.success();
+        self.state().publish(if ok { mn_events::Topic::FlashSuccess } else { mn_events::Topic::FlashFail }, "mcp", json!({ "file": f.rel, "port": port }));
+        if !ok {
+            let e = text(&out.stderr);
+            return Err(format!("{}: {}", program.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), e.lines().last().unwrap_or("failed")));
+        }
+        Ok(json!({ "success": true, "file": f.rel, "output": text(&out.stdout).lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n") }))
+    }
 }
 
 pub struct McpState {
     pub gateway: Arc<Gateway>,
+    approver: Arc<dyn Approver>,
     external: ExternalServers,
     pending: Pending,
     config_errors: Mutex<Vec<String>>,
@@ -185,7 +216,9 @@ impl McpState {
     pub fn new(app: &AppHandle, tap: Arc<SerialTap>, data_dir: PathBuf) -> Self {
         let pending: Pending = Arc::default();
         let approver = Arc::new(UiApprover { app: app.clone(), pending: pending.clone(), next: AtomicU64::new(1) });
-        let gateway = Arc::new(Gateway::new(approver));
+        let gateway = Arc::new(Gateway::new(approver.clone()));
+        // Claude Code runs ask here instead of in a terminal (src-tauri/src/claude.rs).
+        gateway.register(mn_claude::permission::tool(approver.clone()));
         builtin::register_all(&gateway, Arc::new(AppHost { app: app.clone(), tap }));
 
         // Local socket for `mn-mcp-server` bridges (external MCP clients).
@@ -194,7 +227,16 @@ impl McpState {
             Ok(()) => {}
             Err(e) => eprintln!("mcp: cannot start local server: {e}"),
         }
-        Self { gateway, external: ExternalServers::default(), pending, config_errors: Mutex::default(), endpoint_file }
+        let external = ExternalServers::default();
+        // Remote servers' bearer tokens live in the OS keychain, bound to their URL.
+        external.set_token_source(Arc::new(|key: &str| crate::keychain::get(key)));
+        Self { gateway, approver, external, pending, config_errors: Mutex::default(), endpoint_file }
+    }
+
+    /// Ask the user through the same approval prompt the tools use (blocks;
+    /// call from a blocking thread). `false` on timeout or no UI.
+    pub fn ask(&self, req: &ApprovalRequest) -> bool {
+        self.approver.request(req)
     }
 
     /// Called when a project is opened: revokes approvals and re-reads the
@@ -204,8 +246,19 @@ impl McpState {
         self.configure(ai);
     }
 
+    /// Called when the project is closed: no project root, so file tools refuse.
+    pub fn on_project_close(&self) {
+        self.gateway.set_project(None);
+    }
+
+    /// Endpoint file `mn-mcp-server --endpoint` bridges read.
+    pub fn endpoint_file(&self) -> &std::path::Path {
+        &self.endpoint_file
+    }
+
     fn configure(&self, ai: Option<&Value>) {
         let (cfgs, bad) = external::parse_configs(ai);
+        self.external.set_privacy(ai.cloned());
         self.external.configure(&self.gateway, cfgs);
         *self.config_errors.lock().unwrap() = bad;
     }

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, type Task } from "../api";
   import { app, errorText, openFile, toast , closeColumn } from "../state.svelte";
+  import { matchesWho, workTag, WORK_BADGE, type WhoFilter } from "../worktags";
 
   let { index }: { index: number } = $props();
 
@@ -9,13 +10,15 @@
   let loading = $state(true);
   let showDone = $state(false);
   let tag = $state("");
+  // `@manual` (a person must do it) / `@ai` (the AI may do it), or @who(…).
+  let who = $state<WhoFilter>("any");
 
   const today = new Date().toISOString().slice(0, 10);
 
   const tags = $derived([...new Set(tasks.flatMap((t) => t.meta.tags))].sort());
   const visible = $derived(
     tasks
-      .filter((t) => (showDone || !t.done) && (!tag || t.meta.tags.includes(tag)))
+      .filter((t) => (showDone || !t.done) && (!tag || t.meta.tags.includes(tag)) && matchesWho(who, workTag(t.text, t.meta.tags)))
       .sort((a, b) => (a.meta.due ?? "9999").localeCompare(b.meta.due ?? "9999") || (a.meta.priority ?? 9) - (b.meta.priority ?? 9)),
   );
 
@@ -54,6 +57,9 @@
   </header>
   <div class="bar">
     <label><input type="checkbox" bind:checked={showDone} /> show done</label>
+    <select bind:value={who} aria-label="Filter by manual or AI tag" title="@manual: a person must do it · @ai: the AI may do it">
+      <option value="any">Anyone</option><option value="manual">✋ manual</option><option value="ai">🤖 AI</option><option value="untagged">untagged</option>
+    </select>
     <select bind:value={tag} aria-label="Filter by tag">
       <option value="">all tags</option>
       {#each tags as t (t)}<option value={t}>#{t}</option>{/each}
@@ -70,6 +76,7 @@
       <button class="task" onclick={() => openFile(t.file, { line: t.line + 1, column: 1 })}>
         <span class="box mono">{t.done ? "[x]" : "[ ]"}</span>
         <span class="text">{t.text}</span>
+        {#if workTag(t.text, t.meta.tags)}{@const wt = workTag(t.text, t.meta.tags)}<span class="small" title={wt === "manual" ? "a person must do it" : wt === "ai" ? "the AI may do it" : "both"}>{wt ? WORK_BADGE[wt] : ""}</span>{/if}
         <span class="where mono faint">
           {#if t.meta.due}<span class:late={!t.done && t.meta.due < today}>{t.meta.due}</span> · {/if}{t.file}:{t.line + 1}
         </span>

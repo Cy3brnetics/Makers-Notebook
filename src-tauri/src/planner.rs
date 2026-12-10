@@ -256,7 +256,9 @@ async fn run_action_inner(app: &AppHandle, t: &triggers::Trigger, cause: &str) -
             Ok(msg)
         }
     };
-    let line = json!({ "ts": now.format("%Y-%m-%d %H:%M:%S").to_string(), "id": t.id, "name": t.name, "cause": cause, "ok": result.is_ok(), "result": result.as_ref().map_or_else(|e| e.clone(), |s| s.clone()) });
+    // `action` lets the UI skip a second toast for a notify action.
+    let action = serde_json::to_value(&t.action).ok().and_then(|v| v["type"].as_str().map(str::to_string));
+    let line = json!({ "ts": now.format("%Y-%m-%d %H:%M:%S").to_string(), "id": t.id, "name": t.name, "cause": cause, "action": action, "ok": result.is_ok(), "result": result.as_ref().map_or_else(|e| e.clone(), |s| s.clone()) });
     let p = log_path(&st, &root);
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);

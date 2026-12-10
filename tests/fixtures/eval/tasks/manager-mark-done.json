@@ -1,0 +1,40 @@
+{
+  "id": "manager-mark-done",
+  "family": "manager",
+  "prompt": "Step 3 of plans/doorbell.md (the debounce function) is finished. Mark it done in that file and change nothing else.",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines",
+    "edit_file",
+    "write_file",
+    "complete_task"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Plan state: step 3 ticked, others unchanged.",
+  "checks": [
+    {
+      "kind": "file_regex",
+      "path": "plans/doorbell.md",
+      "pattern": "- \\[x\\] 3\\. Write the debounce"
+    },
+    {
+      "kind": "file_regex",
+      "path": "plans/doorbell.md",
+      "pattern": "- \\[ \\] 4\\. Add deep sleep"
+    },
+    {
+      "kind": "file_regex",
+      "path": "plans/doorbell.md",
+      "pattern": "- \\[ \\] 5\\. Fit the PIR"
+    },
+    {
+      "kind": "file_regex",
+      "path": "plans/doorbell.md",
+      "pattern": "- \\[x\\] 1\\. Wire"
+    }
+  ]
+}

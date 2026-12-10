@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  /** Open folders survive tree refreshes. */
+  /** Open folders survive tree refreshes, per project (keys are `root\0path`). */
   const openDirs = new Set<string>();
 </script>
 
@@ -12,12 +12,15 @@
   import { locks, lockPaths, lockState, unlockPaths } from "../locks.svelte";
   import Self from "./TreeNode.svelte";
 
+  import { origins, wantOrigin } from "../origins.svelte";
+  import { originBadge, originLabel } from "../provapi";
   let { entry, depth, marks }: { entry: DirEntry; depth: number; marks: Map<string, string> } = $props();
   let expanded = $state(false);
   let children = $state<DirEntry[] | null>(null);
+  const dirKey = $derived(`${app.project?.root ?? ""}\u0000${entry.path}`);
 
   onMount(async () => {
-    if (entry.is_dir && openDirs.has(entry.path)) {
+    if (entry.is_dir && openDirs.has(dirKey)) {
       children = await api.listDir(entry.path).catch(() => []);
       expanded = true;
     }
@@ -60,13 +63,18 @@
     return c?.kind === "editor" && c.path === entry.path;
   });
   const mark = $derived(marks.get(entry.path));
+  // Manual / AI tag of the file's last change (tree menu toggle).
+  const origin = $derived(origins.show && !entry.is_dir ? origins.map[entry.path] : undefined);
+  $effect(() => {
+    if (origins.show && !entry.is_dir) wantOrigin(entry.path);
+  });
   const lk = $derived(entry.is_dir ? { kind: "none" as const } : lockState(entry.path));
 
   async function toggle(): Promise<void> {
     if (!entry.is_dir) return openFile(entry.path);
     expanded = !expanded;
-    if (expanded) openDirs.add(entry.path);
-    else openDirs.delete(entry.path);
+    if (expanded) openDirs.add(dirKey);
+    else openDirs.delete(dirKey);
     if (expanded && !children) children = await api.listDir(entry.path);
   }
 </script>
@@ -83,6 +91,7 @@
   <span class="icon">{entry.is_dir ? (expanded ? "▾" : "▸") : ""}</span>
   <span class="name" class:dir={entry.is_dir}>{entry.name}</span>
   {#if lk.kind !== "none"}<span class="lock" class:mine={lk.kind === "mine"} class:other={lk.kind === "other"} data-lock={lk.kind} title={lk.kind === "mine" ? "Locked by you" : lk.kind === "other" ? `Locked by ${lk.owner}` : "Needs a lock before editing"}>{lk.kind === "needs" ? "⊘" : "🔒"}</span>{/if}
+  {#if origin}<span class="origin" title={originLabel(origin)}>{originBadge(origin)}</span>{/if}
   {#if mark}<span class="mark mono" data-m={mark}>{mark}</span>{/if}
 </button>
 
@@ -153,5 +162,10 @@
   }
   .mark[data-m="•"] {
     color: var(--fg-faint);
+  }
+  .origin {
+    font-size: 0.8em;
+    margin-left: 4px;
+    opacity: 0.85;
   }
 </style>

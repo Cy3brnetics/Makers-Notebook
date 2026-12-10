@@ -1,0 +1,28 @@
+{
+  "id": "manager-review-done",
+  "family": "manager",
+  "prompt": "Step 8 in plans/review.md was reported done. Check its 'done when' line against the project files. Is it really done? Answer only with JSON: {\"done\": true or false, \"reason\": \"<short reason>\"}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "config.h defines BUZZER_PIN 25.",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "done": {
+          "eq": true
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

@@ -15,11 +15,14 @@ mn_eps = 0.01;
 // ------------------------------------------------------------ outlines
 
 // 2D outline. shape: "rounded" | "sharp" | "circle" | "oval" | "hexagon" | "heart" | "custom"
-// "custom" uses $mn_outline: a simple polygon with points in 0..1, scaled to w x d
+// "custom" uses $mn_outline: a flat polygon or list of nested contours with points in 0..1, scaled to w x d
 // (Box studio imports it from an SVG or DXF file).
 module box_outline(w, d, radius = 4, shape = "rounded") {
-    if (shape == "custom" && !is_undef($mn_outline) && len($mn_outline) > 2) {
-        polygon([for (p = $mn_outline) [p[0] * w, p[1] * d]]);
+    if (shape == "custom" && !is_undef($mn_outline) && len($mn_outline) > 0) {
+        rings = is_list($mn_outline[0][0]) ? $mn_outline : [$mn_outline];
+        paths = [for (i = 0, start = 0; i < len(rings); start = start + len(rings[i]), i = i + 1)
+            [for (j = [0:len(rings[i])-1]) start + j]];
+        scale([w, d]) polygon(points = [for (ring = rings) each ring], paths = paths);
     } else if (shape == "sharp") {
         square([w, d]);
     } else if (shape == "circle") {

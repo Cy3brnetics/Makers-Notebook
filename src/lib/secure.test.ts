@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadIdleMinutes, looksLikeRecoveryKey, makeThrottle, normalizeRecoveryKey, passphraseProblem, removeColumns } from "./secure";
+import { changePassphraseProblem, loadIdleMinutes, looksLikeRecoveryKey, makeThrottle, normalizeRecoveryKey, passphraseProblem, purgeDaysProblem, removeColumns } from "./secure";
 import { DEFAULT_KEYMAP, KeyMatcher } from "./keymap";
 
 describe("secure helpers", () => {
@@ -46,5 +46,23 @@ describe("secure helpers", () => {
     expect(DEFAULT_KEYMAP["secure.panic"]).toBe("Ctrl+Alt+Shift+Z");
     const m = new KeyMatcher(DEFAULT_KEYMAP);
     expect(m.handle({ key: "Z", ctrlKey: true, altKey: true, shiftKey: true, metaKey: false })).toBe("secure.panic");
+  });
+});
+
+describe("vault management helpers", () => {
+  it("purge needs a whole number of days, at least 1", () => {
+    expect(purgeDaysProblem(30)).toBeNull();
+    expect(purgeDaysProblem(0)).toMatch(/at least 1/);
+    expect(purgeDaysProblem(-3)).toMatch(/at least 1/);
+    expect(purgeDaysProblem(2.5)).toMatch(/whole/);
+    expect(purgeDaysProblem(Number.NaN)).toMatch(/whole/);
+  });
+
+  it("a passphrase change needs the old one and a different, valid new one", () => {
+    expect(changePassphraseProblem("", "newpassphrase", "newpassphrase")).toMatch(/current/);
+    expect(changePassphraseProblem("oldpassphrase", "short", "short")).toMatch(/at least/);
+    expect(changePassphraseProblem("oldpassphrase", "newpassphrase", "other")).toMatch(/match/);
+    expect(changePassphraseProblem("samepassphrase", "samepassphrase", "samepassphrase")).toMatch(/different/);
+    expect(changePassphraseProblem("oldpassphrase", "newpassphrase", "newpassphrase")).toBeNull();
   });
 });

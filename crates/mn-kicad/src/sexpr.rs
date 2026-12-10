@@ -49,6 +49,9 @@ impl Node {
     }
 }
 
+/// Deepest list nesting accepted.
+pub const MAX_DEPTH: usize = 256;
+
 pub fn parse(src: &str) -> Result<Node, Error> {
     let b = src.as_bytes();
     let mut i = 0;
@@ -58,6 +61,12 @@ pub fn parse(src: &str) -> Result<Node, Error> {
         match b[i] {
             c if c.is_ascii_whitespace() => i += 1,
             b'(' => {
+                // Real KiCad files nest ~10-20 deep. Without a cap, a hostile
+                // file 100k deep parses fine but overflows the stack when the
+                // tree is dropped or walked recursively (found by fuzzing).
+                if stack.len() >= MAX_DEPTH {
+                    return Err(Error::Syntax(i, "nested too deeply"));
+                }
                 stack.push(Vec::new());
                 i += 1;
             }

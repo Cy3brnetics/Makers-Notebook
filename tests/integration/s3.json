@@ -1,0 +1,5 @@
+{
+  "identities": [
+    { "name": "mn", "credentials": [{ "accessKey": "mnadmin", "secretKey": "mnadmin-secret" }], "actions": ["Admin", "Read", "Write", "List", "Tagging"] }
+  ]
+}

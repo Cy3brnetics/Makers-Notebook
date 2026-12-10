@@ -1,0 +1,20 @@
+    Checking capfail v0.1.0 (/tmp/mn-cap-7OeQuH/rs)
+warning: unused variable: `unused`
+ --> src/lib.rs:2:9
+  |
+2 |     let unused = 3;
+  |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused`
+  |
+  = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: length comparison to zero
+ --> src/lib.rs:3:8
+  |
+3 |     if v.len() == 0 { return 0; }
+  |        ^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `v.is_empty()`
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#len_zero
+  = note: `#[warn(clippy::len_zero)]` on by default
+
+warning: `capfail` (lib) generated 2 warnings (run `cargo clippy --fix --lib -p capfail -- ` to apply 2 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.08s

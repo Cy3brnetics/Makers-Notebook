@@ -220,3 +220,23 @@ fn helpers() {
     assert_eq!(fat_component("100%"), "100%25");
     assert_eq!(symbols("#define LED 13\nmodule box(w) {\nvoid loop() {\nint x = 3;\n"), "LED box loop");
 }
+
+/// Regression (found by tests/prop_roundtrip.rs): in the plain layout,
+/// `Readme.md` and `README.md` are one FAT entry and the second write
+/// overwrote the first. Now the archive is refused; packed keeps both.
+#[test]
+fn plain_layout_refuses_case_only_collisions_packed_keeps_both() {
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("p");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("Readme.md"), "one").unwrap();
+    fs::write(src.join("README.md"), "two").unwrap();
+    let plain = VaultOptions { layout: Layout::Plain, compression: Compression::None, ..small() };
+    let mut v = Vault::create(&t.path().join("plain.vhdx"), &plain, NewKey::None).unwrap();
+    let e = v.archive(&src, "P", &ArchiveOptions::default(), &mut |_| {}).unwrap_err();
+    assert!(e.to_string().contains("letter case"), "{e}");
+    let mut v = Vault::create(&t.path().join("packed.vhdx"), &small(), NewKey::None).unwrap();
+    let rep = v.archive(&src, "P", &ArchiveOptions::default(), &mut |_| {}).unwrap();
+    assert_eq!(v.read_file(&rep.project, "Readme.md").unwrap(), b"one");
+    assert_eq!(v.read_file(&rep.project, "README.md").unwrap(), b"two");
+}

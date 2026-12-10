@@ -136,7 +136,8 @@ pub fn vcd(text: &str) -> Result<Capture> {
         }
     }
     changes.push((t_now, cur));
-    let end = changes.last().map(|c| c.0).unwrap_or(0) + 1;
+    // checked: a timestamp near u64::MAX overflowed here (found by fuzzing).
+    let end = changes.last().map(|c| c.0).unwrap_or(0).checked_add(1).ok_or_else(|| fmt("VCD timestamp out of range"))?;
     // Expand: one sample per timescale unit. Guard the size.
     if end as usize > MAX_SAMPLES {
         return Err(fmt(format!("{end} samples at the VCD timescale is too many")));
@@ -163,7 +164,9 @@ pub fn vcd(text: &str) -> Result<Capture> {
 pub fn sigrok(bytes: &[u8]) -> Result<Capture> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
     let mut meta = String::new();
-    z.by_name("metadata").map_err(|_| fmt("not a sigrok session (no metadata)"))?.read_to_string(&mut meta)?;
+    // Every read from the zip is capped: a small .sr can inflate to
+    // gigabytes (a zip bomb) before the sample limit is ever checked.
+    z.by_name("metadata").map_err(|_| fmt("not a sigrok session (no metadata)"))?.take(1 << 20).read_to_string(&mut meta)?;
     let mut rate = None;
     let mut unitsize = 1usize;
     let mut probes: Vec<(usize, String)> = Vec::new();
@@ -198,7 +201,8 @@ pub fn sigrok(bytes: &[u8]) -> Result<Capture> {
     let mut samples = Vec::new();
     for (_, name) in chunks {
         let mut buf = Vec::new();
-        z.by_name(&name)?.read_to_end(&mut buf)?;
+        let budget = ((MAX_SAMPLES - samples.len()) * unitsize + 1) as u64;
+        z.by_name(&name)?.take(budget).read_to_end(&mut buf)?;
         for c in buf.chunks_exact(unitsize) {
             let mut v = 0u32;
             for (i, b) in c.iter().enumerate() {

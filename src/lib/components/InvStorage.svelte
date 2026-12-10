@@ -229,10 +229,10 @@
     cursor: pointer;
   }
   .cell:hover {
-    fill: rgba(6, 182, 212, 0.1);
+    fill: color-mix(in srgb, var(--accent) 10%, transparent);
   }
   .bin {
-    fill: rgba(245, 158, 11, 0.18);
+    fill: color-mix(in srgb, var(--accent-2) 18%, transparent);
     stroke: var(--amber);
     cursor: pointer;
   }

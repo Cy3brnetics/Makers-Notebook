@@ -51,17 +51,18 @@ Maker's Notebook is a desktop app (Tauri + Rust + Svelte) that keeps a hardware 
 
 | Area | What you get |
 | :--- | :--- |
-| **Notes & planning** | Markdown that opens rendered (double-click to edit), wiki links, kanban, mind maps, tasks, calendar with CalDAV, templates and reports, encrypted notes |
-| **Code & build** | CodeMirror editor, Arduino CLI / PlatformIO / CMake / Cargo, clangd, binary size inspector, upload with automatic serial hand-off |
-| **CAD & PCB** | OpenSCAD with live preview and customizer, library manager, box/enclosure studio, G-code viewer, KiCad schematic/board viewer with cross-probing and BOM, 3D and KiCad visual diffs |
+| **Notes & planning** | Markdown that opens rendered (double-click to edit), wiki links and backlinks, Obsidian-style callouts, tags and embeds, daily notes, note templates and note systems (lab notebook, PARA, Zettelkasten), kanban, mind maps, tasks, calendar with CalDAV, reports, encrypted notes |
+| **Code & build** | CodeMirror editor with language detection and beautify/minify, Arduino CLI / PlatformIO / CMake / Cargo / ESP-IDF, project starters, a library of tested ESP32/MicroPython/Python snippets, PlatformIO package search, clangd, binary size inspector, upload with automatic serial hand-off |
+| **CAD & PCB** | OpenSCAD with live preview and customizer, a parts library (every module in BOSL2, NopSCADlib and others, plus featured parts with previews, one click to insert), box/enclosure studio, G-code viewer, KiCad schematic/board viewer with cross-probing and BOM, 3D and KiCad visual diffs |
 | **Lab bench** | Serial plotter, SCPI supplies/loads/scopes, battery tests, logic analyzer, CAN/Modbus, NanoVNA, ham station, SDR, LoRa mesh, radio programmer, CNC/laser, thermal camera, microscope, debug probe, TinyML, BLE meters, Wokwi/Renode simulator |
 | **Inventory** | Parts stockroom, BOM builds ("can I build 5?"), barcode receiving, distributor prices, Spoolman, InvenTree, pick-to-light |
 | **Files & data** | Archive browsing (zip, tar, 7z, rar), hex/entropy inspector, CSV/Parquet grids, PDF datasheets with notes, a cleanup workbench |
 | **Version control** | Git, jj, Fossil, Mercurial, Sapling, routed per folder; SVN/Perforce locks; remotes, merges, conflict resolution |
-| **Remote & transfer** | SSH terminal, SFTP, key vault, FTP/WebDAV/S3/rsync/MQTT, encrypted LAN drop, ESP OTA, printer telemetry |
-| **Storage & security** | Snapshots, Project Vault (VHDX), encrypted LUKS workspaces, a key held in a micro VM, a panic lock |
+| **Remote & transfer** | SSH terminal, SFTP, FTP/WebDAV/S3/rsync/MQTT, encrypted LAN drop, code-protected sharing (a short code, LAN or your own server), ESP OTA, printer telemetry |
+| **Storage & security** | Snapshots, Project Vault (VHDX), encrypted LUKS workspaces, a key vault, SSH-signed commits, tags, releases and snapshots, files encrypted for people (age), a protection report with a secrets scan, a key held in a micro VM, a panic lock |
 | **Sync & web** | Self-hosted server (Docker, amd64/arm64) with users, passkeys and SSO; desktop sync with conflict copies; installable browser version (PWA) |
-| **AI (optional)** | Local models or your own API keys; chat, ghost text and summaries behind a privacy firewall; tools through MCP with human approval. Off by default. |
+| **Web & downloads** | SearXNG search, a text-only page reader, opt-in .onion and .i2p, downloads and leech-only torrents into the project, each route (Tor, a SOCKS proxy or a VPN interface) checked for leaks and failing closed |
+| **AI (optional)** | Local models (a built-in llama.cpp engine, optionally spread over your other machines) or your own API keys; chat, ghost text and summaries behind a privacy firewall; tools through MCP with human approval; plugins that agents can write. Off by default. |
 
 See the **[wiki](docs/wiki/Home.md)** for a guided tour of each area.
 
@@ -92,16 +93,30 @@ The server's page covers TLS, roles and serial passthrough: [docker/README.md](d
 - **[Keyboard shortcuts](docs/keymap.md)**
 - **[Browser support](docs/browser-support.md):** what works in which browser
 - **[Decision records](docs/adr/)** and the full **[engineering specification and roadmap](roadmap-detailed.md)** (summary: [roadmap.md](roadmap.md))
+- **Other roadmaps:** [BLADE manager](blade-manager-roadmap.md) (background service, phone channels, voice, model routing), [self-hosting](self-hosting-roadmap.md), [speed](speed-optimizations-roadmap.md), [UI/UX](ui-ux-roadmap.md)
+- **[Markdown in notes](docs/markdown.md):** what notes can contain
+- **[Backend integration](docs/integration.md):** what the app wires from each crate, with command shapes
+- **[Agents](docs/agents.md):** roster, roles and chat integration
+- **[Assistant voice and avatar](docs/assistant-voice-avatar.md)**
+- **[Flows](docs/flows.md):** visual automations for AI loops, tools and events
+- **[Design workspace](docs/cad-design.md)**, **[circuits](docs/circuits.md)** (breadboard, schematic, PCB) and the **[UI builder](docs/ui-builder.md)**
+- **[Wiki manager](docs/wiki-manager.md):** wikis across projects and the offline viewer
+- **[Squirrel](docs/squirrel.md):** the container manager (no AI) and **[containers](docs/containers.md):** Wolfi images and the sandbox
+- **[Agent provenance](docs/provenance.md):** signed agent actions and the immutable core
+- **[Dependency audit](docs/security-audit.md)**
 - **[CHANGELOG](CHANGELOG.md)**
 
 ## Testing
 
 ```sh
-cargo test --workspace          # Rust: ~540 tests across the crates
-npm test                        # frontend unit tests (vitest)
+cargo test --workspace          # Rust: about 2,350 tests across the crates
+npm test                        # frontend unit tests (vitest, about 750)
 npm run check                   # Svelte/TypeScript type check
 python3 -I tests/e2e/run.py     # the real desktop app, driven by WebDriver (over 100 checks)
-node tests/web/run.mjs          # the browser version and server, in Chromium
+node tests/web/run.mjs          # the browser version and server, in Chromium (npm run test:web)
+npm run test:web:panels         # stand-alone Chromium checks of single panels and the SVG outline importer
+tests/integration/run.sh        # against real services in Docker (Keycloak, svnserve, rigctld, sigrok, S3...)
+tests/fuzz/run.sh               # long fuzzing run over 25 parsers
 ```
 
 The end-to-end suite needs `tauri-driver`, WebKitWebDriver and a debug build (`npx tauri build --debug --no-bundle`). `MN_E2E_ONLY=vault,sync` runs a subset. The [wiki's development page](docs/wiki/Development.md) explains the stand-in devices the tests use.

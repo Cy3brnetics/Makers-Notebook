@@ -8,7 +8,8 @@ description = "CNC/laser: GRBL 1.1 status/streaming, SVG to laser G-code, Excell
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
 serialport.workspace = true
 roxmltree = "0.20"
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }

@@ -1,8 +1,9 @@
 //! Engineering calendar (Phase 2): agenda over Markdown tasks, shop
 //! maintenance schedules and `.ics` import/export.
 //!
-//! Spec: `roadmap-detailed.md` §3.7.3–§3.7.4. CalDAV network sync is not
-//! implemented; `.ics` files are the interchange format for now. Automated
+//! Spec: `roadmap-detailed.md` §3.7.3–§3.7.4. Tasks sync two-way with a
+//! CalDAV server as `VTODO`s ([`caldav`]); `.ics` files are imported and
+//! exported with [`ics`] (events, repeats and time zones included). Automated
 //! event triggers are enabled per target as it ships, so nothing here
 //! executes compile, flash, VCS or SCPI actions: it only reports what is due.
 
@@ -30,7 +31,12 @@ pub enum Source {
     /// A `- [ ]` line in a Markdown file (0-based line).
     Task { file: String, line: usize },
     Maintenance { id: String },
-    Imported { uid: String },
+    Imported {
+        uid: String,
+        /// A calendar event (VEVENT) rather than a to-do: never "overdue".
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        event: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,7 +227,7 @@ pub fn agenda(entries: &[Entry], from: NaiveDate, days: i64) -> Vec<(NaiveDate, 
 
 /// Entries with a date before `today` that are not done.
 pub fn overdue(entries: &[Entry], today: NaiveDate) -> Vec<&Entry> {
-    let mut v: Vec<_> = entries.iter().filter(|e| !e.done && e.date < today).collect();
+    let mut v: Vec<_> = entries.iter().filter(|e| !e.done && e.date < today && !matches!(e.source, Source::Imported { event: true, .. })).collect();
     v.sort_by_key(|e| e.date);
     v
 }

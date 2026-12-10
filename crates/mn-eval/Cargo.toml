@@ -1,0 +1,16 @@
+[package]
+name = "mn-eval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Blade eval: golden tasks with deterministic checkers, a suite runner over pluggable model drivers (local engine, claude CLI, Antigravity CLI), a cost ledger with a hard cap, results as JSONL plus a matrix table, and the per-model skill cards (.maker/ai/skills.json) the manager routes by"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+tempfile = "3"

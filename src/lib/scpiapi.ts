@@ -5,6 +5,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 export type Transport = { type: "tcp"; addr: string } | { type: "serial"; port: string; baud: number } | { type: "usbtmc"; path: string };
 export interface ScpiProfile { id: string; name: string; kind: "psu" | "dmm" | "load" | "scope"; channels: number; about: string; baud: number | null; cmd: Record<string, string>; source: string }
 export interface Connected { id: number; idn: string; profile: ScpiProfile | null; transport: string }
+/** An instrument connection the backend holds open (`scpi_list`); `profile` is the profile id. */
+export interface OpenInstrument { id: number; idn: string; transport: string; profile: string | null }
 export interface Plan { channel: number; start: number; stop: number; step: number; dwell_ms: number; limit: number | null; ceiling: number }
 export interface SweepPoint { ms: number; set: number; volts: number | null; amps: number | null }
 
@@ -13,6 +15,7 @@ export const scpiApi = {
   connect: (transport: Transport, profileId: string | null) => invoke<Connected>("scpi_connect", { transport, profileId }),
   setProfile: (id: number, profileId: string) => invoke<ScpiProfile>("scpi_set_profile", { id, profileId }),
   disconnect: (id: number) => invoke<void>("scpi_disconnect", { id }),
+  list: () => invoke<OpenInstrument[]>("scpi_list"),
   console: (id: number, line: string) => invoke<string | null>("scpi_console", { id, line }),
   measure: (id: number, channel: number, fn: string | null) => invoke<Record<string, number>>("scpi_measure", { id, channel, function: fn }),
   /** `confirmed` must reflect a person's explicit OK in the UI. */

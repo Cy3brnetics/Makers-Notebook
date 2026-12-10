@@ -1,0 +1,39 @@
+{
+  "id": "code-change-delay",
+  "family": "code",
+  "prompt": "In sketch/doorbell/doorbell.ino, change the debounce sample delay from 10 ms to 5 ms. Change nothing else.",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines",
+    "edit_file",
+    "write_file"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "file_regex",
+      "path": "sketch/doorbell/doorbell.ino",
+      "pattern": "delay\\(5\\);"
+    },
+    {
+      "kind": "file_not_regex",
+      "path": "sketch/doorbell/doorbell.ino",
+      "pattern": "delay\\(10\\)"
+    },
+    {
+      "kind": "file_regex",
+      "path": "sketch/doorbell/doorbell.ino",
+      "pattern": "delay\\(400\\);"
+    },
+    {
+      "kind": "file_regex",
+      "path": "sketch/doorbell/doorbell.ino",
+      "pattern": "tone\\(BUZZER_PIN, 880, 300\\);"
+    }
+  ]
+}

@@ -5,4 +5,5 @@
 
 pub mod chirp;
 pub mod codeplug;
+pub mod bf17pro;
 pub mod uvk5;

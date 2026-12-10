@@ -149,7 +149,7 @@ pub const READ_BYTES_MAX: u64 = 256 * 1024 * 1024;
 pub fn file_view(path: String, bytes: &[u8], encoding: Option<String>) -> Result<FileView> {
     let size = bytes.len() as u64;
     if size > MAX_EDIT_BYTES {
-        return Err(format!("{path} is {} MiB; files over 16 MiB open in the hex viewer, which ships later", size / (1024 * 1024)));
+        return Err(format!("{path} is {} MiB; open files over 16 MiB in the hex view", size / (1024 * 1024)));
     }
     // Encrypted note: never show the armor as text; the editor asks for the passphrase.
     if mn_vault::note::is_armored_bytes(bytes) {
@@ -239,10 +239,13 @@ pub fn template_files(clean: &str, template: &str, gitignore: bool) -> Vec<(Stri
         ("README.md".into(), format!("# {clean}\n\nCreated with Maker's Notebook.\n")),
         ("notes/plan.md".into(), format!("# {clean}\n\n## Todo\n\n- [ ] First step\n\n## Doing\n\n## Done\n")),
     ];
-    let build = if arduino {
-        format!(r#"{{ "enabled": true, "toolchain": "arduino-cli", "fqbn": "arduino:avr:uno", "sketch": "{sketch}" }}"#)
-    } else {
-        r#"{ "enabled": false, "toolchain": "none", "sketch": "." }"#.to_string()
+    let build = match template {
+        _ if arduino => format!(r#"{{ "enabled": true, "toolchain": "arduino-cli", "fqbn": "arduino:avr:uno", "sketch": "{sketch}" }}"#),
+        "pio_esp32" => r#"{ "enabled": true, "toolchain": "platformio", "sketch": "." }"#.to_string(),
+        "pico_sdk" => r#"{ "enabled": true, "toolchain": "cmake", "sketch": "." }"#.to_string(),
+        "esp_idf" => r#"{ "enabled": true, "toolchain": "custom_script", "sketch": ".", "custom_build_command": "idf.py build", "custom_flash_command": "idf.py flash" }"#.to_string(),
+        "micropython" => r#"{ "enabled": true, "toolchain": "custom_script", "sketch": ".", "custom_build_command": "python3 -m py_compile main.py boot.py", "custom_flash_command": "mpremote cp boot.py main.py : + reset" }"#.to_string(),
+        _ => r#"{ "enabled": false, "toolchain": "none", "sketch": "." }"#.to_string(),
     };
     let name_json = format!("{:?}", clean); // names are alphanumeric + " -_": Debug quoting is valid JSON
     files.push((".maker/config.json".into(), format!("{{\n  \"schema_version\": 1,\n  \"project_name\": {name_json},\n  \"build\": {build},\n  \"serial\": {{ \"baud\": 115200 }}\n}}\n")));
@@ -258,23 +261,81 @@ pub fn template_files(clean: &str, template: &str, gitignore: bool) -> Vec<(Stri
             "// Box width\nwidth = 70; // [30:150]\n// Box depth\ndepth = 50; // [30:150]\n// Box height\nheight = 30; // [10:80]\nwall = 2; // [1:0.2:4]\n\ndifference() {\n  cube([width, depth, height]);\n  translate([wall, wall, wall]) cube([width - 2 * wall, depth - 2 * wall, height]);\n}\n".into(),
         ));
     }
-    if gitignore {
-        files.push((".gitignore".into(), "build/\n*.stl\n*.3mf\n.maker/config.local.json\n".into()));
+    let ident: String = sketch.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    match template {
+        "pio_esp32" => {
+            files.push(("platformio.ini".into(), "; PlatformIO project: https://docs.platformio.org/page/projectconf.html\n[platformio]\ndefault_envs = esp32dev\n\n[env:esp32dev]\nplatform = espressif32\nboard = esp32dev\nframework = arduino\nmonitor_speed = 115200\nlib_deps =\n".into()));
+            files.push(("src/main.cpp".into(), "#include <Arduino.h>\n\nconst int LED_PIN = 2;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(LED_PIN, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(LED_PIN, !digitalRead(LED_PIN));\n  Serial.printf(\"uptime: %lu s\\n\", millis() / 1000);\n  delay(500);\n}\n".into()));
+            files.push(("include/README".into(), "Project headers go here (for example secrets.h, kept out of git).\n".into()));
+            files.push(("lib/README".into(), "Project-private libraries go here; registry libraries go in platformio.ini lib_deps (Library → Code).\n".into()));
+        }
+        "esp_idf" => {
+            files.push(("CMakeLists.txt".into(), format!("cmake_minimum_required(VERSION 3.16)\ninclude($ENV{{IDF_PATH}}/tools/cmake/project.cmake)\nproject({ident})\n")));
+            files.push(("main/CMakeLists.txt".into(), "idf_component_register(SRCS \"main.c\" INCLUDE_DIRS \".\")\n".into()));
+            files.push(("main/main.c".into(), "#include <stdio.h>\n#include \"freertos/FreeRTOS.h\"\n#include \"freertos/task.h\"\n#include \"esp_log.h\"\n\nstatic const char *TAG = \"app\";\n\nvoid app_main(void)\n{\n    int n = 0;\n    while (1) {\n        ESP_LOGI(TAG, \"tick %d\", n++);\n        vTaskDelay(pdMS_TO_TICKS(1000));\n    }\n}\n".into()));
+        }
+        "micropython" => {
+            files.push(("boot.py".into(), "# Runs on every boot, before main.py.\n".into()));
+            files.push(("main.py".into(), "from machine import Pin\nimport time\n\nled = Pin(2, Pin.OUT)  # Pico: Pin(\"LED\", Pin.OUT)\n\nwhile True:\n    led.toggle()\n    print(\"uptime:\", time.ticks_ms() // 1000)\n    time.sleep(0.5)\n".into()));
+            files.push(("lib/README.md".into(), "Copy MicroPython modules here; `mpremote cp -r lib :` puts them on the board.\n".into()));
+        }
+        "pico_sdk" => {
+            files.push(("CMakeLists.txt".into(), format!("cmake_minimum_required(VERSION 3.13)\n# Needs PICO_SDK_PATH set to a pico-sdk checkout.\ninclude($ENV{{PICO_SDK_PATH}}/external/pico_sdk_import.cmake)\nproject({ident} C CXX ASM)\nset(CMAKE_C_STANDARD 11)\npico_sdk_init()\n\nadd_executable({ident} main.c)\ntarget_link_libraries({ident} pico_stdlib)\npico_enable_stdio_usb({ident} 1)\npico_enable_stdio_uart({ident} 0)\npico_add_extra_outputs({ident})\n")));
+            files.push(("main.c".into(), "#include <stdio.h>\n#include \"pico/stdlib.h\"\n\nint main(void)\n{\n    stdio_init_all();\n    const uint LED_PIN = PICO_DEFAULT_LED_PIN;\n    gpio_init(LED_PIN);\n    gpio_set_dir(LED_PIN, GPIO_OUT);\n    while (true) {\n        gpio_put(LED_PIN, !gpio_get(LED_PIN));\n        printf(\"uptime: %lu s\\n\", (unsigned long)(to_ms_since_boot(get_absolute_time()) / 1000));\n        sleep_ms(500);\n    }\n}\n".into()));
+        }
+        _ => {}
     }
+    if gitignore {
+        let extra = match template {
+            "pio_esp32" => ".pio/\ninclude/secrets.h\n",
+            "esp_idf" => "sdkconfig.old\nmanaged_components/\n",
+            "micropython" => "__pycache__/\n",
+            _ => "",
+        };
+        files.push((".gitignore".into(), format!("build/\n*.stl\n*.3mf\n.maker/config.local.json\n# Secrets\n.env\n.env.*\n*.pem\n*.key\nid_rsa*\nid_ed25519*\n{extra}")));
+    }
+    // Always: keeps the app's caches and local state out of version control.
+    files.push((".maker/.gitignore".into(), mn_privacy::MAKER_GITIGNORE.into()));
     files
 }
+
+/// The project starters `template_files` knows, for the New project dialog.
+pub const TEMPLATES: &[(&str, &str, &str)] = &[
+    ("blank", "Notebook", "Notes, Kanban plan, no build"),
+    ("arduino", "Arduino sketch", "Uno sketch with serial output, build enabled"),
+    ("cad", "OpenSCAD part", "Parametric enclosure with customizer"),
+    ("arduino_cad", "Arduino + enclosure", "Sketch plus a parametric case"),
+    ("pio_esp32", "PlatformIO ESP32", "Arduino framework on an ESP32 DevKit, platformio.ini with lib_deps"),
+    ("esp_idf", "ESP-IDF", "Espressif's native framework: app_main with a FreeRTOS loop (idf.py)"),
+    ("micropython", "MicroPython", "main.py and boot.py, copied to the board with mpremote"),
+    ("pico_sdk", "Raspberry Pi Pico SDK", "C with CMake and pico_stdlib, USB serial output"),
+];
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn templates_have_valid_config() {
-        for t in ["blank", "arduino", "cad", "arduino_cad"] {
+        for (t, _, _) in super::TEMPLATES {
             let files = super::template_files("Line Follower", t, true);
             let cfg = files.iter().find(|f| f.0 == ".maker/config.json").unwrap();
             assert!(cfg.1.contains("\"project_name\": \"Line Follower\""), "{}", cfg.1);
             assert!(cfg.1.trim_start().starts_with('{') && cfg.1.trim_end().ends_with('}'));
         }
         assert!(super::template_files("x", "arduino", false).iter().any(|f| f.0 == "x/x.ino"));
+        let pio = super::template_files("Jelly Player", "pio_esp32", true);
+        assert!(pio.iter().any(|f| f.0 == "platformio.ini" && f.1.contains("[env:esp32dev]")) && pio.iter().any(|f| f.0 == "src/main.cpp"));
+        assert!(pio.iter().find(|f| f.0 == ".maker/config.json").unwrap().1.contains("\"toolchain\": \"platformio\""));
+        assert!(pio.iter().find(|f| f.0 == ".gitignore").unwrap().1.contains(".pio/"));
+        assert!(pio.iter().any(|f| f.0 == ".maker/.gitignore" && f.1.contains("/cache/")));
+        assert!(super::template_files("x", "blank", false).iter().any(|f| f.0 == ".maker/.gitignore"), "even without a project .gitignore");
+        let idf = super::template_files("Jelly Player", "esp_idf", false);
+        assert!(idf.iter().find(|f| f.0 == "CMakeLists.txt").unwrap().1.contains("project(jelly_player)"));
+        assert!(super::template_files("x", "pico_sdk", false).iter().any(|f| f.0 == "main.c"));
+        for (t, _, _) in super::TEMPLATES {
+            let cfg = super::template_files("x", t, false).into_iter().find(|f| f.0 == ".maker/config.json").unwrap().1;
+            let v: serde_json::Value = serde_json::from_str(&cfg).unwrap_or_else(|e| panic!("{t}: {e}: {cfg}"));
+            assert!(v["build"]["toolchain"].is_string());
+        }
         assert!(super::clean_name("  ../evil  ").unwrap() == "evil");
     }
 

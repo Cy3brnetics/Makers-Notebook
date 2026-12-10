@@ -1,0 +1,31 @@
+[package]
+name = "mn-squirrel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Squirrel: a non-AI container manager (Docker Engine API over unix sockets, Podman's compatible socket or SSH; compose stacks, images, volumes, networks, safe cleanup, alerts, hard-coded security checks). Deterministic code only; no model calls and no AI tool access."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+tokio = { version = "1", features = ["sync", "rt", "macros", "time", "net", "io-util", "fs", "process"] }
+russh = "0.65"
+russh-sftp = "3"
+base64 = "0.22"
+sha2 = "0.10"
+tar = "0.4"
+zstd = "0.13"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+mn-remote = { path = "../mn-remote" }
+mn-containers = { path = "../mn-containers" }
+
+[dev-dependencies]
+tempfile = "3"
+tar = "0.4"
+zstd = "0.13"
+base64 = "0.22"
+russh = "0.65"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "net", "io-util", "time"] }

@@ -14,6 +14,8 @@
   let outPath = $state("docs/report.md");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
+  let selection = 0;
+  let loading = $state(false);
 
   async function loadList(): Promise<void> {
     try {
@@ -25,9 +27,26 @@
   }
 
   async function pick(id: string): Promise<void> {
+    const request = ++selection;
+    ++seq;
+    clearTimeout(timer);
+    loading = true;
+    error = null;
+    result = null;
+    fields = [];
+    source = "";
     current = id;
     inputs = {};
-    source = await api.tplSource(id);
+    try {
+      const next = await api.tplSource(id);
+      if (request !== selection) return;
+      source = next;
+    } catch (e) {
+      if (request === selection) error = { message: errorText(e), line: null };
+      return;
+    } finally {
+      if (request === selection) loading = false;
+    }
     outPath = `docs/${id.split("/").pop()!.replace(/\.(j2|jinja)$/, "")}${id.endsWith(".md") || id.includes("/") ? "" : ".md"}`;
     preview();
   }
@@ -35,8 +54,8 @@
   /** Dry run: renders without sending AI calls, and reports form fields. */
   function preview(): void {
     clearTimeout(timer);
+    const my = ++seq;
     timer = setTimeout(async () => {
-      const my = ++seq;
       try {
         const r = await api.tplRender(source, $state.snapshot(inputs), true);
         if (my !== seq) return;
@@ -49,6 +68,7 @@
           error = r.Err;
         }
       } catch (e) {
+        if (my !== seq) return;
         error = { message: errorText(e), line: null };
       }
     }, 200);
@@ -126,10 +146,14 @@
                 <select value={str(inputs[f.name])} onchange={(e) => { const c = f.choices!.find((x) => String(x) === (e.target as HTMLSelectElement).value); inputs[f.name] = c ?? ""; preview(); }}>
                   {#each f.choices as c (String(c))}<option value={String(c)}>{String(c)}</option>{/each}
                 </select>
+              {:else if typeof f.default === "boolean"}
+                <input type="checkbox" checked={inputs[f.name] === true} onchange={(e) => { inputs[f.name] = e.currentTarget.checked; preview(); }} />
+              {:else if typeof f.default === "number"}
+                <input type="number" step="any" value={str(inputs[f.name])} oninput={(e) => { inputs[f.name] = e.currentTarget.value === "" ? null : e.currentTarget.valueAsNumber; preview(); }} />
               {:else if str(f.default).includes("\n") || /one per line|procedure|notes/i.test(f.label)}
                 <textarea rows="3" value={str(inputs[f.name])} oninput={(e) => { inputs[f.name] = (e.target as HTMLTextAreaElement).value; preview(); }}></textarea>
               {:else}
-                <input value={str(inputs[f.name])} oninput={(e) => { inputs[f.name] = typeof f.default === "number" ? Number((e.target as HTMLInputElement).value) : (e.target as HTMLInputElement).value; preview(); }} />
+                <input value={str(inputs[f.name])} oninput={(e) => { inputs[f.name] = e.currentTarget.value; preview(); }} />
               {/if}
             </label>
           {/each}
@@ -145,7 +169,7 @@
       {/if}
       <div class="save">
         <input class="mono" bind:value={outPath} aria-label="Output path" />
-        <button onclick={renderAndSave} disabled={!!error}>Render & save</button>
+        <button onclick={renderAndSave} disabled={loading || !!error || !current}>Render & save</button>
       </div>
     </div>
   </div>

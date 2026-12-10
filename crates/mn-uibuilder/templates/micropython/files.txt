@@ -1,0 +1,280 @@
+# MicroPython: main.py with a plain socket web server (no extra modules
+# needed), the page as index.html on the board. {{x}} is a Python string
+# escape, {{{x}}} is generated code.
+%%% main.py
+---
+{{{header}}}
+#
+# {{{title_comment}}}: a web dashboard served by MicroPython.
+# Copy main.py, secrets.py and index.html to the board, for example
+#   mpremote cp main.py secrets.py index.html :
+# then reset it and open the address printed on the REPL (or join the Wi-Fi
+# "{{{ap_comment}}}" and open http://192.168.4.1/).
+#
+# API (same on every device target):
+#   GET  /api/state                 -> {"var": value, ...}
+#   POST /api/set?name=<var>&value=<v>
+#   POST /api/event?h=<handler>&v=<v>
+
+import json
+import socket
+import time
+
+import network
+from machine import ADC, PWM, Pin
+
+try:
+    import secrets
+except ImportError:
+    secrets = None
+
+# <user-code id=imports>
+# </user-code>
+
+AP_NAME = "{{ap_name}}"
+
+state = {
+{{{state_items}}}}
+TYPES = {
+{{{type_items}}}}
+
+# ---- pins
+{{{pin_setup}}}
+# <user-code id=globals>
+# </user-code>
+
+
+def truthy(v):
+    return v in ("1", "true", "on", True, 1)
+
+
+def coerce(name, v):
+    t = TYPES[name]
+    if t == "bool":
+        return truthy(v)
+    try:
+        if t == "int":
+            return int(float(v))
+        if t == "number":
+            return float(v)
+    except ValueError:
+        return 0
+    return str(v)
+
+
+# ---- handlers: v is the event's value as text
+{{{handler_defs}}}
+HANDLERS = {
+{{{handler_items}}}}
+
+# (interval_ms, handler) run from the main loop
+TIMERS = [
+{{{timer_items}}}]
+
+
+def unquote(s):
+    s = s.replace("+", " ")
+    out = bytearray()
+    i = 0
+    b = s.encode()
+    while i < len(b):
+        if b[i] == 37 and i + 2 < len(b):
+            try:
+                out.append(int(b[i + 1 : i + 3], 16))
+                i += 3
+                continue
+            except ValueError:
+                pass
+        out.append(b[i])
+        i += 1
+    return out.decode()
+
+
+def parse_query(q):
+    args = {}
+    for part in q.split("&"):
+        if part:
+            k, _, v = part.partition("=")
+            args[unquote(k)] = unquote(v)
+    return args
+
+
+def connect_wifi():
+    ssid = getattr(secrets, "WIFI_SSID", "") if secrets else ""
+    if ssid:
+        sta = network.WLAN(network.STA_IF)
+        sta.active(True)
+        sta.connect(ssid, getattr(secrets, "WIFI_PASS", ""))
+        start = time.ticks_ms()
+        while not sta.isconnected() and time.ticks_diff(time.ticks_ms(), start) < 15000:
+            time.sleep_ms(250)
+        if sta.isconnected():
+            print("Open http://%s/" % sta.ifconfig()[0])
+            return
+        print("Wi-Fi: could not join, starting an access point")
+    ap = network.WLAN(network.AP_IF)
+    ap.active(True)
+    password = getattr(secrets, "AP_PASS", "") if secrets else ""
+    if len(password) >= 8:
+        ap.config(essid=AP_NAME, password=password, authmode=3)
+    else:
+        ap.config(essid=AP_NAME)
+    print('Join Wi-Fi "%s" and open http://%s/' % (AP_NAME, ap.ifconfig()[0]))
+
+
+def respond(cl, code, ctype, body):
+    reason = "OK" if code == 200 else "Not Found"
+    cl.send("HTTP/1.0 %d %s\r\nContent-Type: %s\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % (code, reason, ctype))
+    if body:
+        cl.send(body)
+
+
+def send_page(cl):
+    try:
+        f = open("index.html", "rb")
+    except OSError:
+        respond(cl, 404, "text/plain", "index.html is missing: copy it to the board")
+        return
+    respond(cl, 200, "text/html; charset=utf-8", None)
+    with f:
+        while True:
+            chunk = f.read(1024)
+            if not chunk:
+                break
+            cl.send(chunk)
+
+
+def handle(cl):
+    line = cl.readline().decode()
+    while True:
+        h = cl.readline()
+        if not h or h == b"\r\n":
+            break
+    parts = line.split(" ")
+    if len(parts) < 2:
+        return
+    method, target = parts[0], parts[1]
+    path, _, query = target.partition("?")
+    args = parse_query(query)
+    if path == "/" and method == "GET":
+        send_page(cl)
+    elif path == "/api/state":
+        respond(cl, 200, "application/json", json.dumps(state))
+    elif path == "/api/set" and method == "POST":
+        name = args.get("name", "")
+        if name not in TYPES:
+            respond(cl, 404, "text/plain", "unknown variable")
+            return
+        state[name] = coerce(name, args.get("value", ""))
+        # <user-code id=on_set>
+        # </user-code>
+        respond(cl, 200, "application/json", json.dumps(state))
+    elif path == "/api/event" and method == "POST":
+        fn = HANDLERS.get(args.get("h", ""))
+        if not fn:
+            respond(cl, 404, "text/plain", "unknown handler")
+            return
+        fn(args.get("v", ""))
+        respond(cl, 200, "application/json", json.dumps(state))
+    else:
+        respond(cl, 404, "text/plain", "not found")
+
+
+def main():
+    connect_wifi()
+{{{boot_calls}}}    # <user-code id=setup>
+    # </user-code>
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", 80))
+    srv.listen(4)
+    srv.settimeout(0.05)
+    last = [time.ticks_ms()] * len(TIMERS)
+    while True:
+        try:
+            cl, _ = srv.accept()
+        except OSError:
+            cl = None
+        if cl:
+            try:
+                cl.settimeout(3)
+                handle(cl)
+            except OSError:
+                pass
+            finally:
+                cl.close()
+        now = time.ticks_ms()
+        for i, (interval, fn) in enumerate(TIMERS):
+            if time.ticks_diff(now, last[i]) >= interval:
+                last[i] = now
+                fn("")
+        # <user-code id=loop>
+        # </user-code>
+
+
+main()
+%%% secrets.py
+---
+{{{header}}}
+# Wi-Fi settings. Written once and never overwritten: keep this file out of git.
+WIFI_SSID = ""  # your network; empty = always start an access point
+WIFI_PASS = ""
+AP_PASS = ""  # 8+ characters to protect the fallback access point
+%%% state.item
+---
+    "{{name}}": {{{value}}},
+%%% type.item
+---
+    "{{name}}": "{{type}}",
+%%% handler.item
+---
+    "{{id}}": h_{{{id}}},
+%%% timer.item
+---
+    ({{{interval}}}, h_{{{run}}}),
+%%% pin.out
+---
+_p_{{{id}}} = Pin({{{pin}}}, Pin.OUT)
+%%% pin.pwm
+---
+_pwm_{{{id}}} = PWM(Pin({{{pin}}}), freq={{{freq}}})
+%%% pin.in
+---
+_in_{{{id}}} = Pin({{{pin}}}, Pin.IN{{{pull}}})
+%%% pin.adc
+---
+_adc_{{{id}}} = ADC(Pin({{{pin}}}))
+_adc_{{{id}}}.atten(ADC.ATTN_11DB)  # full 0-3.3 V range
+%%% gpio_write.digital
+---
+
+
+def h_{{{id}}}(v):
+    # gpio_write: GPIO {{{pin}}} on/off from {{{source}}}
+    _p_{{{id}}}.value(1 if ({{{expr}}}) else 0)
+%%% gpio_write.pwm
+---
+
+
+def h_{{{id}}}(v):
+    # gpio_write: PWM on GPIO {{{pin}}} from {{{source}}} (0-{{{max_duty}}})
+    duty = max(0, min({{{max_duty}}}, int({{{expr}}})))
+    _pwm_{{{id}}}.duty_u16(duty * 65535 // {{{max_duty}}})
+%%% gpio_read
+---
+
+
+def h_{{{id}}}(v):
+    # gpio_read: GPIO {{{pin}}} into {{{var}}}
+    {{{assign}}}
+%%% custom_code
+---
+
+
+def h_{{{id}}}(v):
+    # custom_code: v is the event's value; state["name"] holds the variables; other handlers are h_<id>(v).
+    # <user-code id={{{id}}}>
+{{{code}}}    # </user-code>
+%%% boot
+---
+    h_{{{id}}}("")  # outputs start from the state's defaults

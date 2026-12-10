@@ -133,3 +133,25 @@ fn identical_files_have_no_changes() {
     let s = diff(&a, &a);
     assert!(s.identical && s.changes.is_empty());
 }
+
+#[test]
+fn pcb_annotations_and_saved_zone_fill_follow_layers() {
+    let board = br#"(kicad_pcb
+      (gr_text "A&B" (at 2 3 45) (layer "F.SilkS") (effects (font (size 1 1)) (justify mirror left)))
+      (footprint "R" (layer "F.Cu") (at 10 10 90)
+        (property "Reference" "R1" (at 2 0 90) (layer "F.Fab"))
+        (fp_text value "hidden" (at 0 0) (layer "F.Fab") hide))
+      (dimension (type aligned) (layer "Dwgs.User") (pts (xy 0 0) (xy 10 0)) (height 2)
+        (gr_text "10 mm" (at 5 2)) (style (thickness 0.2) (arrow_length 1)))
+      (zone (layers "F.Cu" "B.Cu") (polygon (pts (xy 0 0) (xy 9 0) (xy 0 9)))
+        (filled_polygon (layer "B.Cu") (pts (xy 1 1) (xy 7 1) (xy 1 7)))))"#;
+    let doc = parse_file("annotations.kicad_pcb", board).unwrap();
+    let render = |layer: &str| render_doc(&doc, &RenderOpts { layers: vec![layer.into()], ..Default::default() }).svg;
+    assert!(render("F.SilkS").contains("A&amp;B"));
+    assert!(render("F.Fab").contains("translate(10 8)"));
+    assert!(!render("F.Fab").contains("hidden"));
+    assert!(render("Dwgs.User").contains("M0 2L10 2"));
+    assert!(render("Dwgs.User").contains(">10 mm</text>"));
+    assert!(render("B.Cu").contains("M1 1L7 1L1 7Z"));
+    assert!(!render("F.Cu").contains("fill-opacity"));
+}

@@ -106,8 +106,14 @@ fn untar<R: std::io::Read>(mut a: tar::Archive<R>, dest: &Path) -> Result<usize>
         if let Some(p) = out.parent() {
             std::fs::create_dir_all(p)?;
         }
-        // `unpack` (not `unpack_in`) because the path was checked above.
-        e.unpack(&out)?;
+        // `unpack_in`, not `unpack`: with plain `unpack` the tar crate passes
+        // a hard link's target to `fs::hard_link` as-is, i.e. relative to the
+        // process's working directory (often $HOME), so an archive could link
+        // e.g. `.ssh/id_ed25519` into the target and write through it.
+        // `unpack_in` resolves link targets inside `dest` and re-validates.
+        if !e.unpack_in(dest)? {
+            return Err(TransferError::Invalid(format!("archive entry '{}' escapes the target directory", rel.display())));
+        }
         if t.is_file() {
             n += 1;
         }
@@ -180,4 +186,31 @@ mod tests {
         std::fs::write(d.path().join("l.tar"), b.into_inner().unwrap()).unwrap();
         assert!(extract(&d.path().join("l.tar"), &d.path().join("out2")).unwrap_err().to_string().contains("outside"));
     }
+
+    /// Regression (found reviewing the zip/tar advisories, ADR 0022): a hard
+    /// link whose target is relative used to resolve against the process's
+    /// working directory. `Cargo.toml` exists in the test's cwd (the crate
+    /// dir); it must not be linked into the extraction.
+    #[test]
+    fn hard_link_cannot_reach_outside_via_the_working_directory() {
+        // Same filesystem as the cwd: across filesystems (tmpfs /tmp) the
+        // link fails with EXDEV anyway and the test would prove nothing.
+        let d = tempfile::Builder::new().prefix(".mn-test-extract").tempdir_in(".").unwrap();
+        let tarp = d.path().join("evil.tar");
+        {
+            let mut b = tar::Builder::new(std::fs::File::create(&tarp).unwrap());
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(tar::EntryType::Link);
+            h.set_size(0);
+            h.set_mode(0o644);
+            b.append_link(&mut h, "stolen", "Cargo.toml").unwrap();
+            b.finish().unwrap();
+        }
+        assert!(std::path::Path::new("Cargo.toml").exists(), "test needs a file in the cwd");
+        let out = d.path().join("out");
+        let r = extract(&tarp, &out);
+        assert!(r.is_err(), "extraction should fail, got {r:?}");
+        assert!(!out.join("stolen").exists(), "a hard link to the cwd's Cargo.toml was created");
+    }
+
 }

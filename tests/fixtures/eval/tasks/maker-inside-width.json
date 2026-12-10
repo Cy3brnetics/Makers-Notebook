@@ -1,0 +1,30 @@
+{
+  "id": "maker-inside-width",
+  "family": "maker",
+  "prompt": "What is the inside width of the enclosure in cad/enclosure.scad (outer width minus both walls)? Answer only with JSON: {\"mm\": <number>}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines",
+    "cad_info",
+    "calc"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "mm": {
+          "eq": 56
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

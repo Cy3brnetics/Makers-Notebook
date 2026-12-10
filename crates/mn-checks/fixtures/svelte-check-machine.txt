@@ -1,0 +1,7 @@
+1794960764492 START "/tmp/mn-cap-7OeQuH"
+1794960764493 ERROR "src/math.ts" 4:14 "Type 'string' is not assignable to type 'number'."
+1794960764493 WARNING "src/Widget.svelte" 3:25 "This reference only captures the initial value of `count`. Did you mean to reference it inside a closure instead?\nhttps://svelte.dev/e/state_referenced_locally"
+1794960764493 WARNING "src/Widget.svelte" 6:1 "`<img>` element should have an alt attribute\nhttps://svelte.dev/e/a11y_missing_attribute"
+1794960764493 ERROR "src/Widget.svelte" 3:9 "Type 'number' is not assignable to type 'string'."
+1794960764493 ERROR "src/Widget.svelte" 7:47 "Cannot find name 'missing'."
+1794960764494 COMPLETED 109 FILES 3 ERRORS 2 WARNINGS 2 FILES_WITH_PROBLEMS

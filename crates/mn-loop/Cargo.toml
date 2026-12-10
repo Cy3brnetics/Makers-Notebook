@@ -1,0 +1,25 @@
+[package]
+name = "mn-loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic orchestration engine that drives small local models through short, verifiable, contract-checked steps: an explicit Plan/Act/Observe/Check/Reflect state machine with hard limits, loop and progress detection, checkpoint/resume by journal replay, hard-coded scaffolding strategies and task recipes, including a find-one-thing/fix/verify sweep with a paid cleanup stage. Pure: the model and the tools sit behind traits; no network, no async"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+mn-tune = { path = "../mn-tune" }
+mn-workflow = { path = "../mn-workflow" }
+mn-context = { path = "../mn-context" }
+
+[dev-dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[[example]]
+name = "bench"
+
+[[example]]
+name = "live"

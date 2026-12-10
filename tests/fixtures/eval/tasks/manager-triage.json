@@ -1,0 +1,39 @@
+{
+  "id": "manager-triage",
+  "family": "manager",
+  "prompt": "Look at plans/doorbell.md. Which step should be worked on next, and which steps cannot start yet? Answer only with JSON: {\"next\": <step number>, \"blocked\": [<step numbers>]}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Step 3 is the first open step whose dependency is done; 4 waits on 3, 5 waits for parts.",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "next": {
+          "eq": 3
+        },
+        "blocked": {
+          "contains": 4
+        }
+      }
+    },
+    {
+      "kind": "answer_json",
+      "fields": {
+        "blocked": {
+          "contains": 5
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+44 1 0:37 /@ / rw,noatime shared:1 - btrfs /dev/mapper/luks-55a9ff30-4585-4266-b428-bdc4d017d50a rw,compress=zstd:1,ssd,space_cache=v2,subvolid=803,subvol=/@
+52 44 0:26 / /proc rw,nosuid,nodev,noexec,relatime shared:11 - proc proc rw
+54 44 0:44 / /mnt/net/data01-tr01 rw,relatime shared:23 - autofs systemd-1 rw,fd=92,pgrp=1,timeout=600,minproto=5,maxproto=5,direct,pipe_ino=7592
+64 44 0:37 /@home /home rw,noatime shared:198 - btrfs /dev/mapper/luks-55a9ff30-4585-4266-b428-bdc4d017d50a rw,compress=zstd:1,ssd,space_cache=v2,subvolid=257,subvol=/@home
+70 44 259:2 / /boot rw,relatime shared:204 - vfat /dev/nvme1n1p1 rw,fmask=0077,dmask=0077,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro
+76 44 0:60 / /tmp rw,noatime shared:210 - tmpfs tmpfs rw,inode64,huge=advise
+284 44 0:61 /cache /mnt/ssd/cache rw,noatime shared:258 - btrfs /dev/nvme0n1 rw,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=258,subvol=/cache
+323 44 0:58 /Photos /mnt/photos rw,noatime shared:828 - btrfs /dev/sda1 rw,compress=zstd:3,space_cache=v2,autodefrag,subvolid=256,subvol=/Photos
+1401 54 0:148 / /mnt/net/data01-tr01 rw,relatime shared:883 - nfs4 192.0.2.10:/mnt/data01 rw,vers=4.2,rsize=1048576,wsize=1048576,namlen=255,hard,fatal_neterrors=none,proto=tcp,timeo=600,retrans=2,sec=sys,clientaddr=192.0.2.10,local_lock=none,addr=192.0.2.10

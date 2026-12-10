@@ -1,0 +1,5 @@
+(kicad_sch (version 20250114) (uuid design)
+  (sheet (uuid left) (at 0 0) (size 10 8) (property "Sheetname" "Left") (property "Sheetfile" "channels/channel.kicad_sch"))
+  (sheet (uuid right) (at 20 0) (size 10 8) (property "Sheet name" "Right") (property "Sheet file" "channels/channel.kicad_sch"))
+  (symbol_instances (path "/left/filter/resistor" (reference "R31")))
+)

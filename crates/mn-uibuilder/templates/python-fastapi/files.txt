@@ -1,0 +1,378 @@
+# Python FastAPI: SQLite collections with REST endpoints, the device-style
+# state API, and (as a frontend) the HTML app at /. {{x}} is a Python string escape, {{{x}}} is generated code.
+%%% app.py
+---
+{{{header}}}
+#
+# {{{title_comment}}}: a FastAPI app{{#serve}} serving the UI at /{{/serve}}.
+#   pip install -r requirements.txt
+#   python app.py            then open http://127.0.0.1:8000/{{^serve}}api/…{{/serve}}
+#
+# Collections (SQLite, app.db; seeded from seed.json when empty):
+#   GET /api/<c>?q=&sort=&desc=1   GET /api/<c>/<id>   POST /api/<c>   PUT /api/<c>/<id>   DELETE /api/<c>/<id>
+#   invalid records → 422 {"errors": {field: message}}
+#
+# API (same as the device targets):
+#   GET  /api/state                 -> {"var": value, ...}
+#   POST /api/set?name=<var>&value=<v>
+#   POST /api/event?h=<handler>&v=<v>
+
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Optional
+
+import uvicorn
+from fastapi import Body, FastAPI, HTTPException, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel
+
+# <user-code id=imports>
+# </user-code>
+
+HERE = Path(__file__).resolve().parent
+
+state = {
+{{{state_items}}}}
+TYPES = {
+{{{type_items}}}}
+
+
+def gpio_write(pin, value, pwm=False):
+    """Drive a pin. Fill in for your hardware, e.g. gpiozero's LED/PWMLED on a Raspberry Pi."""
+    # <user-code id=gpio_write>
+    print("PWM GPIO %d duty %s" % (pin, value) if pwm else "GPIO %d = %s" % (pin, int(bool(value))))
+    # </user-code>
+
+
+def gpio_read(pin, analog=False):
+    """Read a pin: 0/1, or 0-4095 for analog. Fill in for your hardware (e.g. an MCP3008 ADC)."""
+    # <user-code id=gpio_read>
+    return 0
+    # </user-code>
+
+
+# <user-code id=globals>
+# </user-code>
+
+
+def truthy(v):
+    return v in ("1", "true", "on", True, 1)
+
+
+def coerce(name, v):
+    t = TYPES[name]
+    if t == "bool":
+        return truthy(v)
+    try:
+        if t == "int":
+            return int(float(v))
+        if t == "number":
+            return float(v)
+    except ValueError:
+        return 0
+    return str(v)
+
+
+# ---- handlers: v is the event's value as text
+{{{handler_defs}}}
+HANDLERS = {
+{{{handler_items}}}}
+
+# (interval_ms, handler)
+TIMERS = [
+{{{timer_items}}}]
+
+
+async def run_timers():
+    last = [time.monotonic()] * len(TIMERS)
+    while True:
+        await asyncio.sleep(0.02)
+        now = time.monotonic()
+        for i, (interval, fn) in enumerate(TIMERS):
+            if (now - last[i]) * 1000 >= interval:
+                last[i] = now
+                fn("")
+
+
+# ---- collections
+SCHEMA = json.loads("{{schema}}")
+# DB_PATH: where SQLite lives (containers point it at the data volume).
+DB_PATH = Path(os.environ.get("DB_PATH") or HERE / "app.db")
+
+
+def db():
+    con = sqlite3.connect(DB_PATH)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+SQL_TYPES = {"int": "INTEGER", "ref": "INTEGER", "bool": "INTEGER", "number": "REAL"}
+
+
+def init_db():
+    seed_file = HERE / "seed.json"
+    seed = json.loads(seed_file.read_text(encoding="utf-8")) if seed_file.exists() else {}
+    with db() as con:
+        for name, c in SCHEMA.items():
+            cols = ", ".join('"%s" %s' % (f["name"], SQL_TYPES.get(f["type"], "TEXT")) for f in c["fields"])
+            con.execute('CREATE TABLE IF NOT EXISTS "%s" (id INTEGER PRIMARY KEY AUTOINCREMENT, %s)' % (name, cols))
+            if con.execute('SELECT COUNT(*) FROM "%s"' % name).fetchone()[0] == 0:
+                for rec in seed.get(name, []):
+                    insert(con, name, rec)
+
+
+def field_error(f, v):
+    """The message for a non-empty value that breaks the field's rule (same words as the UI)."""
+    t = f["type"]
+    if t in ("int", "number", "ref"):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return "must be a number"
+        if t in ("int", "ref") and float(v) != int(v):
+            return "must be a whole number"
+        if "min" in f and v < f["min"]:
+            return "must be at least %s" % f["min"]
+        if "max" in f and v > f["max"]:
+            return "must be at most %s" % f["max"]
+        return None
+    if t == "bool":
+        return None if isinstance(v, bool) else "must be true or false"
+    if not isinstance(v, str):
+        return "must be text"
+    if "min" in f and len(v) < f["min"]:
+        return "must be at least %s characters" % f["min"]
+    if "max" in f and len(v) > f["max"]:
+        return "must be at most %s characters" % f["max"]
+    if t == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+        return "must be an email address"
+    if t == "url" and not re.match(r"https?://", v):
+        return "must be a URL (http:// or https://)"
+    if t == "date" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        return "must be a date (YYYY-MM-DD)"
+    if t == "datetime" and not re.match(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", v):
+        return "must be a date and time (YYYY-MM-DDTHH:MM)"
+    if t == "enum" and v not in f.get("options", []):
+        return "must be one of: " + ", ".join(f.get("options", []))
+    return None
+
+
+def validate(name, rec):
+    errors = {}
+    fields = SCHEMA[name]["fields"]
+    known = {f["name"] for f in fields}
+    for k in rec:
+        if k != "id" and k not in known:
+            errors[k] = "is not a field"
+    for f in fields:
+        v = rec.get(f["name"])
+        if v is None or v == "":
+            if f.get("required"):
+                errors[f["name"]] = "is required"
+            continue
+        e = field_error(f, v)
+        if e:
+            errors[f["name"]] = e
+    return errors
+
+
+def to_json(name, row):
+    out = dict(row)
+    for f in SCHEMA[name]["fields"]:
+        if f["type"] == "bool" and out.get(f["name"]) is not None:
+            out[f["name"]] = bool(out[f["name"]])
+    return out
+
+
+def insert(con, name, rec):
+    fields = [f["name"] for f in SCHEMA[name]["fields"]]
+    cols = ", ".join('"%s"' % f for f in fields)
+    qs = ", ".join("?" for _ in fields)
+    cur = con.execute('INSERT INTO "%s" (%s) VALUES (%s)' % (name, cols, qs), [rec.get(f) for f in fields])
+    return cur.lastrowid
+
+
+def list_records(name, q, sort, desc):
+    fields = [f["name"] for f in SCHEMA[name]["fields"]]
+    sql = 'SELECT * FROM "%s"' % name
+    args = []
+    texts = [f["name"] for f in SCHEMA[name]["fields"] if f["type"] in ("text", "longtext", "email", "url", "enum")]
+    if q and texts:
+        sql += " WHERE " + " OR ".join('"%s" LIKE ?' % t for t in texts)
+        args = ["%" + q + "%"] * len(texts)
+    if sort in fields or sort == "id":
+        sql += ' ORDER BY "%s" %s' % (sort, "DESC" if desc else "ASC")
+    with db() as con:
+        return [to_json(name, r) for r in con.execute(sql, args).fetchall()]
+
+
+def get_record(name, rid):
+    with db() as con:
+        row = con.execute('SELECT * FROM "%s" WHERE id = ?' % name, [rid]).fetchone()
+    if row is None:
+        raise HTTPException(404, "not found")
+    return to_json(name, row)
+
+
+def create_record(name, rec):
+    errors = validate(name, rec)
+    if errors:
+        return JSONResponse({"errors": errors}, status_code=422)
+    with db() as con:
+        rid = insert(con, name, rec)
+    return JSONResponse(get_record(name, rid), status_code=201)
+
+
+def update_record(name, rid, rec):
+    get_record(name, rid)
+    errors = validate(name, rec)
+    if errors:
+        return JSONResponse({"errors": errors}, status_code=422)
+    fields = [f["name"] for f in SCHEMA[name]["fields"]]
+    with db() as con:
+        con.execute('UPDATE "%s" SET %s WHERE id = ?' % (name, ", ".join('"%s" = ?' % f for f in fields)), [rec.get(f) for f in fields] + [rid])
+    return get_record(name, rid)
+
+
+def delete_record(name, rid):
+    get_record(name, rid)
+    with db() as con:
+        con.execute('DELETE FROM "%s" WHERE id = ?' % name, [rid])
+    return Response(status_code=204)
+
+
+# <user-code id=data>
+# </user-code>
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    init_db()
+{{{boot_calls}}}    # <user-code id=setup>
+    # </user-code>
+    task = asyncio.create_task(run_timers())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="{{title}}", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"])
+
+
+{{#serve}}@app.get("/", response_class=HTMLResponse)
+def index():
+    return (HERE / "index.html").read_text(encoding="utf-8")
+
+
+{{/serve}}{{{models}}}{{{routes}}}
+
+@app.get("/api/state")
+def get_state():
+    return state
+
+
+@app.post("/api/set")
+def set_var(name: str, value: str = ""):
+    if name not in TYPES:
+        raise HTTPException(404, "unknown variable")
+    state[name] = coerce(name, value)
+    # <user-code id=on_set>
+    # </user-code>
+    return state
+
+
+@app.post("/api/event")
+def event(h: str, v: str = ""):
+    fn = HANDLERS.get(h)
+    if fn is None:
+        raise HTTPException(404, "unknown handler")
+    fn(v)
+    return state
+
+
+if __name__ == "__main__":
+    # HOST: 127.0.0.1 for local development; containers set 0.0.0.0.
+    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")))
+%%% requirements.txt
+---
+{{{header}}}
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2
+%%% state.item
+---
+    "{{name}}": {{{value}}},
+%%% type.item
+---
+    "{{name}}": "{{type}}",
+%%% handler.item
+---
+    "{{id}}": h_{{{id}}},
+%%% timer.item
+---
+    ({{{interval}}}, h_{{{run}}}),
+%%% gpio_write
+---
+
+
+def h_{{{id}}}(v):
+    # gpio_write: GPIO {{{pin}}} from {{{source}}}
+    gpio_write({{{pin}}}, {{{expr}}}, pwm={{{pwm}}})
+%%% gpio_read
+---
+
+
+def h_{{{id}}}(v):
+    # gpio_read: GPIO {{{pin}}} into {{{var}}}
+    {{{assign}}}
+%%% custom_code
+---
+
+
+def h_{{{id}}}(v):
+    # custom_code: v is the event's value; state["name"] holds the variables; other handlers are h_<id>(v).
+    # <user-code id={{{id}}}>
+{{{code}}}    # </user-code>
+%%% boot
+---
+    h_{{{id}}}("")  # outputs start from the state's defaults
+%%% model
+---
+class {{{pascal}}}(BaseModel):
+    """A record of {{name}}."""
+
+    id: Optional[int] = None
+{{{fields}}}
+
+%%% routes
+---
+@app.get("/api/{{{name}}}", response_model=list[{{{pascal}}}])
+def list_{{{name}}}(q: str = "", sort: str = "", desc: bool = False):
+    return list_records("{{{name}}}", q, sort, desc)
+
+
+@app.get("/api/{{{name}}}/{rid}", response_model={{{pascal}}})
+def get_{{{name}}}(rid: int):
+    return get_record("{{{name}}}", rid)
+
+
+@app.post("/api/{{{name}}}", status_code=201)
+def create_{{{name}}}(rec: dict[str, Any] = Body(...)):
+    return create_record("{{{name}}}", rec)
+
+
+@app.put("/api/{{{name}}}/{rid}")
+def update_{{{name}}}(rid: int, rec: dict[str, Any] = Body(...)):
+    return update_record("{{{name}}}", rid, rec)
+
+
+@app.delete("/api/{{{name}}}/{rid}", status_code=204)
+def delete_{{{name}}}(rid: int):
+    return delete_record("{{{name}}}", rid)
+
+

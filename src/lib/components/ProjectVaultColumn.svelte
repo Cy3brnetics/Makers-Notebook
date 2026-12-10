@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { app, closeColumn, errorText, openProject, toast } from "../state.svelte";
-  import { bytes, markSnippet, vaultApi, type EnclaveStatus, type VaultEntry, type VaultHit, type VaultInfo, type VaultProject } from "../vaultapi";
+  import { bytes, markSnippet, vaultApi, type EnclaveStatus, type VaultEntry, type VaultHit, type VaultInfo, type VaultProject, type VaultStats } from "../vaultapi";
 
   // Project Vault (§3.4.6): finished projects packed into one VHDX, browsed
   // and searched without mounting; revive puts a project back on disk.
@@ -14,6 +14,9 @@
   let path = $state(saved[0] ?? "");
   let v = $state<VaultInfo | null>(null);
   let projects = $state<VaultProject[]>([]);
+  /** Fresh numbers from the open vault (pvault_stats); `v.stats` is a snapshot from when it was opened. */
+  let stats = $state<VaultStats | null>(null);
+  let statsError = $state<string | null>(null);
   let sel = $state<string | null>(null);
   let dir = $state("");
   let entries = $state<VaultEntry[]>([]);
@@ -56,6 +59,15 @@
     v = await vaultApi.info();
     if (v && !v.locked) projects = await vaultApi.projects();
     else projects = [];
+    if (v && !v.locked) {
+      try {
+        stats = await vaultApi.stats();
+        statsError = null;
+      } catch (e) {
+        stats = null;
+        statsError = errorText(e);
+      }
+    } else stats = null;
     if (sel && !projects.some((p) => p.name === sel)) sel = null;
     if (sel) await browse(sel, dir);
     enclave = await vaultApi.enclaveStatus().catch(() => null);
@@ -240,9 +252,24 @@
     {/if}
 
     {#if v && !v.locked}
-      {#if v.stats}
-        <p class="small faint" data-vault-stats>{v.stats.projects} projects · {v.stats.files} files · {bytes(v.stats.logical_bytes)} of files in {bytes(v.stats.vhdx_bytes)} on disk{#if v.header.layout === "packed"} · {v.header.compression.algo}{v.header.compression.level ? ` ${v.header.compression.level}` : ""}{v.header.dedup ? ", deduplicated" : ""}{:else} · plain folders{/if}</p>
+      {@const st = stats ?? v.stats}
+      {#if st}
+        <p class="small faint" data-vault-stats>{st.projects} projects · {st.files} files · {bytes(st.logical_bytes)} of files in {bytes(st.vhdx_bytes)} on disk{#if v.header.layout === "packed"} · {v.header.compression.algo}{v.header.compression.level ? ` ${v.header.compression.level}` : ""}{v.header.dedup ? ", deduplicated" : ""}{:else} · plain folders{/if}</p>
+        <details class="small" data-vault-stats-detail>
+          <summary>Storage details</summary>
+          <table class="kv">
+            <tbody>
+              <tr><th>Files (as archived)</th><td>{bytes(st.logical_bytes)}</td></tr>
+              <tr><th>Stored after {v.header.layout === "packed" ? "compression and dedup" : "copying"}</th><td>{bytes(st.stored_bytes)}{#if st.logical_bytes > 0 && st.stored_bytes < st.logical_bytes} ({Math.round((1 - st.stored_bytes / st.logical_bytes) * 100)}% saved){/if}</td></tr>
+              {#if v.header.layout === "packed"}<tr><th>Chunks</th><td>{st.chunks.toLocaleString()}</td></tr>{/if}
+              <tr><th>Disk image</th><td>{bytes(st.vhdx_bytes)} used of {bytes(st.virtual_size)}</td></tr>
+            </tbody>
+          </table>
+          {#if st.unclean}<p class="amber">The vault was not closed cleanly last time. Run Verify to check it.</p>{/if}
+          <button class="ghost small" onclick={() => g(refresh)} disabled={busy}>Refresh</button>
+        </details>
       {/if}
+      {#if statsError}<p class="small amber">Could not read the vault's statistics: {statsError}</p>{/if}
       <div class="row">
         <button onclick={() => (mode = mode === "archive" ? "browse" : "archive")} class:primary={mode === "archive"}>Archive a project…</button>
         <button onclick={() => g(async () => { job = { job: "verify" }; await vaultApi.verify(); })} disabled={busy || !!job}>Verify</button>
@@ -405,5 +432,15 @@
   }
   .chip.bad {
     color: var(--red);
+  }
+  .kv {
+    border-collapse: collapse;
+    margin: 4px 0;
+  }
+  .kv th {
+    text-align: left;
+    font-weight: normal;
+    color: var(--fg-dim);
+    padding: 1px 12px 1px 0;
   }
 </style>

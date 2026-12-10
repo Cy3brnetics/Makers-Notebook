@@ -9,3 +9,6 @@ description = "CMSIS-SVD reading (peripherals, registers, fields, enums, dim arr
 [dependencies]
 serde.workspace = true
 roxmltree = "0.20"
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }

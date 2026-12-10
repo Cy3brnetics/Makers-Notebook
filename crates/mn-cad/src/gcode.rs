@@ -2,6 +2,8 @@
 //! print-volume check. Time is a rough feed-rate estimate (no acceleration);
 //! slicer header values are reported separately when present.
 
+mod arc;
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -13,6 +15,13 @@ pub struct Layer {
     pub extrude: Vec<f32>,
     #[serde(skip)]
     pub travel: Vec<f32>,
+    /// One sample per rendered extrusion segment. NaN denotes unavailable data.
+    #[serde(skip)]
+    pub speed: Vec<f32>,
+    #[serde(skip)]
+    pub flow: Vec<f32>,
+    #[serde(skip)]
+    pub retractions: Vec<f32>,
     pub extrude_mm: f64,
 }
 
@@ -46,10 +55,31 @@ impl Default for Bed {
     }
 }
 
-fn word(tok: &str) -> Option<(char, f64)> {
-    let mut c = tok.chars();
-    let l = c.next()?.to_ascii_uppercase();
-    c.as_str().parse().ok().map(|v| (l, v))
+// G-code words can be adjacent. E always introduces an extruder word.
+fn words(code: &str) -> Vec<(char, f64)> {
+    let mut result = Vec::new();
+    let mut chars = code.char_indices().peekable();
+    while let Some((_, letter)) = chars.next() {
+        if letter == '(' {
+            for (_, c) in chars.by_ref() {
+                if c == ')' { break; }
+            }
+        } else if letter == '*' {
+            break;
+        } else if letter.is_ascii_alphabetic() {
+            let start = chars.peek().map_or(code.len(), |&(i, _)| i);
+            while chars.next_if(|&(_, c)| c.is_ascii_digit() || matches!(c, '+' | '-' | '.')).is_some() {}
+            let stop = chars.peek().map_or(code.len(), |&(i, _)| i);
+            let value = code[start..stop].parse::<f64>().unwrap_or(f64::NAN);
+            result.push((letter.to_ascii_uppercase(), value));
+        }
+    }
+    result
+}
+
+fn mark_retraction(layers: &mut [Layer], current: Option<usize>, pending: &mut Vec<f32>, start: [f64; 3]) {
+    let markers = current.map_or(pending, |i| &mut layers[i].retractions);
+    markers.extend(start.map(|v| v as f32));
 }
 
 pub fn parse(text: &str) -> Toolpath {
@@ -57,7 +87,20 @@ pub fn parse(text: &str) -> Toolpath {
     let (mut x, mut y, mut z, mut e) = (0f64, 0f64, 0f64, 0f64);
     let mut feed = 1500.0f64; // mm/min
     let (mut abs_xyz, mut abs_e, mut inch) = (true, true, false);
+    // Slicers can place the configuration after the last motion block.
+    let diameter = text.lines().filter_map(|line| {
+        let (key, value) = line.trim().strip_prefix(';')?.trim().split_once('=')?;
+        (key.trim() == "filament_diameter").then(|| value.trim())
+    }).next().and_then(|value| value.parse::<f64>().ok())
+        .filter(|d| d.is_finite() && *d > 0.0);
+    let area = diameter.map(|d| std::f64::consts::PI * (d / 2.0).powi(2));
+    let mut speed = f64::NAN;
+    let mut known_e_units = true;
+    let mut pending_retractions = Vec::new();
     let mut cur: Option<usize> = None;
+    let mut axes = [0, 1, 2];
+    let mut absolute_center = false;
+    let mut motion = None;
     let mut arc_warned = false;
     for raw in text.lines() {
         let (code, comment) = match raw.split_once(';') {
@@ -76,56 +119,103 @@ pub fn parse(text: &str) -> Toolpath {
             }
             continue;
         }
-        let mut it = code.split_whitespace();
-        let Some(cmd) = it.next().map(|c| c.to_ascii_uppercase()) else { continue };
-        let words: Vec<(char, f64)> = it.filter_map(word).collect();
-        let get = |l: char| words.iter().find(|(c, _)| *c == l).map(|(_, v)| *v);
+        let words = words(code);
+        let mut block = None;
+        let mut unsupported = false;
+        for &(letter, value) in &words {
+            match (letter, value) {
+                ('G', 10.0) => block = Some(10),
+                ('G', 0.0 | 1.0 | 2.0 | 3.0 | 28.0 | 92.0) => block = Some(value as u8),
+                ('G', 80.0) => motion = None,
+                ('G', 17.0) => axes = [0, 1, 2],
+                ('G', 18.0) => axes = [2, 0, 1],
+                ('G', 19.0) => axes = [1, 2, 0],
+                ('G', 90.1) => absolute_center = true,
+                ('G', 91.1) => absolute_center = false,
+                ('G', 90.0) => (abs_xyz, abs_e) = (true, true),
+                ('G', 91.0) => (abs_xyz, abs_e) = (false, false),
+                ('M', 82.0) => abs_e = true,
+                ('M', 83.0) => abs_e = false,
+                ('G', 20.0) => inch = true,
+                ('G', 21.0) => inch = false,
+                ('M' | 'G' | 'T', _) => unsupported = true,
+                _ => {}
+            }
+        }
+        // M200 can change E from filament length to volume.
+        if words.contains(&('M', 200.0)) { known_e_units = false; }
+        if unsupported { continue; }
+        let get = |l: char| words.iter().find(|(c, v)| *c == l && v.is_finite()).map(|(_, v)| *v);
         let scale = if inch { 25.4 } else { 1.0 };
-        match cmd.as_str() {
-            "G0" | "G00" | "G1" | "G01" | "G2" | "G02" | "G3" | "G03" => {
-                if (cmd.starts_with("G2") || cmd.starts_with("G3") || cmd == "G02" || cmd == "G03") && !arc_warned {
-                    tp.warnings.push("arcs (G2/G3) are drawn as straight chords".into());
-                    arc_warned = true;
-                }
-                if let Some(f) = get('F') {
-                    feed = f * scale;
-                }
+        if words.iter().any(|(c, _)| *c == 'F') {
+            feed = get('F').unwrap_or(f64::NAN) * scale;
+            speed = if feed > 0.0 { feed / 60.0 } else { f64::NAN };
+        }
+        match block.or(motion) {
+            Some(cmd @ 0..=3) => {
+                motion = Some(cmd);
                 let nx = get('X').map(|v| v * scale).map_or(x, |v| if abs_xyz { v } else { x + v });
                 let ny = get('Y').map(|v| v * scale).map_or(y, |v| if abs_xyz { v } else { y + v });
                 let nz = get('Z').map(|v| v * scale).map_or(z, |v| if abs_xyz { v } else { z + v });
                 let ne = get('E').map(|v| v * scale).map_or(e, |v| if abs_e { v } else { e + v });
                 let de = ne - e;
-                let dist = ((nx - x).powi(2) + (ny - y).powi(2) + (nz - z).powi(2)).sqrt();
+                let start = [x,y,z];
+                let end = [nx,ny,nz];
+                if de < -1e-6 { mark_retraction(&mut tp.layers, cur, &mut pending_retractions, start); }
+                let curved = cmd >= 2;
+                let arc = if curved && words.iter().any(|(c,_)| "XYZIJKR".contains(*c)) {
+                    let offsets = ['I','J','K'].map(|c| get(c).map(|v| v * scale));
+                    let result = arc::Arc::new(start, end, axes, cmd == 2,
+                        offsets, get('R').map(|v| v * scale), absolute_center)
+                        .filter(|_| get('P').unwrap_or(1.0) == 1.0);
+                    if result.is_none() && !arc_warned {
+                        tp.warnings.push("Invalid or unsupported arcs are approximated by endpoint chords".into());
+                        arc_warned = true;
+                    }
+                    result
+                } else { None };
+                let dist = arc.as_ref().map_or_else(|| (nx-x).hypot(ny-y).hypot(nz-z), |a| a.length(start,end));
                 if dist > 0.0 && feed > 0.0 {
                     tp.estimated_s += dist / (feed / 60.0);
                 }
-                let extruding = de > 1e-6 && (nx != x || ny != y);
-                if extruding || (nx != x || ny != y) {
+                let extruding = de > 1e-6;
+                if arc.is_some() || nx != x || ny != y || (curved && nz != z) {
                     // A new layer starts at the first extrusion at a new Z.
                     let need_layer = match cur {
                         None => true,
                         Some(i) => extruding && (tp.layers[i].z as f64 - nz).abs() > 1e-4 && tp.layers[i].extrude_mm > 0.0,
                     };
                     if need_layer {
-                        tp.layers.push(Layer { z: nz as f32, ..Default::default() });
+                        tp.layers.push(Layer { retractions: std::mem::take(&mut pending_retractions), z: nz as f32, ..Default::default() });
                         cur = Some(tp.layers.len() - 1);
                     }
                     let l = &mut tp.layers[cur.expect("set")];
                     if extruding && l.extrude_mm == 0.0 {
                         l.z = nz as f32;
                     }
-                    let seg = [x as f32, y as f32, z as f32, nx as f32, ny as f32, nz as f32];
-                    if extruding {
-                        l.extrude.extend_from_slice(&seg);
+                    let buffer = if extruding {
                         l.extrude_mm += dist;
-                        for (k, v) in [nx, ny, nz, x, y, z].iter().enumerate() {
-                            let a = k % 3;
-                            tp.min[a] = tp.min[a].min(*v as f32);
-                            tp.max[a] = tp.max[a].max(*v as f32);
+                        &mut l.extrude
+                    } else { &mut l.travel };
+                    let flow = if known_e_units && dist > 0.0 {
+                        de * area.unwrap_or(f64::NAN) * speed / dist
+                    } else { f64::NAN };
+                    let mut previous = start.map(|v| v as f32);
+                    let mut emit = |point: [f64; 3]| {
+                        let point = point.map(|v| v as f32);
+                        buffer.extend_from_slice(&previous);
+                        buffer.extend_from_slice(&point);
+                        if extruding {
+                            l.speed.push(speed as f32);
+                            l.flow.push(flow as f32);
+                            for axis in 0..3 {
+                                tp.min[axis] = tp.min[axis].min(previous[axis]).min(point[axis]);
+                                tp.max[axis] = tp.max[axis].max(previous[axis]).max(point[axis]);
+                            }
                         }
-                    } else {
-                        l.travel.extend_from_slice(&seg);
-                    }
+                        previous = point;
+                    };
+                    if let Some(a) = arc { a.vertices(start, end, emit); } else { emit(end); }
                     tp.moves += 1;
                 }
                 if de > 0.0 {
@@ -133,15 +223,11 @@ pub fn parse(text: &str) -> Toolpath {
                 }
                 (x, y, z, e) = (nx, ny, nz, ne);
             }
-            // As in Marlin/Klipper: G90/G91 switch E too; M82/M83 then
-            // override E alone.
-            "G90" => (abs_xyz, abs_e) = (true, true),
-            "G91" => (abs_xyz, abs_e) = (false, false),
-            "M82" => abs_e = true,
-            "M83" => abs_e = false,
-            "G20" => inch = true,
-            "G21" => inch = false,
-            "G92" => {
+            // Parameterized G10 also has coordinate/tool-offset dialects.
+            Some(10) if words.iter().all(|(c, _)| matches!(c, 'N' | 'G')) => {
+                mark_retraction(&mut tp.layers, cur, &mut pending_retractions, [x, y, z]);
+            }
+            Some(92) => {
                 if let Some(v) = get('E') {
                     e = v * scale;
                 }
@@ -155,7 +241,7 @@ pub fn parse(text: &str) -> Toolpath {
                     z = v * scale;
                 }
             }
-            "G28" if words.is_empty() => (x, y, z) = (0.0, 0.0, 0.0),
+            Some(28) if !words.iter().any(|(c,_)| matches!(c, 'X' | 'Y' | 'Z')) => (x, y, z) = (0.0, 0.0, 0.0),
             _ => {}
         }
     }
@@ -186,6 +272,9 @@ pub fn check_bounds(tp: &Toolpath, bed: &Bed) -> Vec<String> {
     }
     if tp.min[1] < lo_y - tol || tp.max[1] > hi_y + tol {
         out.push(format!("Y range {:.1}..{:.1} mm leaves the bed ({lo_y:.0}..{hi_y:.0})", tp.min[1], tp.max[1]));
+    }
+    if tp.min[2] < -tol {
+        out.push(format!("minimum Z {:.1} mm is below the bed", tp.min[2]));
     }
     if tp.max[2] > bed.z + tol {
         out.push(format!("height {:.1} mm exceeds the build height {:.0} mm", tp.max[2], bed.z));

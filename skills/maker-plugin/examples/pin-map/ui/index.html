@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <script src="/_mn/ui.js"></script>
+  <style>
+    body { margin: 0; padding: 10px 12px; font: 13px var(--ui-font); color: var(--fg); background: var(--bg); }
+    h1 { font: 600 13px var(--head-font, var(--ui-font)); margin: 0 0 8px; color: var(--fg-dim); }
+    input { width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 4px 6px; font: inherit; color: var(--fg);
+            background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+    table { border-collapse: collapse; width: 100%; }
+    td, th { border-bottom: 1px solid var(--border); padding: 3px 6px; text-align: left; vertical-align: top; }
+    th { color: var(--fg-dim); font-weight: 600; }
+    td.v { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
+    td.n { font-family: var(--mono); white-space: nowrap; }
+    .note { color: var(--fg-dim); }
+    .err { color: var(--accent-2); }
+  </style>
+</head>
+<body>
+  <h1 id="title">Pin map</h1>
+  <input id="q" placeholder="Filter (for example I2S, SD, BTN)" />
+  <div id="out">Loading…</div>
+  <script>
+    let data = { path: null, rows: [] };
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    function render() {
+      const q = document.getElementById("q").value.trim().toUpperCase();
+      const rows = data.rows.filter((r) => !q || (r.name + " " + r.note).toUpperCase().includes(q));
+      document.getElementById("title").textContent = data.path ? `Pin map · ${data.path}` : "Pin map";
+      document.getElementById("out").innerHTML = !data.path
+        ? `<p class="note">No board.h found in this project.</p>`
+        : `<table><tr><th>Signal</th><th>Value</th><th>Note</th></tr>${rows
+            .map((r) => `<tr><td class="n">${esc(r.name)}</td><td class="v">${esc(r.value)}</td><td class="note">${esc(r.note)}</td></tr>`)
+            .join("")}</table>`;
+    }
+    async function load() {
+      try {
+        data = await mn.call("rows", {});
+        render();
+      } catch (e) {
+        document.getElementById("out").innerHTML = `<p class="err">${esc(e.message)}</p>`;
+      }
+    }
+    document.getElementById("q").addEventListener("input", render);
+    mn.ready(load);
+  </script>
+</body>
+</html>

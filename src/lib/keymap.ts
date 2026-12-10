@@ -20,6 +20,7 @@ export type Action =
   | "files.toggle"
   | "file.new"
   | "project.open"
+  | "project.close"
   | "project.settings"
   | "tasks.open"
   | "serial.toggle"
@@ -35,6 +36,15 @@ export type Action =
   | "notes.open"
   | "backups.open"
   | "chat.open"
+  | "engine.open"
+  | "plugins.open"
+  | "web.open"
+  | "keys.open"
+  | "library.open"
+  | "notes.daily"
+  | "plugins.kill"
+  | "claude.open"
+  | "checks.open"
   | "inventory.open"
   | "transfers.open"
   | "ble.open"
@@ -42,10 +52,33 @@ export type Action =
   | "projvault.open"
   | "boards.open"
   | "boxstudio.open"
+  | "design.open"
   | "slicer.open"
   | "ai.cocreation"
   | "ai.autocomplete"
   | "secure.panic"
+  | "design.next"
+  | "plans.open"
+  | "aicontrols.open"
+  | "runs.open"
+  | "flows.open"
+  | "assistant.open"
+  | "agent.open"
+  | "uibuilder.open"
+  | "circuit.open"
+  | "squirrel.open"
+  | "wiki.open"
+  | "wiki.search"
+  | "wiki.graph"
+  | "wiki.health"
+  | "wiki.sources"
+  | "wiki.offline"
+  | "wiki.context"
+  | "wiki.related"
+  | "wiki.new"
+  | "wiki.promote"
+  | "wiki.toc"
+  | "voice.conversation"
   | `desktop.${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 /** Key strings: modifiers in the order Ctrl+Alt+Shift+Meta, then the key. */
@@ -64,6 +97,7 @@ export const DEFAULT_KEYMAP: Record<Action, string> = {
   "files.toggle": "Ctrl+K E",
   "file.new": "Ctrl+K N",
   "project.open": "Ctrl+K O",
+  "project.close": "Ctrl+K Shift+W",
   "project.settings": "Ctrl+K S",
   "tasks.open": "Ctrl+K T",
   "serial.toggle": "Ctrl+K M",
@@ -79,6 +113,23 @@ export const DEFAULT_KEYMAP: Record<Action, string> = {
   "notes.open": "Ctrl+K Q",
   "backups.open": "Ctrl+K H",
   "chat.open": "Ctrl+K A",
+  // Built-in local model engine (llama-server + GGUF catalog).
+  "engine.open": "Ctrl+K ;",
+  // Plugins: review, approve, dev mode (ADR 0026).
+  "plugins.open": "Ctrl+K '",
+  // Web search, reader and private downloads (ADR 0027). "[" sits beside "'" and ";".
+  "web.open": "Ctrl+K [",
+  // Keys, signing, encryption and code-protected sharing (ADR 0028). "]" pairs with "[".
+  "keys.open": "Ctrl+K ]",
+  // Library: CAD parts, code snippets and packages, note templates (ADR 0029).
+  "library.open": "Ctrl+K =",
+  // Today's daily note, created from the daily template the first time.
+  "notes.daily": "Ctrl+K -",
+  "plugins.kill": "Ctrl+Alt+Shift+K",
+  // Every Ctrl+K letter is taken; "," sits beside "." and needs no Shift.
+  "claude.open": "Ctrl+K ,",
+  // Project checks (type check, tests, lints). "/" is the remaining key of the ", . /" row.
+  "checks.open": "Ctrl+K /",
   "inventory.open": "Ctrl+K Y",
   "transfers.open": "Ctrl+K X",
   "ble.open": "Ctrl+Shift+E",
@@ -96,6 +147,40 @@ export const DEFAULT_KEYMAP: Record<Action, string> = {
   "ai.autocomplete": "Ctrl+Shift+M",
   // Panic switch (AUDIT.md #12): zero all keys, close decrypted notes.
   "secure.panic": "Ctrl+Alt+Shift+Z",
+  // Every Ctrl+K letter is taken; "." is free and easy to repeat.
+  "design.next": "Ctrl+K .",
+  // Every Ctrl+K key is taken: newer tools use Ctrl+Alt chords (Ctrl+Alt+T,
+  // Ctrl+Alt+L and Ctrl+Alt+Delete are left to the desktop).
+  // Plan board shared with the AI (kanban, mind map, whiteboard).
+  "plans.open": "Ctrl+Alt+B",
+  // AI controls: tool modes, guard, what the AI would see.
+  "aicontrols.open": "Ctrl+Alt+A",
+  // Runs (checked steps), the assistant column, the Antigravity agent column.
+  "runs.open": "Ctrl+Alt+E",
+  "flows.open": "Ctrl+Alt+M",
+  "assistant.open": "Ctrl+Alt+J",
+  "agent.open": "Ctrl+Alt+Q",
+  "uibuilder.open": "Ctrl+Alt+U",
+  "circuit.open": "Ctrl+Alt+L",
+  "squirrel.open": "Ctrl+Alt+Y",
+  // BLADE design workspace (docs/cad-design.md).
+  "design.open": "Ctrl+Alt+D",
+  // Wiki (src/lib/wiki/commands.ts). Search is Ctrl+Alt+F, not the suggested
+  // Ctrl+Shift+F (reserved by AUDIT.md). Rename (Shift+F2) stays inside the column.
+  "wiki.open": "Ctrl+Alt+W",
+  "wiki.search": "Ctrl+Alt+F",
+  "wiki.graph": "Ctrl+Alt+G",
+  "wiki.health": "Ctrl+Alt+H",
+  "wiki.sources": "Ctrl+Alt+S",
+  "wiki.offline": "Ctrl+Alt+O",
+  "wiki.context": "Ctrl+Alt+C",
+  "wiki.related": "Ctrl+Alt+R",
+  "wiki.new": "Ctrl+Alt+N",
+  "wiki.promote": "Ctrl+Alt+P",
+  "wiki.toc": "Ctrl+Alt+I",
+  // Start or stop a hands-free voice conversation with Blade. Ctrl+Alt+T is
+  // left to the desktop (terminal), so "K" for "talk".
+  "voice.conversation": "Ctrl+Alt+K",
   "desktop.1": "Ctrl+K 1",
   "desktop.2": "Ctrl+K 2",
   "desktop.3": "Ctrl+K 3",

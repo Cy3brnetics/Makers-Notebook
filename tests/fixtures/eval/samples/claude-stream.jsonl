@@ -1,0 +1,5 @@
+{"type": "system", "subtype": "init"}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_01", "name": "Read", "input": {"file_path": "/work/a.txt"}}]}}
+{"type": "user", "message": {"content": [{"tool_use_id": "toolu_01", "type": "tool_result", "content": "1\thello world\n"}]}}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "hello world"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "duration_ms": 3586, "result": "hello world", "total_cost_usd": 0.0009665100000000001, "usage": {"input_tokens": 4, "cache_creation_input_tokens": 4100, "cache_read_input_tokens": 3911, "output_tokens": 214}}

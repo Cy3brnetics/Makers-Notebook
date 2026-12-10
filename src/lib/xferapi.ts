@@ -100,6 +100,20 @@ export function duration(s: number | null | undefined): string {
   return h ? `${h} h ${m} min` : `${m} min`;
 }
 
+/** The slicer header of a G-code file as label/value rows; fields the slicer did not write are left out. */
+export function summaryRows(s: GcodeSummary): [string, string][] {
+  const rows: [string, string][] = [];
+  const num = (n: number) => Number(n.toPrecision(4)).toString();
+  if (s.slicer) rows.push(["slicer", s.slicer]);
+  if (s.print_time_s != null) rows.push(["print time", duration(s.print_time_s)]);
+  const fil = [s.filament_mm != null ? `${(s.filament_mm / 1000).toFixed(2)} m` : null, s.filament_g != null ? `${num(s.filament_g)} g` : null].filter(Boolean);
+  if (fil.length) rows.push(["filament", fil.join(" · ")]);
+  if (s.layers != null) rows.push(["layers", s.layer_height != null ? `${s.layers} × ${num(s.layer_height)} mm` : String(s.layers)]);
+  if (s.nozzle_temp != null || s.bed_temp != null) rows.push(["temperatures", `${s.nozzle_temp ?? "?"} / ${s.bed_temp ?? "?"} °C`]);
+  if (s.material) rows.push(["material", s.material]);
+  return rows;
+}
+
 /** Model files a slicer opens. */
 export function sliceable(path: string): boolean {
   return /\.(stl|3mf|obj|step|stp|amf)$/i.test(path);

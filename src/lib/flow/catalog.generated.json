@@ -1,0 +1,1580 @@
+{
+  "schema_version": 1,
+  "capabilities": [
+    { "about": "call gateway tools of that group (approval rules still apply)", "form": "tools.<group>" },
+    { "about": "call state-changing tools of that group when a trigger started the run", "form": "unattended.<group>" },
+    { "about": "start by itself when its triggers fire", "form": "triggers" },
+    { "about": "listen for its webhook on 127.0.0.1", "form": "webhook" },
+    { "about": "call local models", "form": "ai.local" },
+    { "about": "call paid models within the cost limit", "form": "ai.paid" },
+    { "about": "hand work to other agents", "form": "delegate" },
+    { "about": "run sandboxed scripts", "form": "script" }
+  ],
+  "limits": {
+    "max_cost_usd": 0.0,
+    "max_iterations": 10,
+    "max_model_calls": 40,
+    "max_node_runs": 1000,
+    "max_runtime_ms": 600000,
+    "max_tokens": 200000
+  },
+  "nodes": [
+    {
+      "about": "Starts when you press Run. Edit the test payload in the run bar.",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        { "about": "Default payload for Run", "default": {}, "kind": "json", "name": "payload", "required": false }
+      ],
+      "sample": {},
+      "timeout_ms": 0,
+      "title": "Manual",
+      "type": "trigger.manual"
+    },
+    {
+      "about": "Starts when a project file matching the glob is saved or changed.",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        {
+          "about": "Project-relative glob, e.g. src/**/*.cpp",
+          "default": "**/*",
+          "kind": "glob",
+          "name": "glob",
+          "required": true
+        },
+        {
+          "about": "save = on_file_save, change = on_file_edit",
+          "default": "save",
+          "kind": "enum",
+          "name": "events",
+          "options": ["save", "change", "both"],
+          "required": false
+        },
+        {
+          "about": "A burst of saves becomes one run",
+          "default": 2000,
+          "kind": "int",
+          "max": 600000.0,
+          "min": 0.0,
+          "name": "debounce_ms",
+          "required": false
+        }
+      ],
+      "sample": { "event": "save", "path": "src/main.cpp" },
+      "timeout_ms": 0,
+      "title": "File saved / changed",
+      "type": "trigger.file"
+    },
+    {
+      "about": "Starts when a build finishes (on_compile_success / on_compile_error).",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        {
+          "about": "Which outcome starts the flow",
+          "default": "failed",
+          "kind": "enum",
+          "name": "on",
+          "options": ["failed", "succeeded", "finished"],
+          "required": false
+        }
+      ],
+      "sample": { "errors": 2, "first_error": "src/main.cpp:12: error: expected ';' before '}' token", "ok": false },
+      "timeout_ms": 0,
+      "title": "Build finished",
+      "type": "trigger.build"
+    },
+    {
+      "about": "Starts when a project check (Checks column) finishes.",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        { "about": "Check id (empty = any)", "default": "", "kind": "text", "name": "check", "required": false },
+        {
+          "about": "Which outcome starts the flow",
+          "default": "failed",
+          "kind": "enum",
+          "name": "on",
+          "options": ["failed", "passed", "finished"],
+          "required": false
+        }
+      ],
+      "sample": {
+        "check": "build",
+        "duration_ms": 5400,
+        "errors": 2,
+        "failed": 1,
+        "ok": false,
+        "passed": 0,
+        "status": "failed",
+        "warnings": 0
+      },
+      "timeout_ms": 0,
+      "title": "Check finished",
+      "type": "trigger.check"
+    },
+    {
+      "about": "Starts on a cron schedule, in local time: minute hour day month weekday, or @hourly / @daily / @weekly.",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        {
+          "about": "e.g. 0 2 * * * = every night at 02:00",
+          "default": "0 2 * * *",
+          "kind": "cron",
+          "name": "cron",
+          "required": true
+        }
+      ],
+      "sample": { "at": "2026-11-20T02:00:00" },
+      "timeout_ms": 0,
+      "title": "Schedule",
+      "type": "trigger.schedule"
+    },
+    {
+      "about": "Starts on a POST to the flows webhook listener (127.0.0.1 only; the URL comes with the token). Off until you grant `webhook`; needs the token as Bearer; rate-limited. Inventory API hooks are not this trigger: use a Bus event on on_webhook_receive.",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "triggers, webhook",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        {
+          "about": "Hash of the secret token (generate it in the inspector)",
+          "default": "",
+          "kind": "secret",
+          "name": "token_sha256",
+          "required": false
+        },
+        {
+          "about": "Requests allowed per minute",
+          "default": 6,
+          "kind": "int",
+          "max": 120.0,
+          "min": 1.0,
+          "name": "rate_per_minute",
+          "required": false
+        }
+      ],
+      "sample": { "plan": "bench", "title": "Order more flux" },
+      "timeout_ms": 0,
+      "title": "Webhook (local)",
+      "type": "trigger.webhook"
+    },
+    {
+      "about": "Starts when a line from the serial monitor matches the regex. Named groups are passed on; each match is also published as on_serial_regex.",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        {
+          "about": "Regex; (?P<name>…) groups become payload.groups",
+          "default": "(?i)error|panic|brownout",
+          "kind": "regex",
+          "name": "pattern",
+          "required": true
+        },
+        { "about": "Port (empty = any)", "default": "", "kind": "text", "name": "port", "required": false },
+        {
+          "about": "Repeated matches inside this window become one run",
+          "default": 1000,
+          "kind": "int",
+          "max": 600000.0,
+          "min": 0.0,
+          "name": "debounce_ms",
+          "required": false
+        }
+      ],
+      "sample": { "groups": {}, "line": "E (1234) Brownout detector was triggered", "port": "/dev/ttyUSB0" },
+      "timeout_ms": 0,
+      "title": "Serial line matches",
+      "type": "trigger.serial"
+    },
+    {
+      "about": "Starts when a plan step becomes ready to work on.",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        { "about": "Plan id (empty = any)", "default": "", "kind": "text", "name": "plan", "required": false },
+        {
+          "about": "Whose steps",
+          "default": "ai",
+          "kind": "enum",
+          "name": "owner",
+          "options": ["ai", "human", "any"],
+          "required": false
+        }
+      ],
+      "sample": { "owner": "ai", "plan": "servo-gripper", "step": 2, "title": "Write PWM driver" },
+      "timeout_ms": 0,
+      "title": "Plan step ready",
+      "type": "trigger.plan_step"
+    },
+    {
+      "about": "Starts on an observation from the workshop assistant (only sources you enabled there).",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        {
+          "about": "Observation key (empty = any)",
+          "default": "build.failed",
+          "kind": "text",
+          "name": "kind",
+          "required": false
+        },
+        {
+          "about": "Ignore anything less urgent",
+          "default": "normal",
+          "kind": "enum",
+          "name": "min_urgency",
+          "options": ["low", "normal", "high", "critical"],
+          "required": false
+        }
+      ],
+      "sample": {
+        "key": "build.failed",
+        "subject": "firmware",
+        "summary": "Build failed: 2 errors",
+        "urgency": "normal"
+      },
+      "timeout_ms": 0,
+      "title": "Assistant observation",
+      "type": "trigger.assistant"
+    },
+    {
+      "about": "Starts on any event-bus topic (print finished, low stock, …), with an optional filter.",
+      "block": "hat",
+      "category": "trigger",
+      "container": false,
+      "hidden": false,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "The event payload", "name": "out", "type": "event" }],
+      "params": [
+        { "about": "Event-bus topic", "default": "on_print_finish", "kind": "topic", "name": "topic", "required": true },
+        {
+          "about": "Only when this is true, e.g. msg.secs > 60",
+          "default": "",
+          "kind": "expr",
+          "name": "filter",
+          "required": false
+        }
+      ],
+      "sample": { "secs": 3600 },
+      "timeout_ms": 0,
+      "title": "Bus event",
+      "type": "trigger.event"
+    },
+    {
+      "about": "One contract-checked model call: a role, an objective and an output shape. The output is checked by code before it moves on.",
+      "block": "stack",
+      "category": "ai",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "ai.local or ai.paid (by tier)",
+      "outputs": [{ "about": "{ ok, text, output, problems }", "name": "out", "type": "result" }],
+      "params": [
+        {
+          "about": "Who the model plays in this step",
+          "default": "worker",
+          "kind": "enum",
+          "name": "role",
+          "options": ["worker", "planner", "explainer", "fixer", "critic", "summarizer", "classifier"],
+          "required": false
+        },
+        {
+          "about": "What this step must achieve, in one or two sentences",
+          "default": "",
+          "kind": "long_text",
+          "name": "objective",
+          "required": true
+        },
+        {
+          "about": "Named inputs (templates)",
+          "default": { "input": "{{ msg }}" },
+          "kind": "map",
+          "name": "inputs",
+          "required": false
+        },
+        {
+          "about": "Output shape",
+          "default": "text",
+          "kind": "enum",
+          "name": "output",
+          "options": ["text", "json", "choice", "outline", "edit"],
+          "required": false
+        },
+        {
+          "about": "JSON schema when output = json",
+          "default": {},
+          "kind": "json",
+          "name": "schema",
+          "required": false
+        },
+        { "about": "Options when output = choice", "default": [], "kind": "list", "name": "choices", "required": false },
+        {
+          "about": "Word cap for text output",
+          "default": 200,
+          "kind": "int",
+          "max": 4000.0,
+          "min": 1.0,
+          "name": "max_words",
+          "required": false
+        },
+        {
+          "about": "local = your own models (ai.local); paid = cloud models (ai.paid, within the cost limit)",
+          "default": "local",
+          "kind": "enum",
+          "name": "tier",
+          "options": ["local", "paid"],
+          "required": false
+        },
+        {
+          "about": "Model name (empty = the default for the tier)",
+          "default": "",
+          "kind": "text",
+          "name": "model",
+          "required": false
+        },
+        {
+          "about": "Stop waiting for this node after this long (ms)",
+          "default": 300000,
+          "kind": "int",
+          "max": 86400000.0,
+          "min": 10.0,
+          "name": "timeout_ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 300000,
+      "title": "Model step",
+      "type": "ai.model"
+    },
+    {
+      "about": "Runs an mn-loop recipe (fix a build error, small feature, research, …): short checked steps, hard limits, honest stops.",
+      "block": "stack",
+      "category": "ai",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "ai.local or ai.paid (by tier), and the tool groups the recipe uses",
+      "outputs": [
+        { "about": "{ ok, stop, summary, progress, changed_files, output }", "name": "out", "type": "result" }
+      ],
+      "params": [
+        {
+          "about": "Which recipe",
+          "default": "answer",
+          "kind": "enum",
+          "name": "recipe",
+          "options": [
+            "answer",
+            "fix_build_error",
+            "implement_small_feature",
+            "answer_from_project",
+            "cad_change",
+            "research_web",
+            "write_note",
+            "plan_project",
+            "sweep"
+          ],
+          "required": true
+        },
+        {
+          "about": "Recipe inputs (templates), e.g. check = build",
+          "default": {},
+          "kind": "map",
+          "name": "job",
+          "required": false
+        },
+        {
+          "about": "local = your own models (ai.local); paid = cloud models (ai.paid, within the cost limit)",
+          "default": "local",
+          "kind": "enum",
+          "name": "tier",
+          "options": ["local", "paid"],
+          "required": false
+        },
+        {
+          "about": "Model name (empty = the default for the tier)",
+          "default": "",
+          "kind": "text",
+          "name": "model",
+          "required": false
+        },
+        {
+          "about": "Cap for this loop (0 = what is left of the flow budget)",
+          "default": 0,
+          "kind": "int",
+          "max": 1000.0,
+          "min": 0.0,
+          "name": "max_model_calls",
+          "required": false
+        },
+        {
+          "about": "Stop waiting for this node after this long (ms)",
+          "default": 1800000,
+          "kind": "int",
+          "max": 86400000.0,
+          "min": 10.0,
+          "name": "timeout_ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 1800000,
+      "title": "Loop recipe",
+      "type": "ai.loop"
+    },
+    {
+      "about": "Finds one small problem (an error, a warning, a failing test, a TODO), fixes just that, and keeps the fix only if the checks are no worse. Repeat it in a loop, or give it more passes; it stops when passes stop helping.",
+      "block": "stack",
+      "category": "ai",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "ai.local, tools.code / files / project_write",
+      "outputs": [
+        {
+          "about": "{ ok, found, fixed, leftovers, summary, progress, changed_files, output }",
+          "name": "out",
+          "type": "result"
+        }
+      ],
+      "params": [
+        {
+          "about": "Files, folders or globs to look at (empty = the whole project)",
+          "default": [],
+          "kind": "list",
+          "name": "scope",
+          "required": false
+        },
+        {
+          "about": "Check ids that run on every scan; a fix must leave each no worse",
+          "default": ["build"],
+          "kind": "list",
+          "name": "checks",
+          "required": false
+        },
+        {
+          "about": "What counts as a small thing (any = all finders in priority order)",
+          "default": "any",
+          "kind": "enum",
+          "name": "look_for",
+          "options": ["any", "errors", "warnings", "tests", "todos", "markdown"],
+          "required": false
+        },
+        {
+          "about": "Passes inside this node (1 = find one, fix one)",
+          "default": 1,
+          "kind": "int",
+          "max": 50.0,
+          "min": 1.0,
+          "name": "max_passes",
+          "required": false
+        },
+        {
+          "about": "Stop after this many passes without improvement",
+          "default": 2,
+          "kind": "int",
+          "max": 20.0,
+          "min": 1.0,
+          "name": "stale_passes",
+          "required": false
+        },
+        {
+          "about": "Globs whose content must never go to a cloud model",
+          "default": [],
+          "kind": "list",
+          "name": "local_only",
+          "required": false
+        },
+        {
+          "about": "local = your own models (ai.local); paid = cloud models (ai.paid, within the cost limit)",
+          "default": "local",
+          "kind": "enum",
+          "name": "tier",
+          "options": ["local", "paid"],
+          "required": false
+        },
+        {
+          "about": "Model name (empty = the default for the tier)",
+          "default": "",
+          "kind": "text",
+          "name": "model",
+          "required": false
+        },
+        {
+          "about": "Stop waiting for this node after this long (ms)",
+          "default": 1800000,
+          "kind": "int",
+          "max": 86400000.0,
+          "min": 10.0,
+          "name": "timeout_ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 1800000,
+      "title": "Sweep: find one, fix one",
+      "type": "ai.sweep"
+    },
+    {
+      "about": "Hands what the local models could not fix to a paid model: the same find-fix-verify passes over the leftovers, within the cost limit.",
+      "block": "stack",
+      "category": "ai",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "ai.paid, a cost limit above $0",
+      "outputs": [
+        { "about": "{ ok, stop, summary, progress, changed_files, output }", "name": "out", "type": "result" }
+      ],
+      "params": [
+        {
+          "about": "The leftovers: findings { path, line, rule, message } or lines like path:line: message",
+          "default": "{{ msg.leftovers }}",
+          "kind": "template",
+          "name": "leftovers",
+          "required": false
+        },
+        {
+          "about": "Check ids that must stay no worse",
+          "default": ["build"],
+          "kind": "list",
+          "name": "checks",
+          "required": false
+        },
+        {
+          "about": "Files, folders or globs it may change (empty = the whole project)",
+          "default": [],
+          "kind": "list",
+          "name": "scope",
+          "required": false
+        },
+        {
+          "about": "Most passes",
+          "default": 8,
+          "kind": "int",
+          "max": 50.0,
+          "min": 1.0,
+          "name": "max_passes",
+          "required": false
+        },
+        {
+          "about": "Model name (empty = the default for the tier)",
+          "default": "",
+          "kind": "text",
+          "name": "model",
+          "required": false
+        },
+        {
+          "about": "Cap for this step (the flow limit still applies)",
+          "default": 0.5,
+          "kind": "number",
+          "max": 50.0,
+          "min": 0.0,
+          "name": "max_cost_usd",
+          "required": false
+        },
+        {
+          "about": "Stop waiting for this node after this long (ms)",
+          "default": 1800000,
+          "kind": "int",
+          "max": 86400000.0,
+          "min": 10.0,
+          "name": "timeout_ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 1800000,
+      "title": "Cleanup (paid tier)",
+      "type": "ai.cleanup"
+    },
+    {
+      "about": "Hands one self-contained task to a sub-agent on another model of your pool (the chat's delegate rules: policy, approvals, read-only tools) and waits for its short result.",
+      "block": "stack",
+      "category": "ai",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "delegate",
+      "outputs": [
+        {
+          "about": "{ ok, stop, summary, output, model } (output = the sub-agent's folded answer)",
+          "name": "out",
+          "type": "result"
+        }
+      ],
+      "params": [
+        { "about": "The task, with context", "default": "", "kind": "template", "name": "task", "required": true },
+        {
+          "about": "Which kind of model (auto = the delegate policy picks a stronger one)",
+          "default": "auto",
+          "kind": "enum",
+          "name": "to",
+          "options": ["auto", "local", "cluster", "cloud"],
+          "required": false
+        },
+        {
+          "about": "A pool model by name (wins over to)",
+          "default": "",
+          "kind": "text",
+          "name": "model",
+          "required": false
+        },
+        {
+          "about": "Project files the sub-agent gets as context",
+          "default": [],
+          "kind": "list",
+          "name": "scope",
+          "required": false
+        },
+        {
+          "about": "Stop waiting for this node after this long (ms)",
+          "default": 3600000,
+          "kind": "int",
+          "max": 86400000.0,
+          "min": 10.0,
+          "name": "timeout_ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 3600000,
+      "title": "Delegate",
+      "type": "ai.delegate"
+    },
+    {
+      "about": "Sorts a request by kind and difficulty with the hard-coded router (no model call): easy work stays local, hard work goes to escalate.",
+      "block": "if_else",
+      "category": "ai",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [
+        { "about": "Small enough for a local model", "name": "local", "type": "any" },
+        { "about": "Needs a bigger model", "name": "escalate", "type": "any" }
+      ],
+      "params": [
+        { "about": "Text to classify", "default": "{{ msg }}", "kind": "template", "name": "text", "required": false },
+        {
+          "about": "Difficulty that goes to escalate",
+          "default": "hard",
+          "kind": "enum",
+          "name": "escalate_at",
+          "options": ["medium", "hard"],
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Classify / route",
+      "type": "ai.route"
+    },
+    {
+      "about": "Calls a gateway tool with arguments mapped from the message. The guard, your tool modes and approvals still apply.",
+      "block": "stack",
+      "category": "tool",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "tools.<group of the tool>",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        { "about": "Tool name", "default": "", "kind": "tool", "name": "tool", "required": true },
+        {
+          "about": "Arguments (templates), e.g. path = {{ msg.path }}",
+          "default": {},
+          "kind": "map",
+          "name": "args",
+          "required": false
+        },
+        {
+          "about": "Stop waiting for this node after this long (ms)",
+          "default": 120000,
+          "kind": "int",
+          "max": 86400000.0,
+          "min": 10.0,
+          "name": "timeout_ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 120000,
+      "title": "Tool",
+      "type": "tool.call"
+    },
+    {
+      "about": "Sends the message to then or else.",
+      "block": "if_else",
+      "category": "logic",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [
+        { "about": "When true", "name": "then", "type": "any" },
+        { "about": "When false", "name": "else", "type": "any" }
+      ],
+      "params": [
+        {
+          "about": "e.g. msg.status == 'passed'",
+          "default": "msg",
+          "kind": "expr",
+          "name": "condition",
+          "required": true
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "If",
+      "type": "logic.if"
+    },
+    {
+      "about": "Sends the message to the output named after the matching case, or default.",
+      "block": "switch",
+      "category": "logic",
+      "container": false,
+      "dynamic_outputs": "cases",
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "No case matched", "name": "default", "type": "any" }],
+      "params": [
+        { "about": "Value to compare", "default": "msg", "kind": "expr", "name": "value", "required": true },
+        { "about": "One output per case", "default": ["a", "b"], "kind": "list", "name": "cases", "required": false }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Switch",
+      "type": "logic.switch"
+    },
+    {
+      "about": "Runs its body once per item, one at a time, and collects what reaches next.",
+      "block": "c",
+      "category": "logic",
+      "container": true,
+      "hidden": false,
+      "inputs": [
+        { "about": "The list", "name": "in", "type": "list" },
+        { "about": "End of the body: the item's result", "loop_back": true, "name": "next", "type": "any" }
+      ],
+      "needs": "",
+      "outputs": [
+        { "about": "Each item", "name": "body", "type": "any" },
+        { "about": "The collected results", "name": "done", "type": "list" }
+      ],
+      "params": [
+        { "about": "A list, e.g. msg.files", "default": "msg", "kind": "expr", "name": "items", "required": true },
+        {
+          "about": "More items than this is an error",
+          "default": 100,
+          "kind": "int",
+          "max": 10000.0,
+          "min": 1.0,
+          "name": "max_items",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "For each",
+      "type": "logic.for_each"
+    },
+    {
+      "about": "Repeats its body, feeding each result into the next round, until the condition holds, nothing changes, or the limit.",
+      "block": "c",
+      "category": "logic",
+      "container": true,
+      "hidden": false,
+      "inputs": [
+        { "about": "First input", "name": "in", "type": "any" },
+        { "about": "End of the body: the round's result", "loop_back": true, "name": "next", "type": "any" }
+      ],
+      "needs": "",
+      "outputs": [
+        { "about": "Each round", "name": "body", "type": "any" },
+        { "about": "{ value, iterations, stopped }", "name": "done", "type": "object" }
+      ],
+      "params": [
+        {
+          "about": "Checked on each round's result",
+          "default": "msg.done",
+          "kind": "expr",
+          "name": "until",
+          "required": true
+        },
+        {
+          "about": "Hard limit (the flow limit also applies)",
+          "default": 5,
+          "kind": "int",
+          "max": 1000.0,
+          "min": 1.0,
+          "name": "max_iterations",
+          "required": false
+        },
+        {
+          "about": "Stop after this many rounds with an unchanged result (0 = off)",
+          "default": 2,
+          "kind": "int",
+          "max": 100.0,
+          "min": 0.0,
+          "name": "stop_when_unchanged",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Loop until",
+      "type": "logic.loop_until"
+    },
+    {
+      "about": "Waits, then passes the message on.",
+      "block": "stack",
+      "category": "logic",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        {
+          "about": "Milliseconds",
+          "default": 1000,
+          "kind": "int",
+          "max": 86400000.0,
+          "min": 0.0,
+          "name": "ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Wait",
+      "type": "logic.wait"
+    },
+    {
+      "about": "any: passes every message on. all: waits for one message on each connected input, then sends { in1, in2, in3 }.",
+      "block": "stack",
+      "category": "logic",
+      "container": false,
+      "hidden": false,
+      "inputs": [
+        { "about": "Input 1", "name": "in1", "type": "any" },
+        { "about": "Input 2", "name": "in2", "type": "any" },
+        { "about": "Input 3", "name": "in3", "type": "any" }
+      ],
+      "needs": "",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        {
+          "about": "Pass through or join",
+          "default": "any",
+          "kind": "enum",
+          "name": "mode",
+          "options": ["any", "all"],
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Merge / join",
+      "type": "logic.merge"
+    },
+    {
+      "about": "Lets at most N messages per minute through; the rest wait (delay) or are dropped. A hard-logic guard in front of tools.",
+      "block": "stack",
+      "category": "logic",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        {
+          "about": "Messages per minute",
+          "default": 6,
+          "kind": "number",
+          "max": 6000.0,
+          "min": 0.01,
+          "name": "per_minute",
+          "required": false
+        },
+        {
+          "about": "What happens to the excess",
+          "default": "delay",
+          "kind": "enum",
+          "name": "mode",
+          "options": ["delay", "drop"],
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Rate limit",
+      "type": "logic.rate_limit"
+    },
+    {
+      "about": "Runs its body; on an error waits and runs it again, longer each time, up to the attempt limit.",
+      "block": "c",
+      "category": "logic",
+      "container": true,
+      "hidden": false,
+      "inputs": [
+        { "about": "Input", "name": "in", "type": "any" },
+        { "about": "End of the body: the result", "loop_back": true, "name": "next", "type": "any" }
+      ],
+      "needs": "",
+      "outputs": [
+        { "about": "Each attempt", "name": "body", "type": "any" },
+        { "about": "The result", "name": "done", "type": "any" },
+        { "about": "{ error, node, attempts, value }", "name": "failed", "type": "object" }
+      ],
+      "params": [
+        {
+          "about": "Attempts in total",
+          "default": 3,
+          "kind": "int",
+          "max": 20.0,
+          "min": 1.0,
+          "name": "max_attempts",
+          "required": false
+        },
+        {
+          "about": "Wait before the 2nd attempt",
+          "default": 1000,
+          "kind": "int",
+          "max": 3600000.0,
+          "min": 0.0,
+          "name": "backoff_ms",
+          "required": false
+        },
+        {
+          "about": "Each wait is this much longer",
+          "default": 2.0,
+          "kind": "number",
+          "max": 10.0,
+          "min": 1.0,
+          "name": "factor",
+          "required": false
+        },
+        {
+          "about": "Longest wait",
+          "default": 60000,
+          "kind": "int",
+          "max": 3600000.0,
+          "min": 0.0,
+          "name": "max_backoff_ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Retry with backoff",
+      "type": "logic.retry"
+    },
+    {
+      "about": "Runs its body; an error anywhere inside stops the body and goes to catch.",
+      "block": "c",
+      "category": "logic",
+      "container": true,
+      "hidden": false,
+      "inputs": [
+        { "about": "Input", "name": "in", "type": "any" },
+        { "about": "End of the body: the result", "loop_back": true, "name": "next", "type": "any" }
+      ],
+      "needs": "",
+      "outputs": [
+        { "about": "The body", "name": "body", "type": "any" },
+        { "about": "The result", "name": "done", "type": "any" },
+        { "about": "{ error, node, value }", "name": "catch", "type": "object" }
+      ],
+      "params": [],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Try / catch",
+      "type": "logic.try"
+    },
+    {
+      "about": "Ends the run here with a message.",
+      "block": "cap",
+      "category": "logic",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [],
+      "params": [
+        {
+          "about": "How the run ends",
+          "default": "done",
+          "kind": "enum",
+          "name": "status",
+          "options": ["done", "failed"],
+          "required": false
+        },
+        {
+          "about": "Shown in the run history",
+          "default": "stopped",
+          "kind": "template",
+          "name": "message",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Stop",
+      "type": "logic.stop"
+    },
+    {
+      "about": "Adds fields to the message (templates) and sets run variables (vars.x).",
+      "block": "stack",
+      "category": "data",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        { "about": "Message fields", "default": {}, "kind": "map", "name": "fields", "required": false },
+        { "about": "Run variables", "default": {}, "kind": "map", "name": "vars", "required": false }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Set fields",
+      "type": "data.set"
+    },
+    {
+      "about": "Builds text from a template.",
+      "block": "stack",
+      "category": "data",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "The text", "name": "out", "type": "text" }],
+      "params": [
+        {
+          "about": "Text with {{ expr }} holes",
+          "default": "",
+          "kind": "long_text",
+          "name": "template",
+          "required": true
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Template",
+      "type": "data.template"
+    },
+    {
+      "about": "Picks a value: msg.errors[0].file, $.items[*].name.",
+      "block": "stack",
+      "category": "data",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        { "about": "Path", "default": "msg", "kind": "text", "name": "path", "required": true },
+        {
+          "about": "Missing value is an error",
+          "default": false,
+          "kind": "bool",
+          "name": "required",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "JSON path pick",
+      "type": "data.pick"
+    },
+    {
+      "about": "Extracts with a regex: { matched, match, groups } (or a list with all).",
+      "block": "stack",
+      "category": "data",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "{ matched, match, groups }", "name": "out", "type": "object" }],
+      "params": [
+        { "about": "Text to search", "default": "{{ msg }}", "kind": "template", "name": "text", "required": false },
+        {
+          "about": "Regex with optional (?P<name>…) groups",
+          "default": "",
+          "kind": "regex",
+          "name": "pattern",
+          "required": true
+        },
+        { "about": "Every match", "default": false, "kind": "bool", "name": "all", "required": false }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Regex extract",
+      "type": "data.regex"
+    },
+    {
+      "about": "Evaluates an expression (no code, no host access). With target, writes it into that message field.",
+      "block": "stack",
+      "category": "data",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        { "about": "e.g. len(msg.errors) > 0", "default": "", "kind": "expr", "name": "expr", "required": true },
+        {
+          "about": "Field to write (empty = the value is the message)",
+          "default": "",
+          "kind": "text",
+          "name": "target",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Compute",
+      "type": "data.compute"
+    },
+    {
+      "about": "Asks you to approve, and pauses the run until you answer (unattended runs wait for you).",
+      "block": "if_else",
+      "category": "human",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [
+        { "about": "You said yes", "name": "approved", "type": "any" },
+        { "about": "You said no (or it timed out)", "name": "denied", "type": "any" }
+      ],
+      "params": [
+        { "about": "The question", "default": "Continue?", "kind": "template", "name": "title", "required": true },
+        { "about": "What will happen", "default": "", "kind": "template", "name": "detail", "required": false },
+        {
+          "about": "Deny after this many minutes (0 = wait)",
+          "default": 0,
+          "kind": "int",
+          "max": 10080.0,
+          "min": 0.0,
+          "name": "timeout_min",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Approval",
+      "type": "human.approval"
+    },
+    {
+      "about": "Asks you a question; your answer is added to the message as answer.",
+      "block": "stack",
+      "category": "human",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "The message with answer", "name": "answer", "type": "object" }],
+      "params": [
+        { "about": "The question", "default": "?", "kind": "template", "name": "question", "required": true },
+        {
+          "about": "Offered answers (empty = free text)",
+          "default": [],
+          "kind": "list",
+          "name": "choices",
+          "required": false
+        },
+        { "about": "Used when it times out", "default": "", "kind": "text", "name": "default", "required": false },
+        {
+          "about": "Give up after this many minutes (0 = wait)",
+          "default": 0,
+          "kind": "int",
+          "max": 10080.0,
+          "min": 0.0,
+          "name": "timeout_min",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Ask",
+      "type": "human.ask"
+    },
+    {
+      "about": "Shows you a notification and passes the message on.",
+      "block": "stack",
+      "category": "human",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        { "about": "Title", "default": "{{ msg }}", "kind": "template", "name": "title", "required": false },
+        { "about": "Body", "default": "", "kind": "template", "name": "body", "required": false },
+        {
+          "about": "Style",
+          "default": "info",
+          "kind": "enum",
+          "name": "level",
+          "options": ["info", "success", "warning", "error"],
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Notify",
+      "type": "human.notify"
+    },
+    {
+      "about": "Runs a short script in a sandbox (no network, no files): input is the message, the return value goes on.",
+      "block": "stack",
+      "category": "code",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "script",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [
+        {
+          "about": "Language",
+          "default": "js",
+          "kind": "enum",
+          "name": "language",
+          "options": ["js", "python", "lua", "shell"],
+          "required": false
+        },
+        { "about": "The script", "default": "", "kind": "code", "name": "code", "required": true },
+        {
+          "about": "Stop waiting for this node after this long (ms)",
+          "default": 5000,
+          "kind": "int",
+          "max": 86400000.0,
+          "min": 10.0,
+          "name": "timeout_ms",
+          "required": false
+        }
+      ],
+      "sample": null,
+      "timeout_ms": 5000,
+      "title": "Script (sandboxed)",
+      "type": "code.script"
+    },
+    {
+      "about": "Runs a reusable group of nodes defined in this flow.",
+      "block": "stack",
+      "category": "code",
+      "container": false,
+      "hidden": false,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [{ "about": "Result", "name": "out", "type": "any" }],
+      "params": [{ "about": "Which sub-flow", "default": "", "kind": "subflow", "name": "subflow", "required": true }],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Sub-flow",
+      "type": "flow.subflow"
+    },
+    {
+      "about": "Where a sub-flow starts.",
+      "block": "stack",
+      "category": "code",
+      "container": false,
+      "hidden": true,
+      "inputs": [],
+      "needs": "",
+      "outputs": [{ "about": "What the sub-flow node received", "name": "out", "type": "any" }],
+      "params": [],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Sub-flow input",
+      "type": "flow.input"
+    },
+    {
+      "about": "What reaches here leaves the sub-flow node.",
+      "block": "cap",
+      "category": "code",
+      "container": false,
+      "hidden": true,
+      "inputs": [{ "about": "Incoming message", "name": "in", "type": "any" }],
+      "needs": "",
+      "outputs": [],
+      "params": [],
+      "sample": null,
+      "timeout_ms": 0,
+      "title": "Sub-flow output",
+      "type": "flow.output"
+    }
+  ],
+  "categories": [
+    { "id": "trigger", "title": "Triggers" },
+    { "id": "ai", "title": "AI" },
+    { "id": "tool", "title": "Tools" },
+    { "id": "logic", "title": "Logic" },
+    { "id": "data", "title": "Data" },
+    { "id": "human", "title": "Human" },
+    { "id": "code", "title": "Code" }
+  ],
+  "observation_keys": [
+    "build.passed",
+    "build.failed",
+    "flash.ok",
+    "flash.failed",
+    "serial.connected",
+    "serial.disconnected",
+    "serial.error_pattern",
+    "print.started",
+    "print.progress",
+    "print.finished",
+    "print.failed",
+    "instrument.out_of_range",
+    "checks.result",
+    "plan.waiting",
+    "calendar.due",
+    "task.done",
+    "files.external_change",
+    "fleet.health",
+    "thermal.alarm"
+  ],
+  "recipes": [
+    {
+      "about": "Answers a question with the scaffolding strategies for the model's size.",
+      "groups": [],
+      "name": "answer",
+      "paid": false,
+      "params": [
+        { "about": "The question", "default": "{{ msg }}", "kind": "template", "name": "question", "required": true }
+      ],
+      "title": "Answer"
+    },
+    {
+      "about": "Runs the check, reads the first error, makes one edit, checks again (retry / escalate / give up).",
+      "groups": [["code", true], ["files", false], ["project_write", true]],
+      "name": "fix_build_error",
+      "paid": false,
+      "params": [{ "about": "Check id", "default": "build", "kind": "text", "name": "check", "required": false }],
+      "title": "Fix build error"
+    },
+    {
+      "about": "Plans, picks files, edits step by step with the check after each step.",
+      "groups": [["code", true], ["files", false], ["project_write", true]],
+      "name": "implement_small_feature",
+      "paid": false,
+      "params": [
+        { "about": "What to build", "default": "", "kind": "template", "name": "request", "required": true },
+        { "about": "Check id", "default": "", "kind": "text", "name": "check", "required": false },
+        { "about": "Files to work in", "default": [], "kind": "list", "name": "files", "required": false }
+      ],
+      "title": "Small feature"
+    },
+    {
+      "about": "Searches the project and answers with verified [path:line] citations.",
+      "groups": [["files", false]],
+      "name": "answer_from_project",
+      "paid": false,
+      "params": [
+        { "about": "The question", "default": "{{ msg }}", "kind": "template", "name": "question", "required": true }
+      ],
+      "title": "Answer from project"
+    },
+    {
+      "about": "Changes one parameter of an OpenSCAD model and checks the bounding box moved the right way.",
+      "groups": [["files", false], ["cad", true], ["project_write", true]],
+      "name": "cad_change",
+      "paid": false,
+      "params": [
+        { "about": "The .scad file", "default": "", "kind": "text", "name": "path", "required": true },
+        { "about": "What to change", "default": "", "kind": "template", "name": "request", "required": true }
+      ],
+      "title": "CAD change"
+    },
+    {
+      "about": "Searches, outlines, writes sections tied to numbered sources (grounding checked by code).",
+      "groups": [["web", false]],
+      "name": "research_web",
+      "paid": false,
+      "params": [
+        { "about": "The topic", "default": "{{ msg }}", "kind": "template", "name": "question", "required": true }
+      ],
+      "title": "Research the web"
+    },
+    {
+      "about": "Picks a note template and writes it section by section.",
+      "groups": [["project_write", true]],
+      "name": "write_note",
+      "paid": false,
+      "params": [
+        { "about": "Topic", "default": "{{ msg }}", "kind": "template", "name": "topic", "required": true },
+        { "about": "Where to write it", "default": "", "kind": "text", "name": "path", "required": false }
+      ],
+      "title": "Write a note"
+    },
+    {
+      "about": "Drafts a plan from an outline (owners by rules) and asks you about human steps.",
+      "groups": [["plans", true]],
+      "name": "plan_project",
+      "paid": false,
+      "params": [{ "about": "Goal", "default": "{{ msg }}", "kind": "template", "name": "goal", "required": true }],
+      "title": "Plan a project"
+    },
+    {
+      "about": "Find one small thing, fix it, verify, repeat (mn_loop::Job::Sweep): scope { paths, checks, finders, findings, local_only }, sweep { stale_passes, max_passes, window }, cleanup.",
+      "groups": [["code", true], ["files", false], ["project_write", true]],
+      "name": "sweep",
+      "paid": false,
+      "params": [
+        {
+          "about": "What it looks at and may change",
+          "default": { "checks": ["build"], "paths": [] },
+          "kind": "json",
+          "name": "scope",
+          "required": false
+        },
+        {
+          "about": "Local pass options",
+          "default": { "max_passes": 12, "stale_passes": 2, "window": 10 },
+          "kind": "json",
+          "name": "sweep",
+          "required": false
+        }
+      ],
+      "title": "Sweep"
+    },
+    {
+      "about": "The paid tier runs the sweep over the leftovers (as findings), with the checks as the judge. Used by the ai.cleanup node.",
+      "groups": [["code", true], ["files", false], ["project_write", true]],
+      "name": "cleanup",
+      "paid": true,
+      "params": [
+        { "about": "What is left", "default": [], "kind": "json", "name": "leftovers", "required": false },
+        { "about": "Check ids", "default": ["build"], "kind": "list", "name": "checks", "required": false }
+      ],
+      "title": "Cleanup (paid)"
+    }
+  ],
+  "signals": [
+    {
+      "about": "{ check, ok, passed, failed, status, errors, warnings, duration_ms } after a check (Checks column) ran: passed / failed are 1 or 0 for this run (ok = passed), status is passed | failed | timed_out | cancelled | error, errors / warnings count its diagnostics",
+      "name": "check_finished"
+    },
+    { "about": "{ plan, step, title, owner } when a plan step's dependencies are done", "name": "plan_step_ready" },
+    { "about": "{ key, subject, summary, urgency } from the workshop assistant", "name": "assistant_observation" }
+  ],
+  "tool_groups": [
+    { "about": "read project files", "group": "files" },
+    { "about": "create and edit project files", "group": "project_write" },
+    { "about": "run checks, read diagnostics and code outlines", "group": "code" },
+    { "about": "notes and tasks", "group": "notes" },
+    { "about": "plans shared with the AI", "group": "plans" },
+    { "about": "CAD models and parameters", "group": "cad" },
+    { "about": "version control", "group": "vcs" },
+    { "about": "search and fetch the web", "group": "web" },
+    { "about": "read instruments and serial", "group": "lab" },
+    { "about": "power supplies and flashing boards", "group": "hardware" },
+    { "about": "parts inventory", "group": "inventory" },
+    { "about": "offline wiki", "group": "wiki" },
+    { "about": "the app's own interface", "group": "ui" },
+    { "about": "plugin tools", "group": "plugins" },
+    { "about": "external MCP servers", "group": "external" },
+    { "about": "general helpers such as the calculator", "group": "general" }
+  ],
+  "topics": [
+    { "available": true, "name": "on_file_create", "produced": true },
+    { "available": true, "name": "on_file_open", "produced": true },
+    { "available": true, "name": "on_file_edit", "produced": true },
+    { "available": true, "name": "on_file_save", "produced": true },
+    { "available": true, "name": "on_file_close", "produced": true },
+    { "available": true, "name": "on_file_delete", "produced": true },
+    { "available": true, "name": "on_window_focus", "produced": true },
+    { "available": true, "name": "on_window_blur", "produced": true },
+    { "available": true, "name": "on_column_focus", "produced": true },
+    { "available": true, "name": "on_desktop_switch", "produced": true },
+    { "available": true, "name": "on_app_idle_timeout", "produced": true },
+    { "available": true, "name": "on_serial_data", "produced": true },
+    { "available": true, "name": "on_serial_regex", "produced": true },
+    { "available": true, "name": "on_serial_connect", "produced": true },
+    { "available": true, "name": "on_serial_disconnect", "produced": true },
+    { "available": true, "name": "on_scpi_response", "produced": true },
+    { "available": true, "name": "on_mqtt_topic_receive", "produced": true },
+    { "available": true, "name": "on_ble_advertisement", "produced": true },
+    { "available": true, "name": "on_ble_value", "produced": true },
+    { "available": true, "name": "on_thermal_alarm", "produced": true },
+    { "available": true, "name": "on_print_start", "produced": true },
+    { "available": true, "name": "on_print_layer", "produced": true },
+    { "available": true, "name": "on_print_pause", "produced": true },
+    { "available": true, "name": "on_print_finish", "produced": true },
+    { "available": true, "name": "on_print_error", "produced": true },
+    { "available": true, "name": "on_bed_temp_reached", "produced": true },
+    { "available": true, "name": "on_cad_recompile", "produced": true },
+    { "available": true, "name": "on_compile_start", "produced": true },
+    { "available": true, "name": "on_compile_success", "produced": true },
+    { "available": true, "name": "on_compile_error", "produced": true },
+    { "available": true, "name": "on_flash_success", "produced": true },
+    { "available": true, "name": "on_flash_fail", "produced": true },
+    { "available": true, "name": "on_vcs_commit", "produced": true },
+    { "available": true, "name": "on_vcs_push", "produced": true },
+    { "available": true, "name": "on_vcs_branch_switch", "produced": true },
+    { "available": true, "name": "on_vcs_tag", "produced": true },
+    { "available": true, "name": "on_vcs_conflict", "produced": true },
+    { "available": true, "name": "on_transfer_complete", "produced": true },
+    { "available": true, "name": "on_transfer_fail", "produced": true },
+    { "available": true, "name": "on_inventory_stock_change", "produced": true },
+    { "available": true, "name": "on_inventory_low_stock", "produced": true },
+    { "available": true, "name": "on_inventory_part_scan", "produced": true },
+    { "available": true, "name": "on_inventory_spool_deduct", "produced": true },
+    { "available": true, "name": "on_inventory_bom_reserve", "produced": true },
+    { "available": true, "name": "on_webhook_receive", "produced": true },
+    { "available": true, "name": "cron_interval_timer", "produced": true }
+  ]
+}

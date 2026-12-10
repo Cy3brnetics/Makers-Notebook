@@ -1,0 +1,46 @@
+{
+  "id": "maker-enclosure-plus2",
+  "family": "maker",
+  "prompt": "Make the enclosure in cad/enclosure.scad 2 mm bigger in width, depth and height, using its customizer variables. Change nothing else.",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines",
+    "edit_file",
+    "write_file",
+    "cad_info",
+    "cad_set_parameter"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "file_regex",
+      "path": "cad/enclosure.scad",
+      "pattern": "(?m)^box_width = 62;"
+    },
+    {
+      "kind": "file_regex",
+      "path": "cad/enclosure.scad",
+      "pattern": "(?m)^box_depth = 42;"
+    },
+    {
+      "kind": "file_regex",
+      "path": "cad/enclosure.scad",
+      "pattern": "(?m)^box_height = 27;"
+    },
+    {
+      "kind": "file_regex",
+      "path": "cad/enclosure.scad",
+      "pattern": "(?m)^wall = 2;"
+    },
+    {
+      "kind": "file_regex",
+      "path": "cad/enclosure.scad",
+      "pattern": "cylinder\\(d = 12, h = wall \\+ 2\\);"
+    }
+  ]
+}

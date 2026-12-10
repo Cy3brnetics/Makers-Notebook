@@ -15,6 +15,25 @@ export interface BinaryView { path: string; bytes: number; kind: "elf" | "hex" |
 export interface LspDiagnostic { line: number; character: number; end_line: number; end_character: number; severity: "error" | "warning" | "info" | "hint"; message: string; source: string | null }
 export interface LspCompletion { label: string; detail: string | null; insert: string; kind: number | null }
 export interface LspLocation { path: string; line: number; character: number }
+/** One row of the server table in crates/mn-lsp/src/servers.rs, with its state on this machine. */
+export interface LspServerStatus {
+  id: string;
+  /** What it is for ("Rust"). */
+  label: string;
+  extensions: string[];
+  /** An executable was found (PATH, or the project's node_modules/.bin). */
+  available: boolean;
+  program: string | null;
+  running: boolean;
+  /** Workspace roots with a running process, relative to the project ("." is the project). */
+  roots: string[];
+  /** Why the last start failed, if it did. */
+  error: string | null;
+  /** How to get the server. */
+  install: string;
+}
+/** `available`, `running` and `compile_db` describe clangd; `servers` lists every server. */
+export interface LspStatus { available: boolean; running: boolean; compile_db: string | null; servers: LspServerStatus[] }
 
 export const codeApi = {
   updateIndex: () => invoke<void>("arduino_update_index"),
@@ -31,10 +50,12 @@ export const codeApi = {
   pioProject: () => invoke<PioProject | null>("pio_project"),
   binaryInspect: (path: string) => invoke<BinaryView>("binary_inspect", { path }),
   binaryDisassemble: (path: string, symbol: string | null) => invoke<string>("binary_disassemble", { path, symbol }),
-  lspStatus: () => invoke<{ available: boolean; running: boolean; compile_db: string | null }>("lsp_status"),
-  lspSync: (path: string, text: string) => invoke<void>("lsp_sync", { path, text }),
+  lspStatus: () => invoke<LspStatus>("lsp_status"),
+  /** `saved`: the text was just written to disk (servers that check on save run then). */
+  lspSync: (path: string, text: string, saved = false) => invoke<void>("lsp_sync", { path, text, saved }),
   lspClose: (path: string) => invoke<void>("lsp_close", { path }),
-  lspCompletion: (path: string, line: number, character: number) => invoke<LspCompletion[]>("lsp_completion", { path, line, character }),
+  /** `prefix`: the word typed so far, used to narrow what unfiltering servers send. */
+  lspCompletion: (path: string, line: number, character: number, prefix = "") => invoke<LspCompletion[]>("lsp_completion", { path, line, character, prefix }),
   lspHover: (path: string, line: number, character: number) => invoke<string | null>("lsp_hover", { path, line, character }),
   lspDefinition: (path: string, line: number, character: number) => invoke<LspLocation[]>("lsp_definition", { path, line, character }),
   lspPrepareArduino: () => invoke<string>("lsp_prepare_arduino"),
@@ -51,4 +72,20 @@ export function isBinary(path: string): boolean {
 
 export function isCFamily(path: string): boolean {
   return /\.(c|cc|cpp|cxx|h|hh|hpp|hxx|ino|pde)$/i.test(path);
+}
+
+// File extensions per language server. Keep in step with SERVERS in
+// crates/mn-lsp/src/servers.rs (the backend decides; this only says whether
+// an editor should attach the client at all, and names the server).
+const LSP_SERVERS: [string, RegExp][] = [
+  ["clangd", /\.(c|cc|cpp|cxx|h|hh|hpp|hxx|ino|pde)$/i],
+  ["rust-analyzer", /\.rs$/i],
+  ["typescript-language-server", /\.(ts|mts|cts|tsx|js|mjs|cjs|jsx)$/i],
+  ["svelte-language-server", /\.svelte$/i],
+];
+
+/** Id of the language server that handles this file, or null. */
+export function languageServerFor(path: string): string | null {
+  const name = path.split(/[\\/]/).pop() ?? "";
+  return LSP_SERVERS.find(([, re]) => re.test(name) && name.lastIndexOf(".") > 0)?.[0] ?? null;
 }

@@ -8,5 +8,10 @@ description = "Radio codeplugs: channel model, CHIRP CSV, radio capability profi
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
+
+[dev-dependencies]
+# Only the bf17pro_read example opens a port.
 serialport.workspace = true
+mn-fuzz = { path = "../mn-fuzz" }
+# JSON codeplug compatibility tests.
+serde_json.workspace = true

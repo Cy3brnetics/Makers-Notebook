@@ -51,7 +51,29 @@ fn lib_prims(sym: &Node, out: &mut Vec<(i64, Prim)>, unit: i64) {
     }
 }
 
-fn symbol(n: &Node, libs: &HashMap<String, LibSym>) -> Option<Item> {
+fn instance_reference<'a>(symbol: &'a Node, project: &str, path: &str, legacy: &HashMap<&str, &'a str>) -> Option<&'a str> {
+    if let Some(instances) = symbol.find("instances") {
+        let mut fallback = None;
+        for entry in instances.find_all("project") {
+            let reference = entry.find_all("path")
+                .find(|p| p.str_at(1) == Some(path))
+                .and_then(|p| p.find("reference"))
+                .and_then(|r| r.str_at(1));
+            if let Some(reference) = reference {
+                if entry.str_at(1) == Some(project) { return Some(reference); }
+                fallback.get_or_insert(reference);
+            }
+        }
+        if fallback.is_some() { return fallback; }
+    }
+    // KiCad 6 stores symbol paths in the root file, without the root sheet UUID.
+    let relative = path.trim_start_matches('/').split_once('/').map_or("", |(_, tail)| tail);
+    let uuid = symbol.find("uuid")?.str_at(1)?;
+    let key = if relative.is_empty() { format!("/{uuid}") } else { format!("/{relative}/{uuid}") };
+    legacy.get(key.as_str()).copied()
+}
+
+fn symbol(n: &Node, libs: &HashMap<String, LibSym>, reference: Option<&str>) -> Option<Item> {
     let lib_id = n.find("lib_id")?.str_at(1)?.to_string();
     let at = n.find("at")?;
     let (ax, ay, rot) = (at.num_at(1)?, at.num_at(2)?, at.num_at(3).unwrap_or(0.0));
@@ -65,7 +87,7 @@ fn symbol(n: &Node, libs: &HashMap<String, LibSym>) -> Option<Item> {
     it.uuid = n.find("uuid").and_then(|u| u.str_at(1)).unwrap_or("").to_string();
     for p in n.find_all("property") {
         match p.str_at(1) {
-            Some("Reference") => it.key = p.str_at(2).unwrap_or("").to_string(),
+            Some("Reference") => it.key = reference.or_else(|| p.str_at(2)).unwrap_or("").to_string(),
             Some("Value") => it.value = p.str_at(2).unwrap_or("").to_string(),
             Some(k) => {
                 it.props.insert(k.to_string(), p.str_at(2).unwrap_or("").to_string());
@@ -118,6 +140,7 @@ fn map_prim(p: &Prim, tf: &dyn Fn(P) -> P) -> Prim {
         Prim::Arc { a, m, b, w } => Prim::Arc { a: tf(*a), m: tf(*m), b: tf(*b), w: *w },
         Prim::Circle { c, r, w, fill } => Prim::Circle { c: tf(*c), r: *r, w: *w, fill: *fill },
         Prim::Poly { pts, closed, fill, w } => Prim::Poly { pts: pts.iter().map(|p| tf(*p)).collect(), closed: *closed, fill: *fill, w: *w },
+        Prim::BoardText { .. } => p.clone(),
         Prim::Text { p, s, size } => Prim::Text { p: tf(*p), s: s.clone(), size: *size },
     }
 }
@@ -128,6 +151,10 @@ fn uuid_of(n: &Node) -> String {
 
 pub fn parse_sch(src: &str) -> Result<Doc, Error> {
     let root = parse(src)?;
+    parse_sheet(&root, None, None, "")
+}
+
+pub(crate) fn parse_sheet(root: &Node, instance: Option<&str>, legacy: Option<&Node>, project: &str) -> Result<Doc, Error> {
     if root.head() != Some("kicad_sch") {
         return Err(Error::NotKicad("schematic"));
     }
@@ -139,10 +166,16 @@ pub fn parse_sch(src: &str) -> Result<Doc, Error> {
             libs.insert(s.str_at(1).unwrap_or("").to_string(), LibSym { shapes });
         }
     }
+    let legacy_refs = legacy.into_iter().flat_map(|table| table.find_all("path"))
+        .filter_map(|entry| Some((entry.str_at(1)?, entry.find("reference")?.str_at(1)?)))
+        .collect();
     let mut items = Vec::new();
     for n in root.list() {
         match n.head() {
-            Some("symbol") => items.extend(symbol(n, &libs)),
+            Some("symbol") => {
+                let reference = instance.and_then(|path| instance_reference(n, project, path, &legacy_refs));
+                items.extend(symbol(n, &libs, reference));
+            }
             Some(h @ ("wire" | "bus")) => {
                 let p = pts(n);
                 if p.len() >= 2 {

@@ -103,7 +103,7 @@
     guard(async () => {
       const r = await invoke<{ width_mm: number; height_mm: number; layers: Record<string, number> }>("svg_layers", { path: svgPath.trim() });
       svgInfo = r;
-      layers = Object.fromEntries(Object.keys(r.layers).map((c, i) => [c, layers[c] ?? { power: i === 0 ? 800 : 300, speed: i === 0 ? 400 : 1500, passes: 1, enabled: true }]));
+      layers = Object.fromEntries(Object.keys(r.layers).map((c, i) => [c, (Object.hasOwn(layers, c) ? layers[c] : undefined) ?? { power: i === 0 ? 800 : 300, speed: i === 0 ? 400 : 1500, passes: 1, enabled: true }]));
     });
 
   const makeLaser = () =>
@@ -193,19 +193,19 @@
     {#if progress && progress.total}<div class="bar"><i style:width="{(100 * progress.acked) / progress.total}%"></i></div><p class="small mono">{progress.acked}/{progress.total} lines</p>{/if}
   </section>
   <section class="card">
-    <h4>Laser from SVG</h4>
+    <h4>Laser from SVG or DXF</h4>
     <div class="row">
-      <input class="grow mono" placeholder="art/logo.svg" bind:value={svgPath} aria-label="SVG path" />
+      <input class="grow mono" placeholder="art/logo.svg" bind:value={svgPath} aria-label="SVG or DXF path" oninput={() => svgInfo = null} />
       <button onclick={loadSvg} disabled={busy || !svgPath.trim()}>Load layers</button>
       <label class="small">S max <input class="num" type="number" bind:value={sMax} /></label>
     </div>
     {#if svgInfo}
-      <p class="small faint">{svgInfo.width_mm.toFixed(1)} × {svgInfo.height_mm.toFixed(1)} mm. One layer per stroke colour:</p>
+      <p class="small faint">{svgInfo.width_mm.toFixed(1)} × {svgInfo.height_mm.toFixed(1)} mm. </p>
       <table class="small">
-        <thead><tr><th></th><th>colour</th><th>power S</th><th>speed mm/min</th><th>passes</th></tr></thead>
+        <thead><tr><th></th><th>layer</th><th>power S</th><th>speed mm/min</th><th>passes</th></tr></thead>
         <tbody>
           {#each Object.entries(layers) as [c, l] (c)}
-            <tr data-layer={c}><td><input type="checkbox" bind:checked={l.enabled} /></td><td><i class="sw" style:background={c}></i> <span class="mono">{c}</span></td><td><input class="num" type="number" bind:value={l.power} /></td><td><input class="num" type="number" bind:value={l.speed} /></td><td><input class="tiny" type="number" bind:value={l.passes} /></td></tr>
+            <tr data-layer={c}><td><input type="checkbox" bind:checked={l.enabled} /></td><td>{#if !/\.dxf$/i.test(svgPath.trim())}<i class="sw" style:background={c}></i>{/if} <span class="mono">{c}</span></td><td><input class="num" type="number" bind:value={l.power} /></td><td><input class="num" type="number" bind:value={l.speed} /></td><td><input class="tiny" type="number" bind:value={l.passes} /></td></tr>
           {/each}
         </tbody>
       </table>

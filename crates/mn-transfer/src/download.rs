@@ -3,8 +3,8 @@
 //! Data goes to `<dest>.part`; an interrupted download resumes with a
 //! `Range` request when the server supports it (and restarts when it does
 //! not). The checksum covers the whole file, so a resumed download is
-//! verified exactly like a fresh one. Single stream: segmented parallel
-//! downloads are not implemented.
+//! verified exactly like a fresh one. Each download uses one HTTP stream;
+//! there is no splitting of a file into parallel ranged segments.
 
 use crate::{hex, Progress, Result, TransferError};
 use futures_util::StreamExt;

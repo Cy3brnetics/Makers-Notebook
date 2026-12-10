@@ -122,13 +122,17 @@ pub async fn rig_tune(freq: Option<f64>, mode: Option<String>, passband: Option<
     .await
 }
 
-fn unkey(app: &AppHandle, reason: &str) {
+/// Unkey the rig. Returns the rig's error if "T 0" failed (the transmitter
+/// may still be keyed); the watchdog is cleared either way.
+fn unkey(app: &AppHandle, reason: &str) -> Result<(), String> {
     let s = app.state::<HamState>();
-    if let Some(c) = s.rig.lock().unwrap().as_mut() {
-        let _ = c.set("T 0");
-    }
+    let r = match s.rig.lock().unwrap().as_mut() {
+        Some(c) => c.set("T 0"),
+        None => Ok(()),
+    };
     s.dog.lock().unwrap().take();
     let _ = app.emit("ham://ptt", json!({ "keyed": false, "reason": reason }));
+    r
 }
 
 /// PTT: `on` keys (the UI then calls `rig_ptt_beat` every ~500 ms while the
@@ -136,8 +140,7 @@ fn unkey(app: &AppHandle, reason: &str) {
 #[tauri::command]
 pub fn rig_ptt(on: bool, confirmed: bool, app: AppHandle, s: State<'_, HamState>) -> CmdResult<()> {
     if !on {
-        unkey(&app, "released");
-        return Ok(());
+        return unkey(&app, "released").map_err(|e| format!("PTT release failed: {e}"));
     }
     if !confirmed {
         return Err("transmitting needs the operator to hold the PTT button".into());
@@ -159,7 +162,7 @@ pub fn rig_ptt(on: bool, confirmed: bool, app: AppHandle, s: State<'_, HamState>
             let st = app2.state::<HamState>();
             let reason = st.dog.lock().unwrap().as_ref().and_then(|w| w.check(Instant::now()));
             if let Some(r) = reason {
-                unkey(&app2, r);
+                let _ = unkey(&app2, r);
             }
         });
     }
@@ -176,7 +179,7 @@ pub fn rig_ptt_beat(s: State<'_, HamState>) {
 #[tauri::command]
 pub fn rig_disconnect(app: AppHandle, s: State<'_, HamState>) {
     if s.dog.lock().unwrap().is_some() {
-        unkey(&app, "disconnected");
+        let _ = unkey(&app, "disconnected");
     }
     s.rig.lock().unwrap().take();
 }

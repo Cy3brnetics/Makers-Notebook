@@ -1,12 +1,22 @@
 <script lang="ts">
+  import { walk, move, type Divider, type Layout } from "../boxlayout";
   import { openBoxStudio } from "../state.svelte";
   import { invoke } from "@tauri-apps/api/core";
   let isBox = $state(false);
+  /** Written by a design (`<name>.design.json` beside it): Assembly goes back to it. */
+  let generated = $state(false);
   import { onDestroy, onMount } from "svelte";
   import { api, type CadInfo, type CadParam, type MeshReply } from "../api";
   import { diagnostics, projectPath, render, type Diagnostic } from "../cad/engine";
   import { decodeF32, encodeBytes, Viewer } from "../cad/viewer";
-  import { app, errorText, openFile, toast, type Column , closeColumn } from "../state.svelte";
+  import { app, cadSwitch, errorText, openFile, toast, type Column, closeColumn } from "../state.svelte";
+  import CadViewSwitch from "./CadViewSwitch.svelte";
+  import ScadCustomizer from "./ScadCustomizer.svelte";
+  import { isGeneratedScad } from "../design/compile";
+  import { cadRecompilePayload } from "../flow/topics";
+  import { addObject } from "../design/ops";
+  import { newDesign, serializeDesign } from "../design/doc";
+  import { relFrom } from "../design/files";
   import ViewTools from "./ViewTools.svelte";
   import DiffBar from "./DiffBar.svelte";
 
@@ -40,10 +50,16 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   // ---- on-mesh handles for Box studio files: drag a badge to change a dimension.
-  type BoxP = { w: number; d: number; h: number; wall: number; view: string } & Record<string, unknown>;
+  type BoxP = { w: number; d: number; h: number; wall: number; layout: Layout; divider_t: number; view: string } & Record<string, unknown>;
   let box = $state<BoxP | null>(null);
   let frameTick = $state(0);
-  let dragging = $state<{ key: "w" | "d" | "h" | "wall"; x0: number; y0: number; v0: number; dir: [number, number] } | null>(null);
+  type Dimension = "w" | "d" | "h" | "wall";
+  type Target = { dimension: Dimension; min: number; step: number } | { divider: Divider; layout: Layout };
+  interface Badge {
+    key: string; label: string; point: readonly number[]; axis: readonly number[];
+    target: Target; value: number; decimals: number;
+  }
+  let dragging = $state<{ pointer: number; badge: Badge; x0: number; y0: number; dir: [number, number]; changed: boolean } | null>(null);
   const HANDLES = [
     // One badge per face, so they rarely overlap: right face, back face, front top edge, left wall top.
     { key: "w", label: "Width", at: (b: BoxP) => [b.w, b.d / 2, b.h / 2], axis: [1, 0, 0], min: 10, step: 0.5 },
@@ -55,10 +71,24 @@
     void frameTick;
     if (!box || !viewer || diffOpen) return [];
     const b = box;
-    const out = HANDLES.map((h) => {
-      const [x, y, z] = h.at(b);
-      const p = viewer!.project(x, y, z);
-      return { ...h, x: p.x, y: p.y, visible: p.visible, value: b[h.key] as number };
+    const handles: Badge[] = HANDLES.map(h => ({
+      key: h.key, label: h.label, point: h.at(b), axis: h.axis,
+      target: { dimension: h.key, min: h.min, step: h.step }, value: b[h.key], decimals: h.key === "wall" ? 1 : 0,
+    }));
+    if (b.view !== "closed" || b.lid === "none") {
+      const { divs } = walk(b.layout, b.wall, b.wall, b.w - 2 * b.wall, b.d - 2 * b.wall, b.divider_t);
+      for (const d of divs) {
+        if (d.span <= 0) continue;
+        handles.push({
+          key: "divider-" + d.path.join("-"), label: d.axis === "x" ? "Column" : "Cross-divider",
+          point: [d.x + d.w / 2, d.y + d.h / 2, b.h - 0.5], axis: d.axis === "x" ? [1, 0, 0] : [0, 1, 0],
+          target: { divider: d, layout: b.layout }, value: d.fraction * d.span, decimals: 1,
+        });
+      }
+    }
+    const out = handles.map(h => {
+      const [x, y, z] = h.point;
+      return { ...h, ...viewer!.project(x, y, z) };
     });
     // Keep badges inside the viewport, then nudge any that overlap (about 120 x 22 px each) downwards.
     const [vw, vh] = [host?.clientWidth ?? 0, host?.clientHeight ?? 0];
@@ -74,33 +104,46 @@
     return out;
   });
 
-  function startHandle(e: PointerEvent, h: (typeof HANDLES)[number]): void {
-    if (!box || !viewer) return;
-    const [x, y, z] = h.at(box);
+  function startHandle(e: PointerEvent, h: Badge): void {
+    if (!box || !viewer || dragging || e.button !== 0) return;
+    const [x, y, z] = h.point;
     const a = viewer.project(x, y, z);
     const b = viewer.project(x + h.axis[0] * 10, y + h.axis[1] * 10, z + h.axis[2] * 10);
     // Screen pixels per millimetre along the handle's axis.
-    dragging = { key: h.key, x0: e.clientX, y0: e.clientY, v0: box[h.key] as number, dir: [(b.x - a.x) / 10, (b.y - a.y) / 10] };
+    dragging = { pointer: e.pointerId, badge: h, changed: false, x0: e.clientX, y0: e.clientY, dir: [(b.x - a.x) / 10, (b.y - a.y) / 10] };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     e.preventDefault();
     e.stopPropagation();
   }
 
   function moveHandle(e: PointerEvent): void {
-    if (!dragging || !box) return;
-    const h = HANDLES.find((x) => x.key === dragging!.key)!;
+    if (!dragging || !box || dragging.pointer !== e.pointerId) return;
     const [dx, dy] = [e.clientX - dragging.x0, e.clientY - dragging.y0];
     const [ux, uy] = dragging.dir;
-    const len2 = ux * ux + uy * uy || 1;
+    const len2 = ux * ux + uy * uy;
+    if (len2 < 0.0001) return;
     const mm = (dx * ux + dy * uy) / len2;
-    box[h.key] = Math.max(h.min, Math.round((dragging.v0 + mm) / h.step) * h.step);
+    const { target, value } = dragging.badge;
+    if ("divider" in target) {
+      const d = target.divider;
+      const next = move(target.layout, d.path, d.fraction + mm / d.span);
+      box.layout = next;
+      dragging.changed = next !== target.layout;
+    } else {
+      box[target.dimension] = Math.max(target.min, Math.round((value + mm) / target.step) * target.step);
+      dragging.changed = box[target.dimension] !== value;
+    }
   }
 
-  async function endHandle(): Promise<void> {
-    if (!dragging || !box) return;
-    const changed = box[dragging.key] !== dragging.v0;
+  async function endHandle(e: PointerEvent): Promise<void> {
+    if (!dragging || !box || dragging.pointer !== e.pointerId) return;
+    const changed = dragging.changed;
     dragging = null;
     if (!changed) return;
+    if (e.type === "pointercancel") {
+      await loadBox();
+      return;
+    }
     try {
       await invoke("box_save", { path: column.path, params: $state.snapshot(box), title: null });
       window.dispatchEvent(new CustomEvent("mn:file-changed", { detail: { path: column.path, from: "cad-handles" } }));
@@ -146,10 +189,13 @@
     if (!viewer) return;
     rendering = true;
     failed = null;
+    let finished = false;
+    let triangles = 0;
     try {
       const file = await api.readFile(column.path);
       const text = file.text ?? "";
       isBox = text.includes("mn_box studio parameters");
+      generated = isGeneratedScad(text);
       if (!dragging) void loadBox();
       params = await api.cadParams(text);
       const defines = await api.cadDefines(text, $state.snapshot(values) as Record<string, unknown>);
@@ -175,8 +221,10 @@
         if (r.ok && r.stl) stl = r.stl;
         else failed = diags.find((d) => d.severity === "error")?.message ?? "render failed (see log)";
       }
+      finished = true;
       if (stl) {
         reply = await api.cadMesh(stl);
+        triangles = reply.stats.triangles;
         positions = decodeF32(reply.positions);
         if (!reply.stats.triangles) failed = "the model is empty (nothing to render at the top level)";
         viewer.setMesh(positions, rendered);
@@ -187,14 +235,17 @@
       failed = errorText(e);
     } finally {
       rendering = false;
+      // Flows (`on_cad_recompile`): a render ran to the end, ok or not.
+      if (finished) void api.emitUiEvent("on_cad_recompile", cadRecompilePayload(column.path, !failed, lastMs, engine, triangles, failed));
     }
   }
 
-  /** Render `source` (or the saved file when null) with the built-in engine. */
-  async function renderWasm(source: string | null): Promise<Float32Array> {
-    const text = source ?? (await api.readFile(column.path)).text ?? "";
+  async function renderWasm(revision?: string | null): Promise<Float32Array> {
+    const b = await api.cadBundle(column.path, null, revision !== undefined, revision);
+    const main = b.files.find((file) => file.path === b.main);
+    if (!main) throw `${name} is missing from the render bundle`;
+    const text = new TextDecoder().decode(Uint8Array.from(atob(main.data), (c) => c.charCodeAt(0)));
     const defines = await api.cadDefines(text, $state.snapshot(values) as Record<string, unknown>);
-    const b = await api.cadBundle(column.path, source);
     const r = await render({ main: b.main, files: b.files, args: defines, backend: "manifold" }, `cad-diff:${column.id}`);
     if (r.exit === "cancelled") throw "superseded by a newer render";
     if (!r.ok || !r.stl) throw diagnostics(r.log).find((d) => d.severity === "error")?.message ?? "render failed";
@@ -203,12 +254,8 @@
 
   /** Old revision's source and the current model, both rendered with the built-in engine. */
   async function scadPair(rev: string | null): Promise<{ old: Float32Array; new: Float32Array }> {
-    const at = await api.vcsFileAt(column.path, rev);
-    if (!at.exists || at.data === null) throw `${name} does not exist at that revision`;
-    const bin = atob(at.data);
-    const oldText = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-    const old = await renderWasm(oldText);
-    const cur = engine === "wasm" && positions ? positions : await renderWasm(null);
+    const old = await renderWasm(rev);
+    const cur = engine === "wasm" && positions ? positions : await renderWasm();
     return { old, new: cur };
   }
 
@@ -287,14 +334,35 @@
     viewer?.dispose();
   });
 
+  /** Assembly view: the design this .scad came from, or a new assembly holding this model as its first part. */
+  async function toAssembly(): Promise<void> {
+    if (generated) return cadSwitch(index, "design", column.path.replace(/\.scad$/i, ".design.json"));
+    const target = `${base}-assembly.design.json`;
+    try {
+      const exists = await api.readFile(target).then(() => true, () => false);
+      if (!exists) {
+        const dir = target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : "";
+        const doc = addObject(newDesign(name.replace(/\.scad$/i, "")), { source: { kind: "file", path: relFrom(dir, column.path) }, name: name.replace(/\.scad$/i, "") }).doc;
+        await api.createFile(target).catch(() => undefined);
+        await api.writeFile(target, serializeDesign(doc), "utf-8", "lf");
+        window.dispatchEvent(new CustomEvent("mn:tree-refresh"));
+        toast(`New assembly ${target} with ${name} as its first part`, "ok", 6000);
+      }
+      cadSwitch(index, "design", target);
+    } catch (e) {
+      toast(errorText(e), "error", 8000);
+    }
+  }
+
   const fmt = (n: number) => (Math.abs(n) >= 100 ? n.toFixed(1) : n.toFixed(2));
 </script>
 
 <section class="col" class:focused={app.columns[app.focused]?.id === column.id} onfocusin={() => (app.focused = index)} style="--col-w: 860px">
   <header>
-    <span class="name" title={column.path}>{name} · 3D</span>
+    <span class="name" title={column.path}>{name.replace(/\.scad$/i, "")} · CAD</span>
     {#if rendering}<span class="amber small">rendering…</span>{:else if lastMs}<span class="faint small">{lastMs} ms · {lastEngine}</span>{/if}
     <span class="spacer"></span>
+    <CadViewSwitch current="part" onassembly={() => void toAssembly()} assemblyTitle={generated ? "Back to the assembly this was generated from" : "Place this model in an assembly (makes <name>-assembly.design.json) and add parts around it"} />
     {#if isBox}<button class="ghost" onclick={() => openBoxStudio(column.path)} title="Edit this box visually">Box studio</button>{/if}
     <select bind:value={engine} onchange={() => run()} aria-label="Engine" title="OpenSCAD engine">
       <option value="wasm" title="OpenSCAD 2025, Manifold backend, runs inside the app">built-in 2025</option>
@@ -313,14 +381,14 @@
         {#if b.visible}
           <button
             class="handle"
-            class:active={dragging?.key === b.key}
+            class:active={dragging?.badge.key === b.key}
             style:left="{b.x}px"
             style:top="{b.y}px"
             title="Drag along the {b.label.toLowerCase()} to change it (saved to the parameter block)"
             onpointerdown={(e) => startHandle(e, b)}
             onpointermove={moveHandle}
             onpointerup={endHandle}
-            onpointercancel={endHandle}>↔ {b.label} {b.value.toFixed(b.key === "wall" ? 1 : 0)} mm</button>
+            onpointercancel={endHandle}>↔ {b.label} {b.value.toFixed(b.decimals)} mm</button>
         {/if}
       {/each}
     </div>
@@ -341,39 +409,7 @@
 
       {#if params.length}
         <h4>Customizer <span class="spacer"></span><button class="ghost tiny" onclick={resetValues} title="Back to the defaults in the file">Reset</button></h4>
-        {#each groups as g (g)}
-          <details open>
-            <summary>{g}</summary>
-            {#each params.filter((p) => p.group === g) as p (p.name)}
-              <label class="param" title={p.description || p.name}>
-                <span class="pname">{p.description || p.name}</span>
-                {#if p.widget.type === "slider"}
-                  <span class="row">
-                    <input type="range" min={p.widget.min} max={p.widget.max} step={p.widget.step} value={Number(current(p))} oninput={(e) => setValue(p.name, +e.currentTarget.value)} aria-label={p.name} />
-                    <input type="number" class="num" min={p.widget.min} max={p.widget.max} step={p.widget.step} value={Number(current(p))} onchange={(e) => setValue(p.name, +e.currentTarget.value)} />
-                  </span>
-                {:else if p.widget.type === "dropdown"}
-                  <select value={JSON.stringify(current(p))} onchange={(e) => setValue(p.name, JSON.parse(e.currentTarget.value))} aria-label={p.name}>
-                    {#each p.widget.choices as c (JSON.stringify(c.value))}<option value={JSON.stringify(c.value)}>{c.label}</option>{/each}
-                  </select>
-                {:else if p.widget.type === "checkbox"}
-                  <input type="checkbox" checked={Boolean(current(p))} onchange={(e) => setValue(p.name, e.currentTarget.checked)} aria-label={p.name} />
-                {:else if p.widget.type === "number"}
-                  <input type="number" class="num" value={Number(current(p))} step="any" onchange={(e) => setValue(p.name, +e.currentTarget.value)} aria-label={p.name} />
-                {:else if p.widget.type === "text"}
-                  <input type="text" value={String(current(p))} maxlength={p.widget.max_length ?? undefined} onchange={(e) => setValue(p.name, e.currentTarget.value)} aria-label={p.name} />
-                {:else if p.widget.type === "vector"}
-                  <span class="row">
-                    {#each current(p) as number[] as v, i (i)}
-                      <input type="number" class="num" value={v} step={p.widget.step ?? "any"} min={p.widget.min ?? undefined} max={p.widget.max ?? undefined}
-                        onchange={(e) => { const arr = [...(current(p) as number[])]; arr[i] = +e.currentTarget.value; setValue(p.name, arr); }} />
-                    {/each}
-                  </span>
-                {/if}
-              </label>
-            {/each}
-          </details>
-        {/each}
+        <ScadCustomizer {params} {values} onset={setValue} />
       {:else if reply}
         <p class="faint small">No customizer parameters. Top-level assignments like <code>width = 40; // [10:100]</code> appear here.</p>
       {/if}
@@ -493,32 +529,10 @@
     color: var(--fg-dim);
     padding-right: 8px;
   }
-  details {
-    margin: 4px 0;
-  }
-  summary {
-    cursor: pointer;
-    color: var(--fg-dim);
-  }
-  .param {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 6px 0;
-  }
-  .pname {
-    color: var(--fg-dim);
-  }
   .row {
     display: flex;
     gap: 4px;
     align-items: center;
-  }
-  .row input[type="range"] {
-    flex: 1;
-  }
-  .num {
-    width: 64px;
   }
   .diag {
     display: block;

@@ -1,4 +1,8 @@
-// CodeMirror 6 setup (decided in §2.5 R14): Markdown and C/C++ for v0.1.
+// CodeMirror 6 setup (decided in §2.5 R14): Markdown and C/C++ are bundled;
+// the other grammars load on demand (./editor/loaders.ts). Files no grammar
+// knows are coloured by standard syntax (./editor/generic.ts), Markdown
+// fences get a grammar per block (./editor/fences.ts), and structure tints
+// show where functions and sections begin and end (./editor/structure.ts).
 import { EditorState, StateField, StateEffect, type Extension, Compartment, RangeSetBuilder } from "@codemirror/state";
 import {
   EditorView,
@@ -13,46 +17,73 @@ import {
   dropCursor,
   rectangularSelection,
   crosshairCursor,
+  ViewPlugin,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import {
-  bracketMatching,
-  foldGutter,
-  foldKeymap,
-  indentOnInput,
-  syntaxHighlighting,
-  HighlightStyle,
-} from "@codemirror/language";
+import { bracketMatching, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { markdown } from "@codemirror/lang-markdown";
 import { cpp } from "@codemirror/lang-cpp";
-import { tags as t } from "@lezer/highlight";
 import type { Finding } from "./api";
 import { scadExtension, type ScadSymbols } from "./scad";
+import { markdownSupport } from "./editor/fences";
+import { genericLanguageFor } from "./editor/generic";
+import { baseHighlight, codeBlockHighlight, genericHighlight, lazyHighlight } from "./editor/highlight";
+import type { LanguageId } from "./editor/languages";
+import { isLazyLanguage, loadLanguage } from "./editor/loaders";
+import { structureTints } from "./editor/structure";
 
-export type LanguageId = "markdown" | "cpp" | "scad" | "plain";
+export { LANGUAGE_NAMES, languageFor, type EagerLanguageId, type LanguageId, type LazyLanguageId } from "./editor/languages";
+export { isLazyLanguage, loadLanguage } from "./editor/loaders";
 
-export function languageFor(path: string): LanguageId {
-  const ext = path.toLowerCase().split(".").pop() ?? "";
-  if (["md", "markdown", "mdx"].includes(ext)) return "markdown";
-  if (ext === "scad") return "scad";
-  if (["ino", "pde", "c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx"].includes(ext)) return "cpp";
-  return "plain";
+export interface LanguageOptions {
+  /** The document: standard syntax guesses comment styles from it. */
+  doc?: string;
+  /** The file's path or name, a hint for the same. */
+  path?: string;
+  /** Symbol store for `.scad` autocomplete and hover. */
+  scad?: ScadSymbols;
 }
 
-function languageExtension(id: LanguageId, scad?: ScadSymbols): Extension {
+/** Standard syntax for a file no grammar knows. */
+function genericExtension(o: LanguageOptions): Extension {
+  const doc = o.doc ?? "";
+  return [genericLanguageFor(doc.length > 65_536 ? doc.slice(0, 65_536) : doc, o.path ?? ""), syntaxHighlighting(lazyHighlight), syntaxHighlighting(genericHighlight)];
+}
+
+/**
+ * The language extension available right away. `plain` (nothing matched) is
+ * standard syntax; `text` (the chip's Plain text) is no colours at all. Lazy
+ * grammars start empty: see resolveEditorLanguage.
+ */
+export function languageExtension(id: LanguageId, o: LanguageOptions = {}): Extension {
   switch (id) {
     case "scad":
       // OpenSCAD has no CodeMirror grammar; the C++ one highlights it well enough.
-      return scad ? [cpp(), scadExtension(scad)] : cpp();
+      return o.scad ? [cpp(), scadExtension(o.scad)] : cpp();
     case "markdown":
-      return markdown();
+      // The extra styles colour the grammars of fenced code blocks.
+      return [markdownSupport(), syntaxHighlighting(codeBlockHighlight), syntaxHighlighting(genericHighlight)];
     case "cpp":
       return cpp();
+    case "plain":
+      return genericExtension(o);
     default:
       return [];
   }
+}
+
+/** `p`, or standard syntax when the grammar cannot load. */
+export function withGenericFallback(p: Promise<Extension>, o: LanguageOptions = {}): Promise<Extension> {
+  return p.catch((e) => {
+    console.warn("A grammar failed to load; using standard syntax.", e);
+    return genericExtension(o);
+  });
+}
+
+/** The full language extension, lazy grammars included. */
+export function resolveEditorLanguage(id: LanguageId, o: LanguageOptions = {}): Promise<Extension> {
+  return isLazyLanguage(id) ? withGenericFallback(loadLanguage(id), o) : Promise.resolve(languageExtension(id, o));
 }
 
 const oledTheme = EditorView.theme(
@@ -62,14 +93,14 @@ const oledTheme = EditorView.theme(
     ".cm-content": { caretColor: "var(--cyan)", padding: "8px 0" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--cyan)", borderLeftWidth: "2px" },
     "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-      backgroundColor: "rgba(6, 182, 212, 0.22) !important",
+      backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent) !important",
     },
     ".cm-gutters": { backgroundColor: "var(--bg)", color: "var(--fg-faint)", border: "none" },
     ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--amber)" },
-    ".cm-activeLine": { backgroundColor: "rgba(255,255,255,0.025)" },
+    ".cm-activeLine": { backgroundColor: "var(--active-line)" },
     ".cm-foldPlaceholder": { backgroundColor: "var(--panel-2)", border: "none", color: "var(--fg-dim)" },
-    ".cm-matchingBracket": { backgroundColor: "rgba(245,158,11,0.18)", outline: "1px solid rgba(245,158,11,0.5)" },
-    ".cm-searchMatch": { backgroundColor: "rgba(245,158,11,0.25)" },
+    ".cm-matchingBracket": { backgroundColor: "color-mix(in srgb, var(--accent-2) 18%, transparent)", outline: "1px solid color-mix(in srgb, var(--accent-2) 50%, transparent)" },
+    ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--accent-2) 25%, transparent)" },
     ".cm-panels": { backgroundColor: "var(--panel)", color: "var(--fg)" },
     ".cm-specialChar": { color: "var(--red)", fontWeight: "700" },
     ".cm-tooltip": { backgroundColor: "var(--panel)", color: "var(--fg)", border: "1px solid var(--border, #3f3f46)" },
@@ -85,29 +116,6 @@ const oledTheme = EditorView.theme(
   },
   { dark: true },
 );
-
-const oledHighlight = HighlightStyle.define([
-  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword], color: "#22d3ee" },
-  { tag: [t.typeName, t.className, t.namespace], color: "#fbbf24" },
-  { tag: [t.string, t.special(t.string), t.character], color: "#a3e635" },
-  { tag: [t.number, t.bool, t.null, t.atom], color: "#f59e0b" },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: "#71717a", fontStyle: "italic" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: "#67e8f9" },
-  { tag: [t.processingInstruction, t.meta], color: "#c084fc" },
-  { tag: [t.operator, t.punctuation, t.bracket], color: "#a1a1aa" },
-  { tag: t.definition(t.variableName), color: "#e4e4e7" },
-  { tag: t.heading1, color: "#f59e0b", fontWeight: "700", fontSize: "1.3em" },
-  { tag: t.heading2, color: "#f59e0b", fontWeight: "700", fontSize: "1.15em" },
-  { tag: [t.heading3, t.heading4, t.heading5, t.heading6], color: "#fbbf24", fontWeight: "700" },
-  { tag: t.strong, fontWeight: "700", color: "#fafafa" },
-  { tag: t.emphasis, fontStyle: "italic" },
-  { tag: t.strikethrough, textDecoration: "line-through" },
-  { tag: [t.link, t.url], color: "#06b6d4", textDecoration: "underline" },
-  { tag: t.monospace, color: "#a3e635" },
-  { tag: t.quote, color: "#a1a1aa", fontStyle: "italic" },
-  { tag: t.list, color: "#06b6d4" },
-  { tag: t.invalid, color: "#ef4444" },
-]);
 
 // Invisible and bidi characters the default set misses (§3.19.2).
 const extraSpecial = /[­͏؜ᅟᅠ᠎⁠-⁤ㅤﾠ]/;
@@ -140,6 +148,8 @@ export function markFindings(view: EditorView, findings: Finding[]): void {
 export interface EditorOptions {
   doc: string;
   language: LanguageId;
+  /** The file's path or name: standard syntax uses it to guess comment styles. */
+  path?: string;
   /** Symbol store for `.scad` autocomplete and hover. */
   scad?: ScadSymbols;
   parent: HTMLElement;
@@ -148,8 +158,14 @@ export interface EditorOptions {
   extra?: Extension;
 }
 
+/** The path each editor was opened with, for later language switches. */
+const paths = new WeakMap<EditorView, string>();
+
 export function createEditor(opts: EditorOptions): { view: EditorView; language: Compartment } {
   const language = new Compartment();
+  const langOpts: LanguageOptions = { doc: opts.doc, path: opts.path, scad: opts.scad };
+  // Set when the view is destroyed, so a grammar arriving late is dropped.
+  let closed = false;
   const state = EditorState.create({
     doc: opts.doc,
     extensions: [
@@ -163,7 +179,7 @@ export function createEditor(opts: EditorOptions): { view: EditorView; language:
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
       indentOnInput(),
-      syntaxHighlighting(oledHighlight),
+      syntaxHighlighting(baseHighlight),
       bracketMatching(),
       closeBrackets(),
       rectangularSelection(),
@@ -171,16 +187,26 @@ export function createEditor(opts: EditorOptions): { view: EditorView; language:
       highlightActiveLine(),
       highlightSelectionMatches(),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
-      language.of(languageExtension(opts.language, opts.scad)),
+      language.of(languageExtension(opts.language, langOpts)),
+      structureTints(),
       EditorView.lineWrapping,
       oledTheme,
       threatField,
+      ViewPlugin.define(() => ({ destroy: () => void (closed = true) })),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) opts.onChange(u.state.doc.toString());
       }),
     ],
   });
-  return { view: new EditorView({ state, parent: opts.parent }), language };
+  const view = new EditorView({ state, parent: opts.parent });
+  if (opts.path) paths.set(view, opts.path);
+  if (isLazyLanguage(opts.language)) {
+    // Lazy grammars arrive a moment later; one that cannot load falls back to standard syntax.
+    void withGenericFallback(loadLanguage(opts.language), langOpts).then((ext) => {
+      if (!closed) view.dispatch({ effects: language.reconfigure(ext) });
+    });
+  }
+  return { view, language };
 }
 
 /** Move the cursor to a 1-based line/column and scroll it into view. */
@@ -189,4 +215,16 @@ export function revealLine(view: EditorView, line: number, column = 1): void {
   const pos = Math.min(l.from + Math.max(0, column - 1), l.to);
   view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
   view.focus();
+}
+
+
+/** Switch an open editor to another language (the chip's override). */
+export function setEditorLanguage(view: EditorView, compartment: Compartment, id: LanguageId): void {
+  const o: LanguageOptions = { doc: view.state.doc.sliceString(0, 65_536), path: paths.get(view) };
+  if (isLazyLanguage(id)) {
+    view.dispatch({ effects: compartment.reconfigure([]) });
+    void withGenericFallback(loadLanguage(id), o).then((ext) => view.dispatch({ effects: compartment.reconfigure(ext) }));
+  } else {
+    view.dispatch({ effects: compartment.reconfigure(languageExtension(id, o)) });
+  }
 }

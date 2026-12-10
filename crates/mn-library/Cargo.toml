@@ -1,0 +1,19 @@
+[package]
+name = "mn-library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Library column (ADR 0029): an index of OpenSCAD library parts and featured parts, maker code snippets, PlatformIO registry search and lib_deps editing, and Obsidian-style note templates, note systems and tags"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mn-cad = { path = "../mn-cad" }
+walkdir = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"

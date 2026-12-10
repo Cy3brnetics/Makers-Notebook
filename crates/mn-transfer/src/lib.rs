@@ -22,6 +22,7 @@ pub mod landrop;
 pub mod mqtt;
 pub mod ota;
 pub mod printer;
+pub mod share;
 pub mod slicer;
 pub mod tftp;
 

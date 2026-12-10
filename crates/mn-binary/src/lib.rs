@@ -128,6 +128,15 @@ struct Sh {
     entsize: u64,
 }
 
+/// An offset that must point inside the file (found by fuzzing: unchecked
+/// `offset + index * size` overflowed on hostile section headers).
+fn within(b: &[u8], o: Option<usize>) -> Result<usize> {
+    match o {
+        Some(o) if o <= b.len() => Ok(o),
+        _ => bad("ELF offset outside the file"),
+    }
+}
+
 pub fn is_elf(b: &[u8]) -> bool {
     b.starts_with(b"\x7fELF")
 }
@@ -155,7 +164,9 @@ pub fn parse_elf(b: &[u8]) -> Result<Elf> {
     }
     let mut shs = Vec::new();
     for i in 0..shnum as usize {
-        let o = shoff as usize + i * shentsize as usize;
+        // File-controlled offsets: checked, and bounded by the file so the
+        // field reads below (o + 56 at most) cannot overflow either.
+        let o = within(b, (shoff as usize).checked_add(i * shentsize as usize))?;
         let sh = if is64 {
             Sh { name: r.u32(o)?, kind: r.u32(o + 4)?, flags: r.u64(o + 8)?, addr: r.u64(o + 16)?, off: r.u64(o + 24)?, size: r.u64(o + 32)?, link: r.u32(o + 40)?, entsize: r.u64(o + 56)? }
         } else {
@@ -167,7 +178,7 @@ pub fn parse_elf(b: &[u8]) -> Result<Elf> {
     let mut sections = Vec::new();
     let mut summary = Summary { flash: 0, ram: 0, text: 0, rodata: 0, data: 0, bss: 0 };
     for sh in &shs {
-        let name = r.cstr(strtab_off + sh.name as usize);
+        let name = r.cstr(strtab_off.saturating_add(sh.name as usize));
         let alloc = sh.flags & SHF_ALLOC != 0;
         let class = if !alloc || sh.size == 0 {
             "other"
@@ -181,10 +192,10 @@ pub fn parse_elf(b: &[u8]) -> Result<Elf> {
             "rodata"
         };
         match class {
-            "text" => summary.text += sh.size,
-            "rodata" => summary.rodata += sh.size,
-            "data" => summary.data += sh.size,
-            "bss" => summary.bss += sh.size,
+            "text" => summary.text = summary.text.saturating_add(sh.size),
+            "rodata" => summary.rodata = summary.rodata.saturating_add(sh.size),
+            "data" => summary.data = summary.data.saturating_add(sh.size),
+            "bss" => summary.bss = summary.bss.saturating_add(sh.size),
             _ => {}
         }
         let flags = [(SHF_WRITE, 'W'), (SHF_ALLOC, 'A'), (SHF_EXEC, 'X')].iter().filter(|(f, _)| sh.flags & f != 0).map(|(_, c)| *c).collect();
@@ -192,8 +203,8 @@ pub fn parse_elf(b: &[u8]) -> Result<Elf> {
             sections.push(Section { name, addr: sh.addr, size: sh.size, class: class.into(), flags });
         }
     }
-    summary.flash = summary.text + summary.rodata + summary.data;
-    summary.ram = summary.data + summary.bss;
+    summary.flash = summary.text.saturating_add(summary.rodata).saturating_add(summary.data);
+    summary.ram = summary.data.saturating_add(summary.bss);
     // Symbols from .symtab (stripped binaries have none).
     let mut symbols = Vec::new();
     for sh in shs.iter().filter(|s| s.kind == SHT_SYMTAB) {
@@ -201,7 +212,7 @@ pub fn parse_elf(b: &[u8]) -> Result<Elf> {
         let ent = if sh.entsize > 0 { sh.entsize as usize } else if is64 { 24 } else { 16 };
         let n = (sh.size as usize / ent).min(500_000);
         for i in 0..n {
-            let o = sh.off as usize + i * ent;
+            let o = within(b, (sh.off as usize).checked_add(i.saturating_mul(ent)))?;
             let (name, info, shndx, value, size) = if is64 {
                 (r.u32(o)?, r.get(o + 4, 1)?[0], r.u16(o + 6)?, r.u64(o + 8)?, r.u64(o + 16)?)
             } else {
@@ -215,8 +226,8 @@ pub fn parse_elf(b: &[u8]) -> Result<Elf> {
             if size == 0 {
                 continue;
             }
-            let section = shs.get(shndx as usize).map(|s| r.cstr(strtab_off + s.name as usize)).unwrap_or_default();
-            symbols.push(Symbol { name: r.cstr(strs.off as usize + name as usize), addr: value, size, kind: kind.into(), section });
+            let section = shs.get(shndx as usize).map(|s| r.cstr(strtab_off.saturating_add(s.name as usize))).unwrap_or_default();
+            symbols.push(Symbol { name: r.cstr((strs.off as usize).saturating_add(name as usize)), addr: value, size, kind: kind.into(), section });
         }
     }
     symbols.sort_by(|a, b| b.size.cmp(&a.size).then(a.name.cmp(&b.name)));
@@ -244,7 +255,9 @@ pub fn parse_ihex(text: &str) -> Result<HexInfo> {
             continue;
         }
         let hex = l.strip_prefix(':').ok_or_else(|| BinError::Format(format!("line {}: missing ':'", n + 1)))?;
-        if hex.len() < 10 || hex.len() % 2 != 0 {
+        // ASCII only: slicing by byte pairs below would split a multi-byte
+        // character (found by fuzzing).
+        if !hex.is_ascii() || hex.len() < 10 || hex.len() % 2 != 0 {
             return bad(format!("line {}: bad record length", n + 1));
         }
         let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16)).collect::<std::result::Result<_, _>>().map_err(|_| BinError::Format(format!("line {}: not hex", n + 1)))?;

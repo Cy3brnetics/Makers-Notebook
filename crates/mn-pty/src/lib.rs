@@ -1,6 +1,8 @@
 //! Host terminal (roadmap Phase 5: "Embedded host PTY terminal"): spawns the
 //! user's shell on a pseudo-terminal and streams its output.
 
+pub mod env;
+
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -51,6 +53,12 @@ impl Pty {
         let mut cmd = CommandBuilder::new(shell);
         cmd.args(args);
         cmd.cwd(cwd);
+        // Not the app's whole environment: a shell started from an app that was
+        // itself started by an agent must not look like part of that session.
+        cmd.env_clear();
+        for (k, v) in env::scrubbed_env() {
+            cmd.env(k, v);
+        }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         let child = pair.slave.spawn_command(cmd).map_err(e)?;
@@ -131,5 +139,24 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(*ended.lock().unwrap(), "exit not reported");
+    }
+
+    #[test]
+    fn shell_does_not_inherit_agent_session_variables() {
+        // Set for this process only; the shell must not see them, but keeps HOME/PATH.
+        std::env::set_var("CLAUDE_CODE_SESSION_ID", "leak-1");
+        std::env::set_var("AI_AGENT", "leak-2");
+        std::env::set_var("ANTHROPIC_BASE_URL", "leak-3");
+        std::env::set_var("MN_PTY_KEEP", "kept");
+        let buf = Arc::new(Mutex::new(Vec::new()));
+        let b = buf.clone();
+        let p = Pty::spawn("/bin/sh", &[], &std::env::temp_dir(), 120, 24, move |o| {
+            if let Some(x) = o {
+                b.lock().unwrap().extend(x)
+            }
+        })
+        .unwrap();
+        p.write(b"echo \"A=[$CLAUDE_CODE_SESSION_ID$AI_AGENT$ANTHROPIC_BASE_URL] K=[$MN_PTY_KEEP] P=${PATH:+set}\"\n").unwrap();
+        assert!(wait_for(&buf, "A=[] K=[kept] P=set"), "{}", String::from_utf8_lossy(&buf.lock().unwrap()));
     }
 }

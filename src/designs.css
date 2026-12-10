@@ -1,0 +1,582 @@
+/* Interface designs (src/lib/design.svelte.ts). Each block overrides the
+   tokens from app.css for one design, then adjusts the shell chrome. Classic
+   has no block: it is the defaults. Layout differences that need different
+   markup (tree side) is handled in App.svelte; the tool rail's skins live in Launcher.svelte.
+
+   Shell selectors here (.shell, .strip, .col-tabs, .ctab, .dock …) target
+   classes from App, ColumnStrip, Dock, TopBar and StatusBar. */
+
+/* ───────────── shared: columns as separate cards ───────────── */
+
+:root:is([data-design="bench"], [data-design="paper"], [data-design="studio"], [data-design="blueprint"]) {
+  --grip-m: 0px;
+  --grip-w: var(--col-gap);
+  --stack-grip-r: calc(-1 * var(--col-gap));
+  --strip-pad: var(--col-gap) 0 var(--col-gap) var(--col-gap);
+  --card-border: var(--border);
+  --card-shadow: 0 0 transparent;
+
+  .strip.maxed {
+    padding-right: var(--col-gap);
+  }
+  .strip section.col,
+  .strip .stack {
+    border: 1px solid var(--card-border);
+    border-radius: var(--col-radius);
+    box-shadow: var(--card-shadow);
+    overflow: clip;
+  }
+  .strip .stack .cell > section.col {
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .strip section.col.focused {
+    border-color: var(--focus-border, var(--accent));
+    box-shadow:
+      inset 0 2px 0 var(--accent),
+      var(--card-shadow);
+  }
+  .strip .stack .cell > section.col.focused {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .col-tabs {
+    background: transparent;
+    border-bottom: none;
+    padding: 0 var(--col-gap);
+  }
+  .work > .dock {
+    margin: 0 var(--col-gap) var(--col-gap);
+    border: 1px solid var(--card-border);
+    border-radius: var(--col-radius);
+    box-shadow: var(--card-shadow);
+  }
+}
+
+/* ───────────── Bench: instrument faceplate ───────────── */
+
+:root[data-design="bench"] {
+  --chassis: #cdc9bf;
+  --bg: #f6f4ef;
+  --panel: #e9e6de;
+  --panel-2: #dfdbd2;
+  --hover: #d5d1c6;
+  --border: #c2bdb1;
+  --border-strong: #8d887c;
+  --fg: #1c1b19;
+  --fg-dim: #55524b;
+  --fg-faint: #8a867c;
+  --accent: #d9420b;
+  --accent-2: #a16207;
+  --green: #15803d;
+  --red: #c62828;
+  --accent-fg: #a8330a;
+  --warn-fg: #6f4400;
+  --err-fg: #8f1d1d;
+  --ok-fg: #14532d;
+  --on-accent: #fff;
+  --radius: 3px;
+  --radius-lg: 4px;
+  --col-radius: 3px;
+  --col-gap: 8px;
+  --card-border: var(--border-strong);
+  --shadow: 0 2px 0 var(--border-strong), 0 10px 24px rgb(40 30 10 / 0.18);
+  --term-bg: #1c1b19;
+  --syn-keyword: #b3360a;
+  --syn-type: #0f766e;
+  --syn-string: #3f6212;
+  --syn-number: #a16207;
+  --syn-comment: #8a867c;
+  --syn-func: #1d4ed8;
+  --syn-meta: #7e22ce;
+  --syn-punct: #55524b;
+  --syn-heading: #b3360a;
+  --syn-heading-2: #a16207;
+  --syn-strong: #000;
+  --syn-link: #1d4ed8;
+  --active-line: rgb(0 0 0 / 0.045);
+
+  /* The faceplate: a heavy ink rule under the top bar, physical keys. */
+  .shell > header {
+    border-bottom: 2px solid var(--fg);
+  }
+  .shell > header button:not(.ghost):not(.desk),
+  button.primary,
+  button.warn {
+    box-shadow: 0 2px 0 var(--border-strong);
+    border-color: var(--border-strong);
+  }
+  .shell > header button:not(.ghost):not(.desk):active,
+  button.primary:active,
+  button.warn:active {
+    transform: translateY(2px);
+    box-shadow: none;
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: #9c2f07;
+    box-shadow: 0 2px 0 #9c2f07;
+    color: #fff;
+    font-weight: 600;
+  }
+  button.primary:hover:not(:disabled) {
+    background: #e85318;
+    border-color: #9c2f07;
+  }
+  .shell > header .search {
+    background: var(--bg);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.12) !important;
+  }
+  .col-tabs {
+    height: 30px;
+    padding-top: 4px;
+  }
+  .col-tabs .ctl,
+  .dock .tl {
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .rail .title {
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--fg);
+  }
+  /* The status line is an LCD strip: dark, with its own tokens. */
+  .shell > footer {
+    --panel: #1c1b19;
+    --panel-2: #2a2926;
+    --hover: #35332f;
+    --btn-border: #45423d;
+    --fg: #ebe8e0;
+    --fg-dim: #b5b1a6;
+    --fg-faint: #807c72;
+    --accent: #ff7a45;
+    --accent-2: #ffc145;
+    --cyan: var(--accent);
+    --amber: var(--accent-2);
+    --green: #5ee08a;
+    --red: #ff6b5e;
+    color: var(--fg);
+    border-top: none;
+  }
+}
+
+/* ───────────── Paper: field notebook ───────────── */
+
+:root[data-design="paper"] {
+  --chassis: #e9e2d2;
+  --bg: #fcfaf4;
+  --panel: #f5f0e4;
+  --panel-2: #ece5d6;
+  --hover: #e3dbc9;
+  --border: #ddd4c0;
+  --border-strong: #b9ad94;
+  --fg: #2a2520;
+  --fg-dim: #6b6257;
+  --fg-faint: #a0968a;
+  --accent: #2f5d8a;
+  --accent-2: #9a6700;
+  --green: #3f7d3a;
+  --red: #b3362b;
+  --accent-fg: #24496d;
+  --warn-fg: #6b4700;
+  --err-fg: #86261e;
+  --ok-fg: #2c5a28;
+  --on-accent: #fff;
+  --head-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", "P052", Georgia, serif;
+  --ui-size: 14px;
+  --row: 30px;
+  --bar: 46px;
+  --status: 26px;
+  --radius: 5px;
+  --radius-lg: 8px;
+  --col-radius: 3px;
+  --col-gap: 14px;
+  --card-border: #e2d9c6;
+  --focus-border: #cfc4ab;
+  --card-shadow: 0 1px 2px rgb(70 50 20 / 0.1), 0 8px 22px rgb(70 50 20 / 0.09);
+  --shadow: 0 2px 6px rgb(70 50 20 / 0.12), 0 14px 34px rgb(70 50 20 / 0.16);
+  --syn-keyword: #2f5d8a;
+  --syn-type: #8a5a00;
+  --syn-string: #4d6b1f;
+  --syn-number: #a63d2f;
+  --syn-comment: #a0968a;
+  --syn-func: #6b3fa0;
+  --syn-meta: #a63d2f;
+  --syn-punct: #6b6257;
+  --syn-heading: #2a2520;
+  --syn-heading-2: #2f5d8a;
+  --syn-strong: #1a1612;
+  --syn-link: #2f5d8a;
+  --active-line: rgb(90 60 10 / 0.045);
+
+  .shell > header,
+  .shell > footer {
+    background: transparent;
+    border-color: transparent;
+  }
+  .shell > header .crumb strong {
+    font: 600 16px var(--head-font);
+  }
+  .rail .head {
+    border-bottom: none;
+    min-height: 0;
+    padding-top: 8px;
+  }
+  .rail .title {
+    font: italic 12px var(--head-font);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--fg-faint);
+  }
+  .rail .git {
+    border-bottom: none;
+  }
+  /* Sheets: paper-white headers, the title set in the serif. */
+  .strip section.col > header {
+    background: var(--bg);
+    border-bottom-color: #ece5d6;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .strip section.col > header .name {
+    font: 600 14px var(--head-font);
+  }
+  .strip section.col.focused {
+    box-shadow:
+      inset 0 3px 0 var(--accent),
+      var(--card-shadow);
+  }
+  .col-tabs {
+    height: 30px;
+    gap: 4px;
+  }
+  .col-tabs .ctl {
+    font: 13.5px var(--head-font);
+  }
+  .col-tabs .ctab.on {
+    border-bottom-color: var(--accent);
+  }
+  article.md {
+    font-family: var(--head-font);
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  .dash h1,
+  .dash h2 {
+    font-family: var(--head-font);
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  button.primary:hover:not(:disabled) {
+    background: #386a9c;
+    border-color: #386a9c;
+  }
+}
+
+/* ───────────── Studio: floating cards on graphite ───────────── */
+
+:root[data-design="studio"] {
+  --chassis: #0e0f12;
+  --bg: #16181d;
+  --panel: #1b1e24;
+  --panel-2: #23262e;
+  --hover: #2b2f38;
+  --border: #2a2d36;
+  --border-strong: #3d424e;
+  --fg: #eceef2;
+  --fg-dim: #a3a8b4;
+  --fg-faint: #636978;
+  --accent: #b8f034;
+  --accent-2: #ffb454;
+  --green: #4ade80;
+  --red: #ff6b6b;
+  --accent-fg: #dcfb8c;
+  --on-accent: #10130a;
+  --row: 30px;
+  --bar: 50px;
+  --status: 26px;
+  --radius: 9px;
+  --radius-lg: 14px;
+  --col-radius: 12px;
+  --col-gap: 10px;
+  --focus-border: color-mix(in srgb, var(--accent) 45%, var(--border));
+  --card-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+  --shadow: 0 12px 36px rgb(0 0 0 / 0.55);
+  --syn-keyword: #b8f034;
+  --syn-type: #7cc4ff;
+  --syn-string: #ffd580;
+  --syn-number: #ffb454;
+  --syn-comment: #636978;
+  --syn-func: #9ad7ff;
+  --syn-meta: #d2a6ff;
+  --syn-punct: #a3a8b4;
+  --syn-heading: #b8f034;
+  --syn-heading-2: #7cc4ff;
+  --syn-strong: #fff;
+  --syn-link: #7cc4ff;
+
+  .shell > header,
+  .shell > footer {
+    background: transparent;
+    border-color: transparent;
+  }
+  .shell > header {
+    padding: 0 14px;
+  }
+  /* The search becomes a centred command pill. */
+  .shell > header .search {
+    margin-inline: auto;
+    --search-w: min(420px, 34vw);
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--panel);
+  }
+  .shell > header .desk {
+    border-radius: 50%;
+  }
+  .body > .rail {
+    margin: var(--col-gap) 0 var(--col-gap) var(--col-gap);
+    border: 1px solid var(--border);
+    border-radius: var(--col-radius);
+    box-shadow: var(--card-shadow);
+  }
+  .strip section.col.focused {
+    box-shadow: var(--card-shadow);
+  }
+  /* Tabs are pills. */
+  .col-tabs {
+    height: 34px;
+    padding-top: 6px;
+    gap: 4px;
+  }
+  .col-tabs .ctab,
+  .dock .tab {
+    border-bottom: none;
+    border-radius: 8px;
+    padding: 0 2px;
+  }
+  .col-tabs .ctab.on,
+  .dock .tab.on {
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .dock .tabs {
+    height: 34px;
+    padding: 4px 6px;
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  button.primary:hover:not(:disabled) {
+    background: #c9f85a;
+    border-color: #c9f85a;
+  }
+}
+
+/* ───────────── Blueprint: drafting sheet ───────────── */
+
+:root[data-design="blueprint"] {
+  --line: rgb(127 212 255 / 0.06);
+  --line-major: rgb(127 212 255 / 0.11);
+  --chassis:
+    linear-gradient(var(--line-major) 1px, transparent 1px) 0 0 / 100px 100px, linear-gradient(90deg, var(--line-major) 1px, transparent 1px) 0 0 / 100px 100px,
+    linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 20px 20px, linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 20px 20px, #0a1f3a;
+  --bg: #0c2340;
+  --panel: #0f2a4d;
+  --panel-2: #14335c;
+  --hover: #1a3d6b;
+  --border: #2c5286;
+  --border-strong: #4f7fb8;
+  --fg: #dbe9ff;
+  --fg-dim: #9db9e0;
+  --fg-faint: #5f83b3;
+  --accent: #7fd4ff;
+  --accent-2: #ffd84d;
+  --green: #6ee7a8;
+  --red: #ff7b7b;
+  --accent-fg: #c8ecff;
+  --on-accent: #0a1f3a;
+  --sans: var(--mono);
+  --ui-font: var(--mono);
+  --ui-size: 12.5px;
+  --radius: 0px;
+  --radius-lg: 0px;
+  --col-radius: 0px;
+  --col-gap: 12px;
+  --card-border: var(--border-strong);
+  --shadow: 6px 6px 0 rgb(4 14 30 / 0.6);
+  --syn-keyword: #7fd4ff;
+  --syn-type: #ffd84d;
+  --syn-string: #a8e6a1;
+  --syn-number: #ffb86b;
+  --syn-comment: #5f83b3;
+  --syn-func: #b9c8ff;
+  --syn-meta: #d6a8ff;
+  --syn-punct: #9db9e0;
+  --syn-heading: #ffd84d;
+  --syn-heading-2: #ffe58a;
+  --syn-strong: #fff;
+  --syn-link: #7fd4ff;
+
+  * {
+    border-radius: 0 !important;
+  }
+  .shell > header {
+    border-bottom-color: var(--border-strong);
+  }
+  .shell > header .crumb strong,
+  .rail .title {
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  .shell > footer {
+    border-top-color: var(--border-strong);
+  }
+  .body > .rail {
+    border-left-color: var(--border-strong);
+  }
+  /* Column headers read as title blocks. */
+  .strip section.col > header {
+    border-bottom: 3px double var(--border-strong);
+    letter-spacing: 0.04em;
+  }
+  .strip section.col.focused {
+    border-color: var(--accent-2);
+    box-shadow: inset 0 2px 0 var(--accent-2);
+  }
+  .col-tabs {
+    padding-top: 4px;
+    height: 30px;
+  }
+  .col-tabs .ctab {
+    border: 1px dashed transparent;
+    border-bottom: none;
+  }
+  .col-tabs .ctab.on {
+    border-color: var(--border-strong);
+    border-style: solid;
+    background: var(--bg);
+  }
+  .col-tabs .ctl {
+    letter-spacing: 0.04em;
+  }
+  .work > .dock {
+    background: var(--bg);
+  }
+}
+
+/* ───────────── TTY: phosphor terminal ───────────── */
+
+:root[data-design="tty"] {
+  --bg: #000;
+  --panel: #040704;
+  --panel-2: #0b140c;
+  --hover: #10301a;
+  --border: #173a1f;
+  --border-strong: #2a6b38;
+  --fg: #b9f5c4;
+  --fg-dim: #6fbf80;
+  --fg-faint: #3c7a49;
+  --accent: #3dff8b;
+  --accent-2: #ffb000;
+  --green: #3dff8b;
+  --red: #ff5f56;
+  --accent-fg: #a8ffcb;
+  --warn-fg: #ffd27a;
+  --on-accent: #000;
+  --sans: var(--mono);
+  --ui-font: var(--mono);
+  --ui-size: 12px;
+  --code-size: 13px;
+  --row: 22px;
+  --bar: 28px;
+  --status: 20px;
+  --radius: 0px;
+  --radius-lg: 0px;
+  --shadow: 0 0 0 1px var(--accent);
+  --syn-keyword: #3dff8b;
+  --syn-type: #ffb000;
+  --syn-string: #d7e88d;
+  --syn-number: #ffb000;
+  --syn-comment: #3c7a49;
+  --syn-func: #7dffd0;
+  --syn-meta: #ff8ad8;
+  --syn-punct: #6fbf80;
+  --syn-heading: #ffb000;
+  --syn-heading-2: #ffd27a;
+  --syn-strong: #eafff0;
+  --syn-link: #7dffd0;
+  --active-line: rgb(61 255 139 / 0.05);
+
+  * {
+    border-radius: 0 !important;
+  }
+  .shell > header {
+    gap: 8px;
+    padding: 0 6px;
+  }
+  .shell > header .brand img {
+    display: none;
+  }
+  .shell > header .crumb strong {
+    color: var(--accent);
+  }
+  .shell > header .search {
+    --search-w: 200px;
+  }
+  .rail .head {
+    min-height: var(--bar);
+  }
+  /* The active tab is reverse video. */
+  .col-tabs,
+  .dock .tabs {
+    height: 22px;
+    padding: 0;
+    gap: 0;
+  }
+  .col-tabs .ctab,
+  .dock .tab {
+    border-bottom: none;
+    border-right: 1px solid var(--border);
+  }
+  .col-tabs .ctab.on,
+  .dock .tab.on {
+    background: var(--accent);
+  }
+  .col-tabs .ctab.on :is(.ctl, .ctx),
+  .dock .tab.on :is(.tl, .tx) {
+    color: #000;
+  }
+  section.col.focused {
+    box-shadow: inset 0 1px 0 var(--accent);
+  }
+  section.col > header {
+    padding-top: 1px;
+    padding-bottom: 1px;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::selection {
+    background: var(--accent);
+    color: #000;
+  }
+}
+
+/* Outline buttons for the two line-drawn designs. :where keeps these at the
+   base rule's specificity, so .primary, .ghost and component styles still win. */
+:where([data-design="blueprint"], [data-design="tty"]) button {
+  background: transparent;
+}
+:where([data-design="tty"]) button {
+  padding: 0 7px;
+}

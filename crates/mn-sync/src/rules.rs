@@ -25,6 +25,8 @@ pub const NEVER: &[&str] = &[
     ".maker/ai_budget.json",
     ".maker/sync/**",
     ".maker/cache/**",
+    ".maker/snapshots/**",
+    ".maker/history/**",
     ".maker/trash/**",
     ".maker/secrets/**",
     ".maker/vault/**",
@@ -179,6 +181,9 @@ mod tests {
         assert_eq!(r.verdict("notes/a.md"), Verdict::Sync);
         assert_eq!(r.verdict(".maker/config.json"), Verdict::Sync);
         assert_eq!(r.verdict(".maker/notes.keyring.json"), Verdict::Sync);
+        for p in [".maker/cache/claude-baselines/objects/ab/abcd", ".maker/snapshots/s/x.tar", ".maker/history/k/v1"] {
+            assert_ne!(r.verdict(p), Verdict::Sync, "{p}");
+        }
         for out in [".maker/config.local.json", ".maker/secrets/k", ".maker/trash/1/a.md", "sub/.git/HEAD", ".maker/cache/search.db", "a.md.mn-sync-tmp"] {
             assert_eq!(r.verdict(out), Verdict::Out, "{out}");
         }

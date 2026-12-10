@@ -1,0 +1,46 @@
+# Real services for the integration test tier (tests/integration/run.sh).
+# Ports are offset (18xxx/19xxx) so they don't clash with anything you run.
+name: mn-it
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["18830:1883"]
+    volumes: ["./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]
+  s3:
+    # SeaweedFS: a real S3 server (MinIO no longer publishes public images).
+    # Credentials are enforced, so request signing is really checked.
+    image: chrislusf/seaweedfs:latest
+    command: server -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -dir=/data -master.volumeSizeLimitMB=64 -volume.max=50
+    ports: ["18333:8333"]
+    volumes: ["./s3.json:/etc/seaweedfs/s3.json:ro"]
+  webdav:
+    image: rclone/rclone:latest
+    command: serve webdav /data --addr :8080 --user mn --pass mnpass
+    ports: ["18080:8080"]
+  ftp:
+    image: delfer/alpine-ftp-server:latest
+    environment: { USERS: "mn|mnpass", ADDRESS: "127.0.0.1", MIN_PORT: "21100", MAX_PORT: "21110" }
+    ports: ["18021:21", "21100-21110:21100-21110"]
+  radicale:
+    image: tomsquest/docker-radicale:latest
+    ports: ["15232:5232"]
+    volumes: ["./radicale.conf:/config/config:ro"]
+  spoolman:
+    image: ghcr.io/donkie/spoolman:latest
+    ports: ["17912:8000"]
+  rigctld:
+    build: { context: ., dockerfile: tools.Dockerfile }
+    image: mn-it-tools
+    command: rigctld -m 1 -t 4532
+    ports: ["14532:4532"]
+  svnserve:
+    build: { context: ., dockerfile: tools.Dockerfile }
+    image: mn-it-tools
+    command: svnserve -d --foreground -r /repos --listen-port 3690
+    ports: ["13690:3690"]
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: start-dev --import-realm --http-port 8080
+    environment: { KC_BOOTSTRAP_ADMIN_USERNAME: admin, KC_BOOTSTRAP_ADMIN_PASSWORD: admin }
+    ports: ["18180:8080"]
+    volumes: ["./keycloak-realm.json:/opt/keycloak/data/import/makers.json:ro"]

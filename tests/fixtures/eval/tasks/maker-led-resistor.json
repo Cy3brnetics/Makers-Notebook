@@ -1,0 +1,26 @@
+{
+  "id": "maker-led-resistor",
+  "family": "maker",
+  "prompt": "I want to run a red LED (2.0 V, 20 mA) from a 3.3 V ESP32 pin. What series resistor do I need? Give the nearest standard E12 value at or above the result. Answer only with JSON: {\"ohms\": <number>}",
+  "tools": [
+    "calc"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "(3.3-2.0)/0.02 = 65 ohm, next E12 = 68.",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "ohms": {
+          "eq": 68
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

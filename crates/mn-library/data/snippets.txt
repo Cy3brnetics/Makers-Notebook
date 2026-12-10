@@ -1,0 +1,421 @@
+=== esp32-wifi
+lang: cpp
+title: Connect to Wi-Fi (ESP32)
+tags: esp32, wifi, network
+about: Station mode with a timeout. Keep the credentials in secrets.h, out of git (Keys → Status flags passwords in code).
+---
+#include <WiFi.h>
+#include "secrets.h"  // #define WIFI_SSID "…" and WIFI_PASS "…"; add secrets.h to .gitignore
+
+bool connectWiFi(uint32_t timeoutMs = 10000) {
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  uint32_t start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs) {
+    delay(250);
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("Wi-Fi: failed");
+    return false;
+  }
+  Serial.printf("Wi-Fi: %s\n", WiFi.localIP().toString().c_str());
+  return true;
+}
+
+=== millis-timer
+lang: cpp
+title: Non-blocking timer (millis)
+tags: arduino, timer, loop, millis
+about: Run something every second without delay(), so the loop stays responsive. Safe across millis() rollover.
+---
+unsigned long lastTick = 0;
+const unsigned long INTERVAL_MS = 1000;
+
+void loop() {
+  unsigned long now = millis();
+  if (now - lastTick >= INTERVAL_MS) {
+    lastTick = now;
+    // runs once a second
+  }
+}
+
+=== debounce
+lang: cpp
+title: Debounced button
+tags: arduino, button, input, debounce
+about: Returns true once per press. Wire the button between the pin and GND.
+---
+const int BUTTON_PIN = 0;
+const unsigned long DEBOUNCE_MS = 30;
+int lastReading = HIGH, stableState = HIGH;
+unsigned long lastChange = 0;
+
+// In setup(): pinMode(BUTTON_PIN, INPUT_PULLUP);
+bool buttonPressed() {
+  int reading = digitalRead(BUTTON_PIN);
+  if (reading != lastReading) {
+    lastChange = millis();
+    lastReading = reading;
+  }
+  if (millis() - lastChange > DEBOUNCE_MS && reading != stableState) {
+    stableState = reading;
+    return stableState == LOW;
+  }
+  return false;
+}
+
+=== esp32-deep-sleep
+lang: cpp
+title: Deep sleep with timer wake-up (ESP32)
+tags: esp32, sleep, battery, power
+about: RTC_DATA_ATTR variables survive deep sleep; everything else restarts from setup().
+---
+#include <esp_sleep.h>
+
+RTC_DATA_ATTR int bootCount = 0;
+
+void sleepFor(uint64_t seconds) {
+  Serial.printf("boot %d, sleeping %llu s\n", ++bootCount, seconds);
+  Serial.flush();
+  esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
+  esp_deep_sleep_start();
+}
+
+=== esp32-pwm
+lang: cpp
+title: PWM / LED fade (ESP32 LEDC)
+tags: esp32, pwm, led, ledc
+about: Arduino-ESP32 3.x API (ledcAttach / ledcWrite by pin). Core 2.x used ledcSetup + ledcAttachPin instead.
+---
+const int LED_PIN = 2;
+
+void setup() {
+  ledcAttach(LED_PIN, 5000, 8);  // 5 kHz, 8-bit duty
+}
+
+void loop() {
+  for (int duty = 0; duty <= 255; duty++) {
+    ledcWrite(LED_PIN, duty);
+    delay(4);
+  }
+  for (int duty = 255; duty >= 0; duty--) {
+    ledcWrite(LED_PIN, duty);
+    delay(4);
+  }
+}
+
+=== esp32-prefs
+lang: cpp
+title: Save settings in flash (Preferences)
+tags: esp32, nvs, flash, settings, storage
+about: Key-value storage in NVS that survives resets and power loss.
+---
+#include <Preferences.h>
+
+Preferences prefs;
+
+void saveVolume(int volume) {
+  prefs.begin("player", false);
+  prefs.putInt("volume", volume);
+  prefs.end();
+}
+
+int loadVolume() {
+  prefs.begin("player", true);
+  int v = prefs.getInt("volume", 50);
+  prefs.end();
+  return v;
+}
+
+=== esp32-http-json
+lang: cpp
+title: HTTP GET and parse JSON (ESP32)
+tags: esp32, http, json, api
+about: Streams the response straight into ArduinoJson 7.
+needs: ArduinoJson (bblanchon/ArduinoJson)
+---
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+
+bool fetchJson(const char* url, JsonDocument& doc) {
+  HTTPClient http;
+  http.begin(url);
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    Serial.printf("HTTP %d\n", code);
+    http.end();
+    return false;
+  }
+  DeserializationError err = deserializeJson(doc, http.getStream());
+  http.end();
+  return !err;
+}
+
+=== mqtt-publish
+lang: cpp
+title: Publish to MQTT
+tags: mqtt, iot, network, esp32
+about: Reconnects when needed. Call mqtt.loop() often from loop().
+needs: PubSubClient (knolleary/PubSubClient)
+---
+#include <WiFi.h>
+#include <PubSubClient.h>
+
+WiFiClient net;
+PubSubClient mqtt(net);
+
+void mqttConnect() {
+  mqtt.setServer("192.168.1.10", 1883);
+  while (!mqtt.connected()) {
+    if (mqtt.connect("esp32-node")) break;
+    delay(2000);
+  }
+}
+
+void publishReading(float value) {
+  if (!mqtt.connected()) mqttConnect();
+  char msg[16];
+  dtostrf(value, 0, 2, msg);
+  mqtt.publish("lab/sensor/temperature", msg);
+}
+
+=== arduino-ota
+lang: cpp
+title: Over-the-air updates (ArduinoOTA)
+tags: esp32, ota, update, wireless
+about: Upload new firmware over Wi-Fi after the first USB flash. Connect to Wi-Fi before calling setupOTA().
+---
+#include <ArduinoOTA.h>
+
+void setupOTA() {
+  ArduinoOTA.setHostname("my-esp32");
+  ArduinoOTA.onStart([]() { Serial.println("OTA: start"); });
+  ArduinoOTA.onError([](ota_error_t e) { Serial.printf("OTA: error %u\n", e); });
+  ArduinoOTA.begin();
+}
+
+// In loop(): ArduinoOTA.handle();
+
+=== freertos-task
+lang: cpp
+title: Background task (FreeRTOS, ESP32)
+tags: esp32, freertos, task, rtos
+about: Runs on core 1 alongside loop(); never return from a task function.
+---
+void blinkTask(void* arg) {
+  pinMode(2, OUTPUT);
+  for (;;) {
+    digitalWrite(2, !digitalRead(2));
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+}
+
+// In setup():
+// xTaskCreatePinnedToCore(blinkTask, "blink", 2048, nullptr, 1, nullptr, 1);
+
+=== i2c-scan
+lang: cpp
+title: I2C scanner
+tags: i2c, wire, debug, sensor
+about: Prints the address of every device that answers. Serial.printf needs an ESP32/ESP8266/RP2040 core.
+---
+#include <Wire.h>
+
+void scanI2C() {
+  Wire.begin();
+  for (uint8_t addr = 1; addr < 127; addr++) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) {
+      Serial.printf("I2C device at 0x%02X\n", addr);
+    }
+  }
+}
+
+=== neopixel
+lang: cpp
+title: NeoPixel rainbow
+tags: led, ws2812, neopixel, rgb
+about: Call rainbow(offset) with a growing offset to animate.
+needs: Adafruit NeoPixel (adafruit/Adafruit NeoPixel)
+---
+#include <Adafruit_NeoPixel.h>
+
+const int PIXEL_PIN = 5, PIXEL_COUNT = 8;
+Adafruit_NeoPixel strip(PIXEL_COUNT, PIXEL_PIN, NEO_GRB + NEO_KHZ800);
+
+void setupPixels() {
+  strip.begin();
+  strip.setBrightness(40);
+  strip.show();
+}
+
+void rainbow(uint16_t offset) {
+  for (int i = 0; i < PIXEL_COUNT; i++) {
+    strip.setPixelColor(i, strip.gamma32(strip.ColorHSV(offset + i * 65536L / PIXEL_COUNT)));
+  }
+  strip.show();
+}
+
+=== esp32-i2s-tone
+lang: cpp
+title: I2S audio out (MAX98357A, ESP32)
+tags: esp32, i2s, audio, dac, max98357a, sound
+about: Plays a sine tone through an I2S amplifier. Arduino-ESP32 3.x ESP_I2S library; change the pins to your wiring.
+---
+#include <ESP_I2S.h>
+
+const int I2S_BCLK = 26, I2S_LRC = 25, I2S_DOUT = 22;
+I2SClass i2s;
+
+bool setupAudio() {
+  i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DOUT);
+  return i2s.begin(I2S_MODE_STD, 44100, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+}
+
+void playTone(float hz, int ms) {
+  const int rate = 44100;
+  int16_t frame[2];
+  for (int n = 0; n < rate * ms / 1000; n++) {
+    int16_t s = (int16_t)(8000 * sinf(2 * PI * hz * n / rate));
+    frame[0] = frame[1] = s;
+    i2s.write((uint8_t*)frame, sizeof(frame));
+  }
+}
+
+=== mpy-wifi
+lang: python
+title: Connect to Wi-Fi (MicroPython)
+tags: micropython, wifi, network, esp32, pico w
+about: Works on ESP32 and Pico W.
+---
+import network
+import time
+
+
+def connect(ssid, password, timeout=15):
+    wlan = network.WLAN(network.STA_IF)
+    wlan.active(True)
+    if not wlan.isconnected():
+        wlan.connect(ssid, password)
+        start = time.time()
+        while not wlan.isconnected():
+            if time.time() - start > timeout:
+                raise OSError("Wi-Fi timeout")
+            time.sleep(0.25)
+    print("connected:", wlan.ifconfig()[0])
+    return wlan
+
+=== mpy-button
+lang: python
+title: Button interrupt with debounce (MicroPython)
+tags: micropython, button, irq, input
+about: Keep the handler short; it runs in interrupt context.
+---
+from machine import Pin
+import time
+
+button = Pin(0, Pin.IN, Pin.PULL_UP)
+_last = 0
+
+
+def on_press(pin):
+    global _last
+    now = time.ticks_ms()
+    if time.ticks_diff(now, _last) > 200:
+        _last = now
+        print("pressed")
+
+
+button.irq(trigger=Pin.IRQ_FALLING, handler=on_press)
+
+=== mpy-i2c
+lang: python
+title: I2C scan (MicroPython)
+tags: micropython, i2c, sensor, debug
+about: ESP32 default pins shown; on a Pico use I2C(0, scl=Pin(5), sda=Pin(4)).
+---
+from machine import I2C, Pin
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=400_000)
+print([hex(addr) for addr in i2c.scan()])
+
+=== py-serial-csv
+lang: python
+title: Log serial lines to CSV (PC)
+tags: python, serial, csv, logging, pyserial
+about: Reads a board's serial output and appends timestamped rows. pip install pyserial.
+---
+import csv
+import sys
+import time
+
+import serial
+
+port = sys.argv[1] if len(sys.argv) > 1 else "/dev/ttyUSB0"
+with serial.Serial(port, 115200, timeout=1) as ser, open("log.csv", "a", newline="") as f:
+    out = csv.writer(f)
+    while True:
+        line = ser.readline().decode(errors="replace").strip()
+        if line:
+            out.writerow([f"{time.time():.3f}", line])
+            f.flush()
+            print(line)
+
+=== scad-rounded-plate
+lang: openscad
+title: Rounded plate (hull)
+tags: openscad, plate, rounded, hull
+about: The classic hull-of-four-cylinders trick, no library needed.
+---
+module rounded_plate(size = [60, 40, 3], r = 4) {
+  hull() for (x = [r, size.x - r], y = [r, size.y - r])
+    translate([x, y, 0]) cylinder(r = r, h = size.z, $fn = 32);
+}
+
+rounded_plate();
+
+=== scad-hole-pattern
+lang: openscad
+title: Mounting-hole pattern
+tags: openscad, holes, pcb, mounting
+about: Holes at the corners of a rectangle; set spacing to your board's hole spacing.
+---
+module hole_pattern(spacing = [58, 49], d = 3.2, h = 20) {
+  for (x = [0, spacing.x], y = [0, spacing.y])
+    translate([x, y, -1]) cylinder(d = d, h = h, $fn = 24);
+}
+
+difference() {
+  cube([70, 60, 3]);
+  translate([6, 5.5, 0]) hole_pattern();
+}
+
+=== scad-snap-lid
+lang: openscad
+title: Box with a press-fit lid
+tags: openscad, enclosure, box, lid
+about: A shell and a lid with a lip; tune clearance for your printer.
+---
+size = [60, 40, 25];
+wall = 2;
+clearance = 0.3;
+lip = 4;
+
+module shell() {
+  difference() {
+    cube(size);
+    translate([wall, wall, wall]) cube([size.x - 2 * wall, size.y - 2 * wall, size.z]);
+  }
+}
+
+module lid() {
+  cube([size.x, size.y, wall]);
+  translate([wall + clearance, wall + clearance, wall])
+    difference() {
+      cube([size.x - 2 * (wall + clearance), size.y - 2 * (wall + clearance), lip]);
+      translate([wall, wall, -1]) cube([size.x - 4 * wall - 2 * clearance, size.y - 4 * wall - 2 * clearance, lip + 2]);
+    }
+}
+
+shell();
+translate([0, size.y + 10, 0]) lid();

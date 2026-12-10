@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, type SearchHit } from "../api";
-  import { app, errorText, openFile } from "../state.svelte";
+  import { app, errorText, openFile, toast } from "../state.svelte";
 
   let query = $state(app.searchSeed);
   app.searchSeed = "";
@@ -61,6 +61,21 @@
     } else if (e.key === "Enter") choose(hits[active]);
   }
 
+  // Rebuild the whole index from the files on disk (after outside edits).
+  let rebuilding = $state(false);
+  async function rebuild(): Promise<void> {
+    rebuilding = true;
+    try {
+      const r = await api.reindex();
+      toast(`Search index rebuilt: ${r.indexed} files indexed, ${r.skipped} skipped.`, "ok");
+      if (query.trim()) run();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      rebuilding = false;
+    }
+  }
+
   onMount(() => input?.focus());
 </script>
 
@@ -88,7 +103,10 @@
         </li>
       {/each}
     </ul>
-    <footer class="faint"><kbd>↑↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close</footer>
+    <footer class="faint">
+      <span><kbd>↑↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close</span>
+      <button class="ghost rebuild" disabled={rebuilding || !app.project} onclick={rebuild} title="Re-read every project file into the search index">{rebuilding ? "Rebuilding…" : "Rebuild index"}</button>
+    </footer>
   </div>
 </div>
 
@@ -162,7 +180,7 @@
   }
   mark {
     background: var(--amber-dim);
-    color: #fde68a;
+    color: var(--warn-fg);
     border-radius: 2px;
   }
   footer {
@@ -172,5 +190,9 @@
     display: flex;
     gap: 8px;
     align-items: center;
+  }
+  .rebuild {
+    margin-left: auto;
+    font-size: 11px;
   }
 </style>

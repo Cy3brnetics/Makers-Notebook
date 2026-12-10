@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 
+pub use crate::controls::ToolMode;
+
 /// What a tool can do to the physical lab or the project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,6 +80,9 @@ impl ToolError {
 
 pub type Handler = Arc<dyn Fn(Value) -> Result<Value, ToolError> + Send + Sync>;
 
+/// Renders what a call would do, for the approval prompt (`None`: show the arguments).
+pub type Describe = Arc<dyn Fn(&Value) -> Option<String> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct ToolSpec {
     pub name: String,
@@ -88,6 +93,32 @@ pub struct ToolSpec {
     pub limits: Vec<Limit>,
     pub source: Source,
     pub handler: Handler,
+    /// Optional text for the approval prompt, in place of the raw arguments.
+    pub describe: Option<Describe>,
+    /// Settings group (`files`, `project_write`, `notes`, `cad`, `code`,
+    /// `inventory`, `vcs`, `web`, `lab`, `hardware`, `ui`, `plugins`,
+    /// `external`, `general`); the user can set a mode for a whole group.
+    pub group: String,
+    /// Ask before every call, like an actuating tool, whatever the user's
+    /// mode (it can still be turned off). For actions that cannot be undone
+    /// from the project, such as starting a download.
+    pub confirm_each_call: bool,
+}
+
+/// Group for a tool that did not name one: the built-in tools by name, the
+/// rest by name prefix.
+pub fn default_group(name: &str) -> &'static str {
+    match name {
+        "read_project_file" | "list_project_files" => "files",
+        "get_vcs_diff" => "vcs",
+        "run_toolchain_verify" | "list_checks" | "run_check" | "read_diagnostics" => "code",
+        "read_serial_stream" | "scpi_measure" | "read_ble_multimeter" | "read_obd_pid" | "scan_vehicle_dtcs" | "clear_vehicle_dtcs" => "lab",
+        "set_power_supply" | "flash_firmware_binary" => "hardware",
+        _ if name.starts_with("ui_") => "ui",
+        _ if name.starts_with("plugin_") => "plugins",
+        _ if name.starts_with("web_") => "web",
+        _ => "general",
+    }
 }
 
 impl ToolSpec {
@@ -98,8 +129,11 @@ impl ToolSpec {
         safety: Safety,
         handler: impl Fn(Value) -> Result<Value, ToolError> + Send + Sync + 'static,
     ) -> Self {
+        let name = name.into();
         Self {
-            name: name.into(),
+            group: default_group(&name).to_string(),
+            confirm_each_call: false,
+            name,
             description: description.into(),
             input_schema,
             safety,
@@ -107,6 +141,35 @@ impl ToolSpec {
             limits: Vec::new(),
             source: Source::Builtin,
             handler: Arc::new(handler),
+            describe: None,
+        }
+    }
+
+    /// Show `f(args)` in the approval prompt instead of the raw arguments, so
+    /// the user sees what will happen (e.g. the command line a check runs).
+    pub fn describe(mut self, f: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) -> Self {
+        self.describe = Some(Arc::new(f));
+        self
+    }
+
+    /// Settings group this tool belongs to (see [`ToolSpec::group`]).
+    pub fn group(mut self, group: &str) -> Self {
+        self.group = group.to_string();
+        self
+    }
+
+    /// See [`ToolSpec::confirm_each_call`].
+    pub fn confirm_each_call(mut self) -> Self {
+        self.confirm_each_call = true;
+        self
+    }
+
+    /// Safety class used for the mode floor and default.
+    pub fn mode_safety(&self) -> Safety {
+        if self.confirm_each_call && self.safety != Safety::ReadOnly {
+            Safety::Actuating
+        } else {
+            self.safety
         }
     }
 
@@ -127,6 +190,9 @@ impl ToolSpec {
             input_schema: self.input_schema.clone(),
             safety: self.safety,
             source: self.source.clone(),
+            group: self.group.clone(),
+            mode: crate::controls::clamp(self.mode_safety(), &self.group, crate::controls::default_mode(self.mode_safety())).0,
+            default_mode: crate::controls::default_mode(self.mode_safety()),
         }
     }
 }
@@ -139,6 +205,11 @@ pub struct ToolInfo {
     pub input_schema: Value,
     pub safety: Safety,
     pub source: Source,
+    pub group: String,
+    /// Effective mode under the user's tool controls (after clamping).
+    pub mode: ToolMode,
+    /// Mode this tool has when the user set nothing.
+    pub default_mode: ToolMode,
 }
 
 impl ToolInfo {

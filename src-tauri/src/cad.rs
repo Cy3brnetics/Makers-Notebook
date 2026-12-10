@@ -12,16 +12,16 @@ use std::path::PathBuf;
 use std::process::Command;
 use tauri::{AppHandle, Manager, State};
 
-struct LibInfo {
-    id: &'static str,
-    name: &'static str,
+pub(crate) struct LibInfo {
+    pub id: &'static str,
+    pub name: &'static str,
     /// Folder name the library expects (`include <BOSL2/std.scad>`).
-    dir: &'static str,
-    url: &'static str,
-    about: &'static str,
+    pub dir: &'static str,
+    pub url: &'static str,
+    pub about: &'static str,
 }
 
-const CATALOG: &[LibInfo] = &[
+pub(crate) const CATALOG: &[LibInfo] = &[
     LibInfo { id: "bosl2", name: "BOSL2", dir: "BOSL2", url: "https://github.com/BelfrySCAD/BOSL2", about: "Shapes, attachments, rounding, threads, gears" },
     LibInfo { id: "nopscadlib", name: "NopSCADlib", dir: "NopSCADlib", url: "https://github.com/nophead/NopSCADlib", about: "Vitamins (screws, PCBs, displays) and printed parts" },
     LibInfo { id: "round-anything", name: "Round-Anything", dir: "Round-Anything", url: "https://github.com/Irev-Dev/Round-Anything", about: "polyRound, fillets and radii" },
@@ -29,12 +29,15 @@ const CATALOG: &[LibInfo] = &[
     LibInfo { id: "yapp", name: "YAPP_Box", dir: "YAPP_Box", url: "https://github.com/mrWheel/YAPP_Box", about: "Parametric project boxes for PCBs" },
     LibInfo { id: "catchnhole", name: "Catch'n'Hole", dir: "catchnhole", url: "https://github.com/mmalecki/catchnhole", about: "Nut catches and bolt holes" },
     LibInfo { id: "mcad", name: "MCAD", dir: "MCAD", url: "https://github.com/openscad/MCAD", about: "Classic mechanical parts library" },
+    LibInfo { id: "threads-scad", name: "threads-scad", dir: "threads-scad", url: "https://github.com/rcolyer/threads-scad", about: "Printable metric threads, bolts, nuts and tapped holes (CC0)" },
+    LibInfo { id: "smooth-prim", name: "smooth-prim", dir: "smooth-prim", url: "https://github.com/rcolyer/smooth-prim", about: "Rounded cubes, cylinders and hollow boxes (CC0)" },
+    LibInfo { id: "lasercut", name: "lasercut", dir: "lasercut", url: "https://github.com/bmsleight/lasercut", about: "Finger-jointed laser-cut boxes, flattened to DXF (BSD-2)" },
 ];
 
 /// Where libraries are looked up, most specific first: the project's
 /// `.maker/libraries`, the app's library dir (Library Manager installs),
 /// and OpenSCAD's own user library dir if it exists.
-fn library_dirs(app: &AppHandle, root: Option<&std::path::Path>) -> Vec<PathBuf> {
+pub(crate) fn library_dirs(app: &AppHandle, root: Option<&std::path::Path>) -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(r) = root {
         v.push(r.join(".maker").join("libraries"));
@@ -46,7 +49,7 @@ fn library_dirs(app: &AppHandle, root: Option<&std::path::Path>) -> Vec<PathBuf>
     v.into_iter().filter(|p| p.is_dir()).collect()
 }
 
-fn managed_dir(app: &AppHandle) -> PathBuf {
+pub(crate) fn managed_dir(app: &AppHandle) -> PathBuf {
     app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("makers-notebook")).join("openscad-libraries")
 }
 
@@ -281,12 +284,21 @@ pub struct BundleFile {
 /// Files the engine needs for `path`: the model, its includes, and library
 /// files (mapped under `/libraries`). `source` overrides the saved model text.
 #[tauri::command]
-pub async fn cad_bundle(path: String, source: Option<String>, app: AppHandle, state: State<'_, AppState>) -> CmdResult<Value> {
+pub async fn cad_bundle(path: String, source: Option<String>, historical: Option<bool>, rev: Option<String>, app: AppHandle, state: State<'_, AppState>) -> CmdResult<Value> {
     let root = state.root()?;
-    resolve(&root, &path)?;
+    let historical = historical.unwrap_or(false);
+    if !historical { resolve(&root, &path)?; }
     tauri::async_runtime::spawn_blocking(move || {
-        let libs = library_dirs(&app, Some(&root));
-        let b = mn_cad::deps::collect(&root, &path, &libs);
+        // With `source`, its own includes are followed (the file need not exist: design parts).
+        let b = if historical {
+            super::vcs::scad_revision(&root, &path, rev.as_deref(), &library_dirs(&app, None))?
+        } else {
+            let libs = library_dirs(&app, Some(&root));
+            match &source {
+                Some(text) => mn_cad::deps::collect_text(&root, &path, text, &libs),
+                None => mn_cad::deps::collect(&root, &path, &libs),
+            }
+        };
         let mut files = Vec::with_capacity(b.files.len());
         for (k, data) in &b.files {
             // /lib{n}/X -> /libraries/X (OpenSCAD's built-in library path in WASM).
@@ -294,7 +306,6 @@ pub async fn cad_bundle(path: String, source: Option<String>, app: AppHandle, st
                 Some((n, rest)) if n.chars().all(|c| c.is_ascii_digit()) => format!("/libraries/{rest}"),
                 _ => k.clone(),
             };
-            let data = if *k == b.main { source.as_ref().map(|s| s.as_bytes().to_vec()).unwrap_or_else(|| data.clone()) } else { data.clone() };
             files.push(BundleFile { path: mapped, data: B64.encode(data) });
         }
         Ok(json!({ "main": b.main, "files": files, "unresolved": b.unresolved, "total_bytes": b.total_bytes }))
@@ -455,7 +466,8 @@ pub async fn gcode_load(path: String, state: State<'_, AppState>) -> CmdResult<V
             let (eo, to) = (extrude.len() / 4, travel.len() / 4);
             extrude.extend(l.extrude.iter().flat_map(|f| f.to_le_bytes()));
             travel.extend(l.travel.iter().flat_map(|f| f.to_le_bytes()));
-            layers.push(json!({ "z": l.z, "extrude_mm": l.extrude_mm, "e_off": eo, "e_len": l.extrude.len(), "t_off": to, "t_len": l.travel.len() }));
+            let packed = |values: &[f32]| B64.encode(values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+            layers.push(json!({ "speed": packed(&l.speed), "flow": packed(&l.flow), "retractions": packed(&l.retractions), "z": l.z, "extrude_mm": l.extrude_mm, "e_off": eo, "e_len": l.extrude.len(), "t_off": to, "t_len": l.travel.len() }));
         }
         Ok(json!({
             "layers": layers,

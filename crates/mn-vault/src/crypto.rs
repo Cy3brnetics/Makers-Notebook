@@ -164,12 +164,25 @@ fn munlock(ptr: *mut u8, len: usize) {
         libc::munlock(ptr as *const libc::c_void, len);
     }
 }
-// Windows (VirtualLock) is not wired up yet: keys are zeroed but may be paged.
-#[cfg(not(unix))]
+// Windows: VirtualLock keeps the page in the working set so it is not paged out.
+#[cfg(windows)]
+fn mlock(ptr: *mut u8, len: usize) -> bool {
+    // SAFETY: ptr/len describe a live heap allocation owned by the caller.
+    unsafe { windows_sys::Win32::System::Memory::VirtualLock(ptr as *const core::ffi::c_void, len) != 0 }
+}
+#[cfg(windows)]
+fn munlock(ptr: *mut u8, len: usize) {
+    // SAFETY: as above.
+    unsafe {
+        windows_sys::Win32::System::Memory::VirtualUnlock(ptr as *const core::ffi::c_void, len);
+    }
+}
+// Other targets: keys are zeroed on drop but may be paged.
+#[cfg(not(any(unix, windows)))]
 fn mlock(_ptr: *mut u8, _len: usize) -> bool {
     false
 }
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn munlock(_ptr: *mut u8, _len: usize) {}
 
 /// Overwrite a file's contents with random bytes in place and sync, without removing it.

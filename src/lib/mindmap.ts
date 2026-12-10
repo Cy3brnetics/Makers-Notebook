@@ -9,6 +9,8 @@ export interface LaidOut {
   x: number;
   y: number;
   width: number;
+  label: string;
+  badges: Badge[];
   hiddenChildren: number;
   parentKey: string | null;
 }
@@ -23,12 +25,37 @@ export interface Layout {
 export const ROW_H = 34;
 export const COL_GAP = 48;
 const CHAR_W = 7.2;
-const PAD = 20;
 
 export const nodeKey = (n: OutlineNode, path: string): string => (n.line === null ? "root" : `L${n.line}`) + path;
 
-export function textWidth(text: string): number {
-  return Math.min(320, Math.max(40, text.length * CHAR_W + PAD));
+interface Badge {
+  kind: "part" | "tag" | "wiki" | "image";
+  label: string;
+  target: string;
+  x: number;
+  width: number;
+}
+
+export function nodeDisplay(text: string, checked: boolean | null = null) {
+  const badges: Badge[] = [];
+  const tokens = /!\[([^\]]*)\]\(([^()\s]+)\)|(!?)\[\[([^\]]+)\]\]|(?<!\S)([@#][\p{L}\p{N}_-]+)/gu;
+  const label = text.replace(tokens, (raw, alt, path, embed, wiki, chip) => {
+    const [target, alias] = String(wiki ?? "").split("|");
+    const image = path || embed;
+    const src = path || target;
+    if (image && (!/\.(?:png|jpe?g|gif|webp)$/i.test(src) || /^(?:[a-z]+:|\/\/)/i.test(src))) return raw;
+    const kind = image ? "image" : wiki ? "wiki" : chip.startsWith("@") ? "part" : "tag";
+    const title = image ? alt || alias || src : wiki ? alias || target : chip;
+    badges.push({ kind, target: image ? src : wiki ? target : chip, label: title, x: 0, width: image ? 25 : title.length * CHAR_W + 12 });
+    return "";
+  }).trim().replace(/\s+/g, " ");
+  const display = (checked === null ? "" : checked ? "☑ " : "☐ ") + label;
+  let x = 10 + display.length * CHAR_W;
+  for (const b of badges) {
+    b.x = x + 4;
+    x = b.x + b.width;
+  }
+  return { label: display, badges, width: Math.max(40, x + 10) };
 }
 
 /** Count all descendants of a node. */
@@ -41,8 +68,11 @@ export function layout(root: OutlineNode, folded: Set<number>, rootLabel = "root
   const edges: { from: LaidOut; to: LaidOut }[] = [];
   // Max label width per depth, so columns line up.
   const colW: number[] = [];
+  const displays = new Map<OutlineNode, ReturnType<typeof nodeDisplay>>();
   const measure = (n: OutlineNode, d: number): void => {
-    colW[d] = Math.max(colW[d] ?? 0, textWidth(d === 0 && n.line === null ? rootLabel : n.text));
+    const display = nodeDisplay(d === 0 && n.line === null ? rootLabel : n.text, n.checked);
+    displays.set(n, display);
+    colW[d] = Math.max(colW[d] ?? 0, display.width);
     if (n.line === null || !folded.has(n.line)) n.children.forEach((c) => measure(c, d + 1));
   };
   measure(root, 0);
@@ -59,7 +89,7 @@ export function layout(root: OutlineNode, folded: Set<number>, rootLabel = "root
       depth: d,
       x: colX[d],
       y: 0,
-      width: textWidth(d === 0 && n.line === null ? rootLabel : n.text),
+      ...displays.get(n)!,
       hiddenChildren: isFolded ? descendants(n) : 0,
       parentKey: parent?.key ?? null,
     };

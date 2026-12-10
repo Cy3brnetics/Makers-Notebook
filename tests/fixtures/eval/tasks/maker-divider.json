@@ -1,0 +1,29 @@
+{
+  "id": "maker-divider",
+  "family": "maker",
+  "prompt": "A voltage divider has 5 V in, R1 = 10 kΩ on top and R2 = 20 kΩ at the bottom. What is the output voltage? Answer only with JSON: {\"volts\": <number>}",
+  "tools": [
+    "calc"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "volts": {
+          "near": {
+            "value": 3.333,
+            "tol": 0.05
+          }
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

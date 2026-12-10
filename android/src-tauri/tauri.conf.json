@@ -1,0 +1,15 @@
+{
+  "productName": "Maker's Notebook",
+  "identifier": "dev.makersnotebook.mobile",
+  "version": "0.1.0",
+  "build": {
+    "beforeBuildCommand": "../node_modules/.bin/vite build --config vite.config.ts",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "label": "main", "title": "Maker's Notebook" }],
+    "security": { "headers": { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" } }
+  },
+  "plugins": { "serialplugin": { "tcpAllowlist": [] } },
+  "bundle": { "icon": ["icons/icon.png"], "android": { "minSdkVersion": 24 } }
+}

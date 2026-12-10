@@ -12,3 +12,6 @@ serde_json.workspace = true
 base64 = "0.22"
 hmac = "0.12"
 sha2 = "0.10"
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }

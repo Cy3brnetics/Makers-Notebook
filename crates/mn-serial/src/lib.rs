@@ -24,6 +24,8 @@ pub enum SerialError {
     ReconnectTimeout(String, Duration),
     #[error("no session is open")]
     NotOpen,
+    #[error("the serial monitor holds {0}: disconnect it first, or turn on \"Release port for upload\" in Settings")]
+    PortBusy(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -410,6 +412,27 @@ impl Drop for Session {
     }
 }
 
+/// What to do with the monitor before an upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handoff {
+    /// The monitor is closed or on another port.
+    NotHeld,
+    /// Close it now and reopen it after the upload.
+    Release,
+    /// Auto handoff is off: refuse the upload.
+    Refuse,
+}
+
+/// Decide the handoff from the port the monitor holds (if any), the upload
+/// port (`None` when the toolchain picks it) and the `auto_handoff` setting.
+pub fn handoff_decision(held: Option<&str>, upload: Option<&str>, auto: bool) -> Handoff {
+    let Some(held) = held else { return Handoff::NotHeld };
+    if upload.is_some_and(|u| u != held) {
+        return Handoff::NotHeld;
+    }
+    if auto { Handoff::Release } else { Handoff::Refuse }
+}
+
 /// Owns at most one monitor session and implements the smart handoff:
 /// release the port before an upload, then reconnect when the board
 /// re-enumerates.
@@ -470,6 +493,24 @@ impl SerialManager {
         }
     }
 
+    /// Get the monitor out of an upload's way. With `auto` on, a monitor on
+    /// the upload port is released and returned for `resume`; with it off,
+    /// the upload is refused instead. `port: None` means the toolchain picks
+    /// the port itself, so any open monitor counts as in the way.
+    pub fn prepare_upload(&self, port: Option<&str>, auto: bool) -> Result<Option<SessionParams>, SerialError> {
+        let mut slot = self.session.lock().unwrap();
+        let held = slot.as_ref().map(|s| s.params().port.clone());
+        match handoff_decision(held.as_deref(), port, auto) {
+            Handoff::NotHeld => Ok(None),
+            Handoff::Refuse => Err(SerialError::PortBusy(held.unwrap_or_default())),
+            Handoff::Release => Ok(slot.take().map(|s| {
+                let p = s.params().clone();
+                s.close();
+                p
+            })),
+        }
+    }
+
     /// Reopen after an upload, retrying while the board re-enumerates.
     pub fn resume(&self, params: SessionParams, timeout: Duration) -> Result<(), SerialError> {
         let deadline = Instant::now() + timeout;
@@ -486,6 +527,20 @@ impl SerialManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handoff_releases_or_refuses_only_when_the_monitor_is_in_the_way() {
+        use Handoff::*;
+        assert_eq!(handoff_decision(None, Some("/dev/ttyUSB0"), false), NotHeld);
+        assert_eq!(handoff_decision(Some("/dev/ttyUSB1"), Some("/dev/ttyUSB0"), false), NotHeld);
+        assert_eq!(handoff_decision(Some("/dev/ttyUSB0"), Some("/dev/ttyUSB0"), true), Release);
+        assert_eq!(handoff_decision(Some("/dev/ttyUSB0"), Some("/dev/ttyUSB0"), false), Refuse);
+        // The toolchain picks the port: any open monitor may be it.
+        assert_eq!(handoff_decision(Some("/dev/ttyUSB0"), None, true), Release);
+        assert_eq!(handoff_decision(Some("/dev/ttyUSB0"), None, false), Refuse);
+        let m = SerialManager::new(Arc::new(|_| {}));
+        assert!(m.prepare_upload(Some("/dev/ttyUSB0"), false).unwrap().is_none());
+    }
 
     #[test]
     fn text_score_prefers_the_right_baud() {

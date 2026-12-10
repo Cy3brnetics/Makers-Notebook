@@ -12,3 +12,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 rustfft = "6"
 symphonia = { version = "0.5", default-features = false, features = ["flac", "ogg", "vorbis", "mp3", "wav", "pcm"] }
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }

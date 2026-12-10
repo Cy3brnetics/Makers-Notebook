@@ -3,15 +3,15 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { errorText, toast } from "../../state.svelte";
+  import { setToneText, toneText, TONE_CHOICES, type Dir } from "../../radioTones";
 
   // Radio programmer: edit a codeplug (channel list) as a grid, open/save
   // JSON or CHIRP CSV, check and adapt it for a target radio, and read a
   // Quansheng UV-K5 over its cable (read only).
-  interface Channel { number: number; name: string; rx_hz: number; duplex: string; offset_hz: number; mode: string; tx_tone: number | null; rx_tone: number | null; dcs: number | null; power: string; skip: boolean; comment: string }
+  interface Channel { number: number; name: string; rx_hz: number; duplex: string; offset_hz: number; mode: string; tx_tone: number | null; rx_tone: number | null; tx_dcs: number | null; rx_dcs: number | null; tx_dcs_inverted?: boolean; rx_dcs_inverted?: boolean; power: string; skip: boolean; comment: string }
   interface Codeplug { format: number; name: string; radio: string; channels: Channel[] }
   interface Issue { channel: number; level: "error" | "warn"; message: string }
   interface Profile { id: string; name: string; channels: number; name_len: number }
-  const TONES = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 150.0, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3];
 
   let path = $state("radio/channels.maker-radio-codeplug.json");
   let cp = $state<Codeplug>({ format: 1, name: "channels", radio: "", channels: [] });
@@ -20,6 +20,7 @@
   let target = $state("baofeng-uv5r");
   let preview = $state<{ codeplug: Codeplug; issues: Issue[] } | null>(null);
   let port = $state("");
+  let family = $state<"uvk5" | "bf17pro">("bf17pro");
   let progress = $state<number | null>(null);
   let busy = $state(false);
 
@@ -47,24 +48,24 @@
   const apply = () => { if (preview) { cp = preview.codeplug; issues = []; preview = null; toast("Adapted for the radio", "ok"); } };
   const readK5 = () => guard(async () => {
     progress = 0;
-    const r = await invoke<{ version: string; image: string; codeplug: Codeplug }>("uvk5_read", { port: port.trim() });
+    const r = await invoke<{ version: string; image: string; codeplug: Codeplug }>(family === "uvk5" ? "uvk5_read" : "bf17pro_read", { port: port.trim() });
     cp = r.codeplug;
     progress = null;
-    toast(`Read ${r.codeplug.channels.length} channels from firmware ${r.version}; image saved to ${r.image}`, "ok", 8000);
+    toast(`Read ${r.codeplug.channels.length} channels from ${r.version}; image saved to ${r.image}`, "ok", 8000);
   }).finally(() => (progress = null));
 
   function add(): void {
     const n = Math.max(0, ...cp.channels.map((c) => c.number)) + 1;
-    cp.channels.push({ number: n, name: "", rx_hz: 146_520_000, duplex: "", offset_hz: 0, mode: "FM", tx_tone: null, rx_tone: null, dcs: null, power: "High", skip: false, comment: "" });
+    cp.channels.push({ number: n, name: "", rx_hz: 146_520_000, duplex: "", offset_hz: 0, mode: "FM", tx_tone: null, rx_tone: null, tx_dcs: null, rx_dcs: null, power: "High", skip: false, comment: "" });
   }
 
   const mhz = (hz: number) => (hz / 1e6).toFixed(5).replace(/0+$/, "").replace(/\.$/, ".0");
   const setMhz = (c: Channel, k: "rx_hz" | "offset_hz", v: string) => { const n = Number(v); if (Number.isFinite(n)) c[k] = Math.round(n * 1e6); };
-  const toneOf = (c: Channel) => (c.dcs != null ? `D${c.dcs}` : c.rx_tone != null ? `T${c.rx_tone}` : c.tx_tone != null ? `E${c.tx_tone}` : "");
-  function setTone(c: Channel, v: string): void {
-    c.tx_tone = c.rx_tone = c.dcs = null;
-    if (v.startsWith("E")) c.tx_tone = Number(v.slice(1));
-    else if (v.startsWith("T")) c.tx_tone = c.rx_tone = Number(v.slice(1));
+  function setTone(c: Channel, d: Dir, input: HTMLInputElement): void {
+    if (!setToneText(c, d, input.value)) {
+      toast(`"${input.value}" isn't a standard CTCSS tone (e.g. 88.5) or DCS code (e.g. D023N, D023I for inverted)`, "error", 6000);
+      input.value = toneText(c, d);
+    }
   }
   const issueFor = (n: number) => [...issues, ...(preview?.issues ?? [])].filter((i) => i.channel === n);
 </script>
@@ -79,7 +80,7 @@
   <p class="small faint">Opens <span class="mono">.json</span> codeplugs or CHIRP / RepeaterBook CSV exports.</p>
 
   <table class="small grid">
-    <thead><tr><th>#</th><th>name</th><th>RX MHz</th><th>duplex</th><th>offset / TX MHz</th><th>mode</th><th>tone</th><th>power</th><th>skip</th><th>comment</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>name</th><th>RX MHz</th><th>duplex</th><th>offset / TX MHz</th><th>mode</th><th title="CTCSS Hz, or DCS as D023N (normal) / D023I (inverted)">TX tone</th><th title="CTCSS Hz, or DCS as D023N (normal) / D023I (inverted)">RX tone</th><th>power</th><th>skip</th><th>comment</th><th></th></tr></thead>
     <tbody>
       {#each cp.channels as c, i (i)}
         <tr data-ch={c.number} class:bad={issueFor(c.number).some((x) => x.level === "error")}>
@@ -89,16 +90,18 @@
           <td><select bind:value={c.duplex}><option value="">simplex</option><option value="+">+</option><option value="-">−</option><option value="split">split</option><option value="off">RX only</option></select></td>
           <td><input class="f mono" value={mhz(c.offset_hz)} onchange={(e) => setMhz(c, "offset_hz", e.currentTarget.value)} disabled={!c.duplex || c.duplex === "off"} /></td>
           <td><select bind:value={c.mode}>{#each ["FM", "NFM", "AM", "DMR", "DV"] as m (m)}<option>{m}</option>{/each}</select></td>
-          <td><select value={toneOf(c)} onchange={(e) => setTone(c, e.currentTarget.value)}><option value="">none</option>{#each TONES as t (t)}<option value="E{t}">TX {t}</option>{/each}{#each TONES as t (t)}<option value="T{t}">TSQL {t}</option>{/each}{#if c.dcs != null}<option value="D{c.dcs}">DCS {c.dcs}</option>{/if}</select></td>
+          <td><input class="t mono" list="radio-tones" placeholder="none" value={toneText(c, "tx")} onchange={(e) => setTone(c, "tx", e.currentTarget)} aria-label="TX tone {c.number}" /></td>
+          <td><input class="t mono" list="radio-tones" placeholder="none" value={toneText(c, "rx")} onchange={(e) => setTone(c, "rx", e.currentTarget)} aria-label="RX tone {c.number}" /></td>
           <td><input class="p" bind:value={c.power} /></td>
           <td><input type="checkbox" bind:checked={c.skip} /></td>
           <td><input class="cm" bind:value={c.comment} /></td>
           <td><button class="ghost tiny" onclick={() => cp.channels.splice(i, 1)} aria-label="Delete channel">✕</button></td>
         </tr>
-        {#each issueFor(c.number) as x, k (k)}<tr class="issue {x.level}"><td></td><td colspan="10">{x.message}</td></tr>{/each}
+        {#each issueFor(c.number) as x, k (k)}<tr class="issue {x.level}"><td></td><td colspan="11">{x.message}</td></tr>{/each}
       {/each}
     </tbody>
   </table>
+  <datalist id="radio-tones">{#each TONE_CHOICES as t (t)}<option value={t}></option>{/each}</datalist>
   <button class="ghost" onclick={add}>+ Channel</button>
 
   <section class="card">
@@ -111,13 +114,14 @@
   </section>
 
   <section class="card">
-    <h4>Quansheng UV-K5 / K6 (read only)</h4>
+    <h4>Read from a radio (cable, read only)</h4>
     <div class="row">
+      <select bind:value={family} aria-label="Radio family"><option value="bf17pro">Baofeng UV-17Pro / UV-21Pro / 5RM family</option><option value="uvk5">Quansheng UV-K5 / K6</option></select>
       <input class="mid mono" placeholder="/dev/ttyUSB0" bind:value={port} aria-label="Radio port" />
       <button onclick={readK5} disabled={busy || !port.trim()}>Read from radio</button>
       {#if progress != null}<span class="small mono">{Math.round(progress * 100)} %</span>{/if}
     </div>
-    <p class="small faint">Downloads the radio's memory with the programming cable and loads its channels here; the raw image is saved in <span class="mono">radio/</span>. Writing to radios and firmware flashing are not built yet. The channel layout is decoded from community documentation and has not been checked against every firmware, so compare with your radio.</p>
+    <p class="small faint">Downloads the radio's memory with the programming cable and loads its channels here; the raw image is saved in <span class="mono">radio/</span>. Nothing is written to the radio. The Baofeng reader was checked against a real UV-21Pro (three identical reads, channels, repeater offsets and tones matched); the UV-K5 layout comes from community documentation only. Writing to radios is not built yet.</p>
   </section>
 </div>
 
@@ -166,6 +170,9 @@
   }
   .p {
     width: 50px;
+  }
+  .t {
+    width: 58px;
   }
   .cm {
     width: 110px;

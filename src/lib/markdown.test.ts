@@ -32,3 +32,44 @@ describe("markdown preview", () => {
     expect(resolveRelative("notes/day/log.md", "../../docs/spec.md#x")).toBe("docs/spec.md");
   });
 });
+
+describe("executable cells", () => {
+  const md = createRenderer();
+  it("adds a run button to {run} fences and a badge to outputs", () => {
+    const h = md.render("```python {run}\nprint(1)\n```\n\n```output {of=ab ok=true ms=12}\n1\n```\n");
+    expect(h).toContain('class="nbcell" data-line="0"');
+    expect(h).toContain('data-cell-line="0"');
+    expect(h).toContain('class="language-python"');
+    expect(h).toContain('class="nbout ok" data-line="4"');
+    expect(h).toContain("✓ 12 ms");
+  });
+  it("escapes cell content and leaves plain fences alone", () => {
+    const h = md.render("```js {run}\n</div><script>x</script>\n```\n```js\nplain\n```\n");
+    expect(h).not.toContain("<script>");
+    expect(h.match(/nbcell/g)?.length).toBe(1);
+    expect(md.render("```output {ok=false}\nboom\n```\n")).toContain('class="nbout err"');
+  });
+});
+
+describe("front matter", () => {
+  const md = createRenderer();
+  it("renders as a muted block, not a heading", () => {
+    const h = md.render("---\ncaps: [fs.read]\ntitle: <b>x</b>\n---\n# Real\n");
+    expect(h).toContain('<div class="frontmatter" data-line="0">caps: [fs.read]\ntitle: &lt;b&gt;x&lt;/b&gt;</div>');
+    expect(h).not.toContain("<h2");
+    expect(h).toContain('<h1 data-line="4">Real</h1>');
+  });
+  it("leaves a rule later in the note alone", () => {
+    expect(md.render("text\n\n---\n")).toContain("<hr");
+    expect(md.render("---\nno close\n")).toContain("<hr");
+  });
+});
+
+it("renders opted-in notebook images and plots and escapes fallback text", () => {
+  const render = (attrs: string, value: string) => md.render(`\x60\x60\x60output {${attrs}}\n${value}\n\x60\x60\x60`);
+  expect(render("ok=true format=image", "data:image/png;base64,aGVsbG8=")).toContain('<img alt="Cell output"');
+  expect(render("ok=true format=plot", "[1,2,1]")).toContain('points="4.00,156.00 200.00,4.00 396.00,156.00"');
+  expect(render("ok=false format=plot", "[1,2]")).not.toContain("<svg");
+  expect(render("ok=true", "[1,2]")).toContain("<code>[1,2]");
+  expect(render("ok=true format=image", "<img onerror=x>")).toContain("&lt;img");
+});

@@ -6,6 +6,7 @@
   import TreeNode from "./TreeNode.svelte";
   import { showMenu } from "../contextmenu.svelte";
   import { newFileIn, newFolderIn, undoDeleteItem } from "../filemenu";
+  import { clearOrigins, origins, setShowOrigins } from "../origins.svelte";
 
   let { onNewFile }: { onNewFile: () => void } = $props();
   let version = $state(0);
@@ -29,6 +30,7 @@
 
   function refresh(): void {
     version++;
+    clearOrigins();
     void refreshGit();
   }
 
@@ -67,10 +69,13 @@
       { label: "New folder…", action: () => newFolderIn("") },
       undoDeleteItem(),
       "separator",
+      { label: "Show manual / AI tags (✋ / 🤖)", checked: origins.show, action: () => setShowOrigins(!origins.show) },
       { label: "Refresh", action: refresh },
     ])}
 >
-  {#key version}
+  <!-- Keyed on the project too: switching projects keeps this component
+       mounted, and the listing must not survive into the next project. -->
+  {#key `${app.project?.root ?? ""}\u0000${version}`}
     {#await api.listDir("") then entries}
       {#each entries as e (e.path)}
         <TreeNode entry={e} depth={0} {marks} />

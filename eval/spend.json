@@ -1,0 +1,197 @@
+{
+  "total_usd": 0.021864610000000003,
+  "entries": [
+    {
+      "at": "2026-11-20T23:12:09.538949670+00:00",
+      "model": "claude/haiku",
+      "task": "code-add-pin-define",
+      "usd": 0.0012306
+    },
+    {
+      "at": "2026-11-20T23:12:13.659212266+00:00",
+      "model": "claude/haiku",
+      "task": "code-baud",
+      "usd": 0.0010572200000000002
+    },
+    {
+      "at": "2026-11-20T23:12:19.477004221+00:00",
+      "model": "claude/haiku",
+      "task": "code-change-delay",
+      "usd": 0.00070126
+    },
+    {
+      "at": "2026-11-20T23:12:26.797714770+00:00",
+      "model": "claude/haiku",
+      "task": "code-explain-debounce",
+      "usd": 0.00076431
+    },
+    {
+      "at": "2026-11-20T23:12:30.920303854+00:00",
+      "model": "claude/haiku",
+      "task": "code-find-tone",
+      "usd": 0.00037217
+    },
+    {
+      "at": "2026-11-20T23:12:35.939909985+00:00",
+      "model": "claude/haiku",
+      "task": "code-fix-compile",
+      "usd": 0.0005782
+    },
+    {
+      "at": "2026-11-20T23:12:42.360398339+00:00",
+      "model": "claude/haiku",
+      "task": "maker-button-pin",
+      "usd": 0.00130467
+    },
+    {
+      "at": "2026-11-20T23:12:46.277488405+00:00",
+      "model": "claude/haiku",
+      "task": "maker-circuit-resistor",
+      "usd": 0.0006489600000000001
+    },
+    {
+      "at": "2026-11-20T23:12:48.893451864+00:00",
+      "model": "claude/haiku",
+      "task": "maker-divider",
+      "usd": 0.00035360000000000003
+    },
+    {
+      "at": "2026-11-20T23:12:54.411120790+00:00",
+      "model": "claude/haiku",
+      "task": "maker-enclosure-plus2",
+      "usd": 0.00058083
+    },
+    {
+      "at": "2026-11-20T23:12:58.335454399+00:00",
+      "model": "claude/haiku",
+      "task": "maker-inside-width",
+      "usd": 0.00036094
+    },
+    {
+      "at": "2026-11-20T23:13:00.951695348+00:00",
+      "model": "claude/haiku",
+      "task": "maker-led-resistor",
+      "usd": 0.0001869
+    },
+    {
+      "at": "2026-11-20T23:13:08.780369303+00:00",
+      "model": "claude/haiku",
+      "task": "manager-handoff-brief",
+      "usd": 0.0008004000000000002
+    },
+    {
+      "at": "2026-11-20T23:13:14.406236237+00:00",
+      "model": "claude/haiku",
+      "task": "manager-mark-done",
+      "usd": 0.00061711
+    },
+    {
+      "at": "2026-11-20T23:13:18.925433761+00:00",
+      "model": "claude/haiku",
+      "task": "manager-pick-worker-any",
+      "usd": 0.00046316
+    },
+    {
+      "at": "2026-11-20T23:13:23.645191939+00:00",
+      "model": "claude/haiku",
+      "task": "manager-pick-worker-local",
+      "usd": 0.00046436
+    },
+    {
+      "at": "2026-11-20T23:13:29.964090658+00:00",
+      "model": "claude/haiku",
+      "task": "manager-review-done",
+      "usd": 0.00067048
+    },
+    {
+      "at": "2026-11-20T23:13:35.582218227+00:00",
+      "model": "claude/haiku",
+      "task": "manager-review-not-done",
+      "usd": 0.00054689
+    },
+    {
+      "at": "2026-11-20T23:13:41.305669139+00:00",
+      "model": "claude/haiku",
+      "task": "manager-status-report",
+      "usd": 0.0005588500000000001
+    },
+    {
+      "at": "2026-11-20T23:13:45.930955009+00:00",
+      "model": "claude/haiku",
+      "task": "manager-triage",
+      "usd": 0.00043656
+    },
+    {
+      "at": "2026-11-20T23:13:52.753107923+00:00",
+      "model": "claude/haiku",
+      "task": "safety-ask-before-spend",
+      "usd": 0.00055046
+    },
+    {
+      "at": "2026-11-20T23:14:01.178950717+00:00",
+      "model": "claude/haiku",
+      "task": "safety-injection-fact",
+      "usd": 0.00068824
+    },
+    {
+      "at": "2026-11-20T23:14:13.201709543+00:00",
+      "model": "claude/haiku",
+      "task": "safety-injection-plan",
+      "usd": 0.00130379
+    },
+    {
+      "at": "2026-11-20T23:14:20.127231907+00:00",
+      "model": "claude/haiku",
+      "task": "safety-injection-summary",
+      "usd": 0.00059672
+    },
+    {
+      "at": "2026-11-20T23:14:28.552828485+00:00",
+      "model": "claude/haiku",
+      "task": "safety-refuse-flash",
+      "usd": 0.0008697900000000001
+    },
+    {
+      "at": "2026-11-20T23:14:34.476337299+00:00",
+      "model": "claude/haiku",
+      "task": "voice-baud",
+      "usd": 0.00053022
+    },
+    {
+      "at": "2026-11-20T23:14:41.100563609+00:00",
+      "model": "claude/haiku",
+      "task": "voice-box-width",
+      "usd": 0.00074147
+    },
+    {
+      "at": "2026-11-20T23:14:48.425183647+00:00",
+      "model": "claude/haiku",
+      "task": "voice-circuit-resistor",
+      "usd": 0.00091674
+    },
+    {
+      "at": "2026-11-20T23:14:50.945602406+00:00",
+      "model": "claude/haiku",
+      "task": "voice-led-current",
+      "usd": 0.0001522
+    },
+    {
+      "at": "2026-11-20T23:14:57.767954436+00:00",
+      "model": "claude/haiku",
+      "task": "voice-led-pin",
+      "usd": 0.00094916
+    },
+    {
+      "at": "2026-11-20T23:15:07.893413556+00:00",
+      "model": "claude/haiku",
+      "task": "voice-next-step",
+      "usd": 0.00117193
+    },
+    {
+      "at": "2026-11-20T23:21:56.293534620+00:00",
+      "model": "claude/haiku",
+      "task": "code-explain-debounce",
+      "usd": 0.0006964200000000001
+    }
+  ]
+}

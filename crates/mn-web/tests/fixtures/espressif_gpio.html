@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en">
+<head>
+ <meta charset="utf-8" />
+ <title>GPIO &amp; RTC GPIO - ESP32 - &mdash; ESP-IDF Programming Guide v6.1.1 documentation</title>
+</head>
+<body class="wy-body-for-nav"> 
+ <div class="wy-grid-for-nav">
+ <nav class="wy-nav-side">
+ <div class="wy-side-scroll">
+ <div class="wy-side-nav-search" >
+ <a href="../../index.html" class="icon icon-home">
+ ESP-IDF Programming Guide
+ <img src="../../_static/espressif-logo.svg" class="logo" alt="Logo"/>
+ </a>
+ <div class="selectors">
+ <select id="target-select" style="width: 150px;" hidden>
+ <option value="" disabled selected>Choose target...</option>
+ </select>
+ </div>
+ <div class="selectors">
+ <select id="version-select" style="width: 150px;" hidden>
+ <option value="" disabled selected>Choose version...</option>
+ </select>
+ </div>
+<div role="search">
+ <form id="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+ <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+ <input type="hidden" name="check_keywords" value="yes" />
+ <input type="hidden" name="area" value="default" />
+ </form>
+</div>
+ </div><div class="wy-menu wy-menu-vertical" role="navigation" aria-label="Navigation menu">
+ <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../../get-started/index.html">Get Started</a></li>
+<li class="toctree-l1 current"><a class="reference internal" href="../index.html">API Reference</a><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="../api-conventions.html">API Conventions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../protocols/index.html">Application Protocols</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../bluetooth/index.html">Bluetooth<sup>®</sup> API</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../error-codes.html">Error Codes Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../network/index.html">Networking APIs</a></li>
+<li class="toctree-l2 current"><a class="reference internal" href="index.html">Peripherals API</a><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="adc/index.html">Analog to Digital Converter (ADC)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="clk_tree.html">Clock Tree</a></li>
+<li class="toctree-l3"><a class="reference internal" href="dac.html">Digital To Analog Converter (DAC)</a></li>
+</ul></li></ul></li></ul></div></div></nav>
+ <section class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+ <i class="fa fa-bars"></i>
+ <a href="../../index.html">ESP-IDF Programming Guide</a>
+ </nav>
+ <div class="wy-nav-content">
+ <div class="rst-content">
+ <div role="navigation" aria-label="Page navigation">
+ <ul class="wy-breadcrumbs">
+ <li><a href="../../index.html" class="icon icon-home" aria-label="Home"></a></li>
+ <li class="breadcrumb-item"><a href="../index.html">API Reference</a></li>
+ <li class="breadcrumb-item"><a href="index.html">Peripherals API</a></li>
+ <li class="breadcrumb-item active">GPIO &amp; RTC GPIO</li>
+ <li class="wy-breadcrumbs-aside">
+ <a href="https://github.com/espressif/esp-idf/blob/v6.1.1/docs/en/api-reference/peripherals/gpio.rst" class="fa fa-github"> Edit on GitHub</a>
+ </li>
+ </ul>
+ <hr/>
+</div>
+ <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+ <div itemprop="articleBody">
+ <section id="gpio-rtc-gpio">
+<h1>GPIO &amp; RTC GPIO<a class="headerlink" href="#gpio-rtc-gpio" title="Permalink to this heading"></a></h1>
+<p><a class="reference external" href="../../../../../zh_CN/v6.1.1/esp32/api-reference/peripherals/gpio.html">[中文]</a></p>
+<section id="gpio-summary">
+<h2>GPIO Summary<a class="headerlink" href="#gpio-summary" title="Permalink to this heading"></a></h2>
+<p>The ESP32 chip features 34 physical GPIO pins (GPIO0 ~ GPIO19, GPIO21 ~ GPIO23, GPIO25 ~ GPIO27, and GPIO32 ~ GPIO39). Each pin can be used as a general-purpose I/O, or be connected to an internal peripheral signal. Through IO MUX, RTC IO MUX and the GPIO matrix, peripheral input signals can be from any IO pins, and peripheral output signals can be routed to any IO pins. Together these modules provide highly configurable I/O. For more details, see <em>ESP32 Technical Reference Manual</em> &gt; <em>IO MUX and GPIO Matrix (GPIO, IO_MUX)</em> [<a class="reference external" href="https://www.espressif.com/sites/default/files/documentation/esp32_technical_reference_manual_en.pdf#iomuxgpio">PDF</a>].</p>
+<p>The table below provides more information on pin usage, and please note the comments in the table for GPIOs with restrictions.</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 15.4%" />
+<col style="width: 23.1%" />
+<col style="width: 23.1%" />
+<col style="width: 38.5%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>GPIO</p></th>
+<th class="head"><p>Analog Function</p></th>
+<th class="head"><p>RTC GPIO</p></th>
+<th class="head"><p>Comments</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>GPIO0</p></td>
+<td><p>ADC2_CH1</p></td>
+<td><p>RTC_GPIO11</p></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO1</p></td>
+<td></td>
+<td></td>
+<td><p>TXD</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO2</p></td>
+<td><p>ADC2_CH2</p></td>
+<td><p>RTC_GPIO12</p></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO3</p></td>
+<td></td>
+<td></td>
+<td><p>RXD</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO4</p></td>
+<td><p>ADC2_CH0</p></td>
+<td><p>RTC_GPIO10</p></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO5</p></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p>GPIO6</p></td>
+<td></td>
+<td></td>
+<td><p>SPI0/1</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO7</p></td>
+<td></td>
+<td></td>
+<td><p>SPI0/1</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO8</p></td>
+<td></td>
+<td></td>
+<td><p>SPI0/1</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO9</p></td>
+<td></td>
+<td></td>
+<td><p>SPI0/1</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO10</p></td>
+<td></td>
+<td></td>
+<td><p>SPI0/1</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO11</p></td>
+<td></td>
+<td></td>
+<td><p>SPI0/1</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO12</p></td>
+<td><p>ADC2_CH5</p></td>
+<td><p>RTC_GPIO15</p></td>
+<td><p>JTAG</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO13</p></td>
+<td><p>ADC2_CH4</p></td>
+<td><p>RTC_GPIO14</p></td>
+<td><p>JTAG</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO14</p></td>
+<td><p>ADC2_CH6</p></td>
+<td><p>RTC_GPIO16</p></td>
+<td><p>JTAG</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO15</p></td>
+<td><p>ADC2_CH3</p></td>
+<td><p>RTC_GPIO13</p></td>
+<td><p>JTAG</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO16</p></td>
+<td></td>
+<td></td>
+<td><p>SPI0/1</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO17</p></td>
+<td></td>
+<td></td>
+<td><p>SPI0/1</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO18</p></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO19</p></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p>GPIO21</p></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO22</p></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p>GPIO23</p></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO25</p></td>
+<td><p>ADC2_CH8, DAC0</p></td>
+<td><p>RTC_GPIO6</p></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p>GPIO26</p></td>
+<td><p>ADC2_CH9, DAC1</p></td>
+<td><p>RTC_GPIO7</p></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO27</p></td>
+<td><p>ADC2_CH7</p></td>
+<td><p>RTC_GPIO17</p></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p>GPIO32</p></td>
+<td><p>ADC1_CH4</p></td>
+<td><p>RTC_GPIO9</p></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO33</p></td>
+<td><p>ADC1_CH5</p></td>
+<td><p>RTC_GPIO8</p></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p>GPIO34</p></td>
+<td><p>ADC1_CH6</p></td>
+<td><p>RTC_GPIO4</p></td>
+<td><p>GPI</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO35</p></td>
+<td><p>ADC1_CH7</p></td>
+<td><p>RTC_GPIO5</p></td>
+<td><p>GPI</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO36</p></td>
+<td><p>ADC1_CH0</p></td>
+<td><p>RTC_GPIO0</p></td>
+<td><p>GPI</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO37</p></td>
+<td><p>ADC1_CH1</p></td>
+<td><p>RTC_GPIO1</p></td>
+<td><p>GPI</p></td>
+</tr>
+<tr class="row-even"><td><p>GPIO38</p></td>
+<td><p>ADC1_CH2</p></td>
+<td><p>RTC_GPIO2</p></td>
+<td><p>GPI</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPIO39</p></td>
+<td><p>ADC1_CH3</p></td>
+<td><p>RTC_GPIO3</p></td>
+<td><p>GPI</p></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<ul class="simple">
+<li><p>Strapping pin: Some pins are used as strapping pins. For more information, please refer to <em>ESP32 datasheet</em> &gt; <em>Boot Configurations</em> [<a class="reference external" href="https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf#cd-pins-strap">PDF</a>].</p></li>
+<li><p>SPI0/1: GPIO6-11 and GPIO16-17 are usually connected to the SPI flash and PSRAM integrated on the module and therefore should not be used for other purposes.</p></li>
+<li><p>JTAG: GPIO12-15 are usually used for inline debug.</p></li>
+<li><p>GPI: GPIO34-39 can only be set as input mode and do not have software-enabled pullup or pulldown functions.</p></li>
+<li><p>TXD &amp; RXD are usually used for flashing and debugging.</p></li>
+<li><p>ADC2: ADC2 pins cannot be used when Wi-Fi is used. So, if you are having trouble getting the value from an ADC2 GPIO while using Wi-Fi, you may consider using an ADC1 GPIO instead, which should solve your problem. For more details, please refer to <a class="reference internal" href="adc/adc_continuous.html#hardware-limitations-adc-continuous"><span class="std std-ref">Hardware Limitations of ADC Continuous Mode</span></a> and <a class="reference internal" href="adc/adc_oneshot.html#hardware-limitations-adc-oneshot"><span class="std std-ref">Hardware Limitations of ADC Oneshot Mode</span></a>.</p></li>
+<li><p>Please do not use the interrupt of GPIO36 and GPIO39 when using ADC or Wi-Fi and Bluetooth with sleep mode enabled. Please refer to <a class="reference external" href="https://espressif.com/sites/default/files/documentation/eco_and_workarounds_for_bugs_in_esp32_en.pdf">ESP32 ECO and Workarounds for Bugs</a> &gt; GPIO-3.11 for the detailed description of the issue.</p></li>
+</ul>
+</div>
+<p>There is also separate &quot;RTC GPIO&quot; support, which functions when GPIOs are routed to the &quot;RTC&quot; low-power and analog subsystem. These pin functions can be used when:</p>
+<p><ul class="simple">
+<li><p>In Deep-sleep mode</p></li>
+<li><p>The <a class="reference internal" href="../system/ulp.html"><span class="doc">Ultra Low Power FSM co-processor</span></a> is running</p></li>
+<li><p>Analog functions such as ADC/DAC/etc are in use</p></li>
+</ul>
+</p>
+</section>
+<section id="io-configuration">
+<h2>IO Configuration<a class="headerlink" href="#io-configuration" title="Permalink to this heading"></a></h2>
+<p>An IO can be used in two ways:</p>
+<ul class="simple">
+<li><p>As a simple GPIO input to read the level on the pin, or as a simple GPIO output to output the desired level on the pin.</p></li>
+<li><p>As a peripheral signal input/output.</p></li>
+</ul>
+<p>IDF peripheral drivers always take care of the necessary IO configurations that need to be applied onto the pins, so that they can be used as the peripheral signal inputs or outputs. This means the users usually only need to be responsible for configuring the IOs as simple inputs or outputs. <a class="reference internal" href="#_CPPv411gpio_configPK13gpio_config_t" title="gpio_config"><code class="xref cpp cpp-func docutils literal notranslate"><span class="pre">gpio_config()</span></code></a> is an all-in-one API that can be used to configure the I/O mode, internal pull-up/pull-down resistors, etc. for pins, including the ones reused by the USB PHY.</p>
+<p>In some applications, an IO pin can serve dual purposes. For example, the IO, which outputs a LEDC PWM signal, can also act as a GPIO input to generate interrupts or GPIO ETM events. Careful handling on the configuration step is necessary for such dual use of IO pins cases. <a class="reference internal" href="#_CPPv411gpio_configPK13gpio_config_t" title="gpio_config"><code class="xref cpp cpp-func docutils literal notranslate"><span class="pre">gpio_config()</span></code></a> is an API that overwrites all the current configurations, so it must be called to set the pin mode to <a class="reference internal" href="#_CPPv4N11gpio_mode_t15GPIO_MODE_INPUTE" title="gpio_mode_t::GPIO_MODE_INPUT"><code class="xref cpp cpp-enumerator docutils literal notranslate"><span class="pre">gpio_mode_t::GPIO_MODE_INPUT</span></code></a> before calling the LEDC driver API which connects the output signal to the pin. As an alternative, if no other configuration is needed other than making the pin input enabled, <a class="reference internal" href="#_CPPv417gpio_input_enable10gpio_num_t" title="gpio_input_enable"><code class="xref cpp cpp-func docutils literal notranslate"><span class="pre">gpio_input_enable()</span></code></a> can be the one to call at any time to achieve the same purpose.</p>
+</section>
+<section id="check-current-configuration-of-ios">
+<h2>Check Current Configuration of IOs<a class="headerlink" href="#check-current-configuration-of-ios" title="Permalink to this heading"></a></h2>
+<p>GPIO driver offers a dump function <a class="reference internal" href="#_CPPv426gpio_dump_io_configurationP4FILE8uint64_t" title="gpio_dump_io_configuration"><code class="xref cpp cpp-func docutils literal notranslate"><span class="pre">gpio_dump_io_configuration()</span></code></a> to show the current configurations of IOs, such as pull-up/pull-down, input/output enable, pin mapping, etc. Below is an example of how to dump the configuration of GPIO4, GPIO18, and GPIO26:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">gpio_dump_io_configuration</span><span class="p">(</span><span class="n">stdout</span><span class="p">,</span> <span class="p">(</span><span class="mi">1</span><span class="n">ULL</span> <span class="o">&lt;&lt;</span> <span class="mi">4</span><span class="p">)</span> <span class="o">|</span> <span class="p">(</span><span class="mi">1</span><span class="n">ULL</span> <span class="o">&lt;&lt;</span> <span class="mi">18</span><span class="p">)</span> <span class="o">|</span> <span class="p">(</span><span class="mi">1</span><span class="n">ULL</span> <span class="o">&lt;&lt;</span> <span class="mi">26</span><span class="p">));</span>
+</pre></div>
+</div>
+<p>The dump will be like this:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="o">================</span><span class="n">IO</span> <span class="n">DUMP</span> <span class="n">Start</span><span class="o">================</span>
+<span class="n">IO</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">-</span>
+ <span class="n">Pullup</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="n">Pulldown</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="n">DriveCap</span><span class="p">:</span> <span class="mi">2</span>
+ <span class="n">InputEn</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="n">OutputEn</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="n">OpenDrain</span><span class="p">:</span> <span class="mi">0</span>
+ <span class="n">FuncSel</span><span class="p">:</span> <span class="mi">1</span> <span class="p">(</span><span class="n">GPIO</span><span class="p">)</span>
+ <span class="n">GPIO</span> <span class="n">Matrix</span> <span class="n">SigIn</span> <span class="n">ID</span><span class="p">:</span> <span class="p">(</span><span class="n">simple</span> <span class="n">GPIO</span> <span class="nb">input</span><span class="p">)</span>
+ <span class="n">SleepSelEn</span><span class="p">:</span> <span class="mi">1</span>
+<span class="n">IO</span><span class="p">[</span><span class="mi">18</span><span class="p">]</span> <span class="o">-</span>
+ <span class="n">Pullup</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="n">Pulldown</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="n">DriveCap</span><span class="p">:</span> <span class="mi">2</span>
+ <span class="n">InputEn</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="n">OutputEn</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="n">OpenDrain</span><span class="p">:</span> <span class="mi">0</span>
+ <span class="n">FuncSel</span><span class="p">:</span> <span class="mi">1</span> <span class="p">(</span><span class="n">GPIO</span><span class="p">)</span>
+ <span class="n">GPIO</span> <span class="n">Matrix</span> <span class="n">SigOut</span> <span class="n">ID</span><span class="p">:</span> <span class="mi">256</span> <span class="p">(</span><span class="n">simple</span> <span class="n">GPIO</span> <span class="n">output</span><span class="p">)</span>
+ <span class="n">SleepSelEn</span><span class="p">:</span> <span class="mi">1</span>
+<span class="n">IO</span><span class="p">[</span><span class="mi">26</span><span class="p">]</span> <span class="o">**</span><span class="n">RESERVED</span><span class="o">**</span> <span class="o">-</span>
+ <span class="n">Pullup</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="n">Pulldown</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="n">DriveCap</span><span class="p">:</span> <span class="mi">2</span>
+ <span class="n">InputEn</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="n">OutputEn</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="n">OpenDrain</span><span class="p">:</span> <span class="mi">0</span>
+ <span class="n">FuncSel</span><span class="p">:</span> <span class="mi">0</span> <span class="p">(</span><span class="n">IOMUX</span><span class="p">)</span>
+ <span class="n">SleepSelEn</span><span class="p">:</span> <span class="mi">1</span>
+<span class="o">=================</span><span class="n">IO</span> <span class="n">DUMP</span> <span class="n">End</span><span class="o">==================</span>
+</pre></div>
+</div>
+<p>In addition, if you would like to dump the configurations of all IOs, you can use:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">gpio_dump_io_configuration</span><span class="p">(</span><span class="n">stdout</span><span class="p">,</span> <span class="n">SOC_GPIO_VALID_GPIO_MASK</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>If an IO pin is routed to a peripheral signal through the GPIO matrix, the signal ID printed in the dump information is defined in the <a class="reference external" href="https://github.com/espressif/esp-idf/blob/v6.1.1/components/soc/esp32/include/soc/gpio_sig_map.h">soc/esp32/include/soc/gpio_sig_map.h</a> header file. The word <code class="docutils literal notranslate"><span class="pre">**RESERVED**</span></code> indicates the IO is occupied by either SPI flash or PSRAM. It is strongly not recommended to reconfigure them for other application purposes.</p>
+<p>Do not rely on the default configurations values in the Technical Reference Manual, because it may be changed in the bootloader or application startup code before app_main.</p>
+</section>
+<section id="application-example">
+<h2>Application Example<a class="headerlink" href="#application-example" title="Permalink to this heading"></a></h2>
+<p><ul class="simple">
+<li><p><a class="reference external" href="https://github.com/espressif/esp-idf/tree/v6.1.1/examples/peripherals/gpio/generic_gpio">peripherals/gpio/generic_gpio</a> demonstrates how to configure GPIO to generate pulses and use it with interruption.</p></li>
+</ul>
+</p>
+</section>
+<section id="api-reference-normal-gpio">
+<h2>API Reference - Normal GPIO<a class="headerlink" href="#api-reference-normal-gpio" title="Permalink to this heading"></a></h2>
+<section id="header-file">
+<h3>Header File<a class="headerlink" href="#header-file" title="Permalink to this heading"></a></h3>
+<ul>
+<li><p><a class="reference external" href="https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_driver_gpio/include/driver/gpio.h">components/esp_driver_gpio/include/driver/gpio.h</a></p></li>
+<li><p>This header file can be included with:</p>
+<blockquote>
+<div><div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cp">#include</span><span class="w"> </span><span class="cpf">"driver/gpio.h"</span>
+</pre></div>
+</div>
+</div></blockquote>
+</li>
+<li><p>This header file is a part of the API provided by the <code class="docutils literal notranslate"><span class="pre">esp_driver_gpio</span></code> component. To declare that your component depends on <code class="docutils literal notranslate"><span class="pre">esp_driver_gpio</span></code>, add the following to your CMakeLists.txt:</p>
+<blockquote>
+<div><div class="highlight-none notranslate"><div class="highlight"><pre><span></span>REQUIRES esp_driver_gpio
+</pre></div>
+</div>
+<p>or</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>PRIV_REQUIRES esp_driver_gpio
+</pre></div>
+</div>
+</div></blockquote>
+</li>
+</ul>
+</section>
+<section id="functions">
+<h3>Functions<a class="headerlink" href="#functions" title="Permalink to this heading"></a></h3>
+<dl class="cpp function">
+<dt class="sig sig-object cpp" id="_CPPv411gpio_configPK13gpio_config_t">
+<span id="_CPPv311gpio_configPK13gpio_config_t"></span><span id="_CPPv211gpio_configPK13gpio_config_t"></span><span id="gpio_config__gpio_config_tCP"></span><span class="target" id="gpio_8h_1a994c5b8ab2930c7cb0e13427bba38658"></span><a class="reference internal" href="../system/esp_err.html#_CPPv49esp_err_t" title="esp_err_t"><span class="n"><span class="pre">esp_err_t</span></span></a><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">gpio_config</span></span></span><span class="sig-paren">(</span><span class="k"><span class="pre">const</span></span><span class="w"> </span><a class="reference internal" href="#_CPPv413gpio_config_t" title="gpio_config_t"><span class="n"><span class="pre">gpio_config_t</span></span></a><span class="w"> </span><span class="p"><span class="pre">*</span></span><span class="n sig-param"><span class="pre">pGPIOConfig</span></span><span class="sig-paren">)</span><a class="headerlink" href="#_CPPv411gpio_configPK13gpio_config_t" title="Permalink to this definition"></a><br /></dt>
+<dd><p>GPIO common configuration. </p>
+<p><div class="highlight-default notranslate"><div class="highlight"><pre><span></span> <span class="n">Configure</span> <span class="n">GPIO</span><span class="s1">'s Mode,pull-up,PullDown,IntrType</span>
+</pre></div>
+</div>
+ </p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This function always overwrite all the current IO configurations</p>
+</div>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>pGPIOConfig</strong> -- Pointer to GPIO configure struct</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><ul class="simple">
+<li><p>ESP_OK success</p></li>
+<li><p>ESP_ERR_INVALID_ARG Parameter error </p></li>
+</ul>
+</p>
+</dd>
+</dl>
+</dd></dl>
+<dl class="cpp function">
+<dt class="sig sig-object cpp" id="_CPPv414gpio_reset_pin10gpio_num_t">
+<span id="_CPPv314gpio_reset_pin10gpio_num_t"></span><span id="_CPPv214gpio_reset_pin10gpio_num_t"></span><span id="gpio_reset_pin__gpio_num_t"></span><span class="target" id="gpio_8h_1a79bea7977973d514581e42f9505f146f"></span><a class="reference internal" href="../system/esp_err.html#_CPPv49esp_err_t" title="esp_err_t"><span class="n"><span class="pre">esp_err_t</span></span></a><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">gpio_reset_pin</span></span></span><span class="sig-paren">(</span><span class="n"><span class="pre">gpio_num_t</span></span><span class="w"> </span><span class="n sig-param"><span class="pre">gpio_num</span></span><span class="sig-paren">)</span><a class="headerlink" href="#_CPPv414gpio_reset_pin10gpio_num_t" title="Permalink to this definition"></a><br /></dt>
+<dd><p>Reset a GPIO to a certain state (select gpio function, enable pullup and disable input and output). </p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>gpio_num</strong> -- GPIO number.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><ul class="simple">
+<li><p>ESP_OK Success</p></li>
+<li><p>ESP_ERR_INVALID_ARG Parameter error </p></li>
+</ul>
+</p>
+</dd>
+</dl>
+</dd></dl>
+<dl class="cpp function">
+<dt class="sig sig-object cpp" id="_CPPv418gpio_set_intr_type10gpio_num_t15gpio_int_type_t">
+<span id="_CPPv318gpio_set_intr_type10gpio_num_t15gpio_int_type_t"></span><span id="_CPPv218gpio_set_intr_type10gpio_num_t15gpio_int_type_t"></span><span id="gpio_set_intr_type__gpio_num_t.gpio_int_type_t"></span><span class="target" id="gpio_8h_1ad786cce417256036f213d7c3d9bb646f"></span><a class="reference internal" href="../system/esp_err.html#_CPPv49esp_err_t" title="esp_err_t"><span class="n"><span class="pre">esp_err_t</span></span></a><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">gpio_set_intr_type</span></span></span><span class="sig-paren">(</span><span class="n"><span class="pre">gpio_num_t</span></span><span class="w"> </span><span class="n sig-param"><span class="pre">gpio_num</span></span>, <a class="reference internal" href="#_CPPv415gpio_int_type_t" title="gpio_int_type_t"><span class="n"><span class="pre">gpio_int_type_t</span></span></a><span class="w"> </span><span class="n sig-param"><span class="pre">intr_type</span></span><span class="sig-paren">)</span><a class="headerlink" href="#_CPPv418gpio_set_intr_type10gpio_num_t15gpio_int_type_t" title="Permalink to this definition"></a><br /></dt>
+<dd><p>GPIO set interrupt trigger type. </p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>gpio_num</strong> -- GPIO number. If you want to set the trigger type of e.g. of GPIO16, gpio_num should be GPIO_NUM_16 (16); </p></li>
+<li><p><strong>intr_type</strong> -- Interrupt type, select from gpio_int_type_t</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><ul class="simple">
+<li><p>ESP_OK Success</p></li>
+<li><p>ESP_ERR_INVALID_ARG Parameter error </p></li>
+</ul>
+</p>
+</dd>
+</dl>
+</dd></dl>
+<dl class="cpp function">
+</dd></dl>
+<dd><p>Pad (output + input) disable </p>
+</dd></dl>
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N15rtc_gpio_mode_t23RTC_GPIO_MODE_OUTPUT_ODE">
+<span id="_CPPv3N15rtc_gpio_mode_t23RTC_GPIO_MODE_OUTPUT_ODE"></span><span id="_CPPv2N15rtc_gpio_mode_t23RTC_GPIO_MODE_OUTPUT_ODE"></span><span class="target" id="rtc__io__types_8h_1ac045dd5467e944f8f8251f6ff46e98daa5d0ae185eafce692075b80aeea428235"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">RTC_GPIO_MODE_OUTPUT_OD</span></span></span><a class="headerlink" href="#_CPPv4N15rtc_gpio_mode_t23RTC_GPIO_MODE_OUTPUT_ODE" title="Permalink to this definition"></a><br /></dt>
+<dd><p>Pad open-drain output </p>
+</dd></dl>
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N15rtc_gpio_mode_t29RTC_GPIO_MODE_INPUT_OUTPUT_ODE">
+<span id="_CPPv3N15rtc_gpio_mode_t29RTC_GPIO_MODE_INPUT_OUTPUT_ODE"></span><span id="_CPPv2N15rtc_gpio_mode_t29RTC_GPIO_MODE_INPUT_OUTPUT_ODE"></span><span class="target" id="rtc__io__types_8h_1ac045dd5467e944f8f8251f6ff46e98daaf0237d470707b7182568f48f71e59b91"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">RTC_GPIO_MODE_INPUT_OUTPUT_OD</span></span></span><a class="headerlink" href="#_CPPv4N15rtc_gpio_mode_t29RTC_GPIO_MODE_INPUT_OUTPUT_ODE" title="Permalink to this definition"></a><br /></dt>
+<dd><p>Pad input + open-drain output </p>
+</dd></dl>
+</dd></dl>
+</section>
+</section>
+</section>
+ </div>
+ <div class="articleComments">
+<hr>
+<p style="text-align:center"><strong>Was this page helpful?</strong></p>
+<p style="text-align:center">
+ <button class="like-btn">
+ <svg></svg>
+ </button>
+ <button class="dislike-btn">
+ <svg></svg>
+ </button>
+</p>
+<div class="expand-feedback-content" id="expandContentLike">
+ <ul style="text-align:center">
+ <li>Thank you! We received your feedback.</li>
+ <li>If you have any comments, fill in <a href='https://www.espressif.com/en/company/documents/documentation_feedback?docId=4287&sections=GPIO &amp; RTC GPIO (api-reference/peripherals/gpio)&version=esp32 v6.1.1 (v6.1.1)'>Espressif Documentation Feedback Form</a>.</li>
+ </ul>
+</div>
+<div class="expand-feedback-content" id="expandContent">
+ <ul style="text-align:center">
+ <li>We value your feedback.</li>
+ <li>Let us know how we can improve this page by filling in <a href='https://www.espressif.com/en/company/documents/documentation_feedback?docId=4287&sections=GPIO &amp; RTC GPIO (api-reference/peripherals/gpio)&version=esp32 v6.1.1 (v6.1.1)'>Espressif Documentation Feedback Form</a>.</li>
+ </ul>
+</div>
+<br>
+ </div>
+ </div>
+ <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+ <a href="dac.html" class="btn btn-neutral float-left" title="Digital To Analog Converter (DAC)" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+ <a href="gptimer.html" class="btn btn-neutral float-right" title="General Purpose Timer (GPTimer)" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+ </div>
+ <hr/>
+ <div role="contentinfo">
+ <p>&#169; Copyright 2016 - 2026, Espressif Systems (Shanghai) Co., Ltd.</p>
+ </div>
+ <ul class="footer">
+ <li>
+ Built with <a href="http://sphinx-doc.org/">Sphinx</a> using a <a href="https://github.com/espressif/sphinx_idf_theme">theme</a> based on <a href="https://github.com/readthedocs/sphinx_rtd_theme">Read the Docs Sphinx Theme</a>.
+ </li>
+ <li class="footer-aside">
+ <a href="../../esp-idf-en-v6.1.1.zip"> Download HTML</a>
+ </li>
+ </ul> 
+</footer>
+ </div>
+ </div>
+ </section>
+ </div>
+</body>
+</html>

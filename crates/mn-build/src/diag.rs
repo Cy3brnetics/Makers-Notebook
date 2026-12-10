@@ -55,6 +55,18 @@ pub fn relativize(file: &str, root: &Path) -> String {
     file.trim_start_matches("./").to_string()
 }
 
+/// `text` without ANSI colour sequences.
+pub fn strip_ansi(text: &str) -> std::borrow::Cow<'_, str> {
+    ansi().replace_all(text, "")
+}
+
+/// Append one diagnostic per line of `text` that `re` matches. Named groups:
+/// `file`, `line`, `col`, `severity`, `message` (all optional). Used for the
+/// GCC format, user regexes and the line-based formats of project checks.
+pub fn parse_regex(re: &Regex, text: &str, root: &Path, out: &mut Vec<Diagnostic>) {
+    from_regex(re, text, root, out)
+}
+
 fn from_regex(re: &Regex, text: &str, root: &Path, out: &mut Vec<Diagnostic>) {
     // `$ cmd` lines are the commands we echoed, not compiler output.
     for l in text.lines().filter(|l| !l.starts_with("$ ")) {

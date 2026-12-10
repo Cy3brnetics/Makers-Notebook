@@ -4,12 +4,19 @@
 /node_modules
 /dist
 /src-tauri/gen
+# Project state: .maker/.gitignore (mirrors mn-privacy MAKER_GITIGNORE) ignores
+# the machine-local parts; these root rules are a backstop if it is missing.
 .maker/cache/
+.maker/workspace.json
+.maker/ai/*.jsonl
+.maker/ai/pool.json
+.maker/ai/skills.json
 tests/e2e/out/
 dist-web/
 tests/web/out/
 __pycache__/
 dist-packages/
 packaging/arch/*.pkg.tar.*
+*.pkg.tar.zst
 packaging/arch/pkg/
 packaging/arch/src/

@@ -1,0 +1,11 @@
+[package]
+name = "mn-design"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "BLADE design documents (*.design.json): schema, deterministic OpenSCAD compiler, scene ops and motion presets for the AI design tools"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

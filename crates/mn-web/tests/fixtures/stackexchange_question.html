@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!-- Hand-written in the shape of a Stack Exchange question page (the real
+     site refuses automated fetches); the class names follow the live markup. -->
+<html itemscope itemtype="https://schema.org/QAPage" class="html__responsive" lang="en">
+<head>
+<title>esp32 - Why does analogRead return 4095 on GPIO 36 when Wi-Fi is on? - Arduino Stack Exchange</title>
+<meta name="description" content="My ESP32 reads a potentiometer fine until I call WiFi.begin().">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Arduino Stack Exchange">
+<script>StackExchange.init({"locale":"en"});</script>
+<style>.s-prose{max-width:70ch}</style>
+</head>
+<body class="question-page unified-theme">
+<div id="notify-container"></div>
+<header class="s-topbar ps-fixed t0 l0 js-top-bar">
+  <div class="s-topbar--container">
+    <a href="https://arduino.stackexchange.com" class="s-topbar--logo"><span class="v-visible-sr">Arduino</span></a>
+    <ol class="s-navigation" role="presentation"><li><a href="https://stackoverflow.co/" class="s-navigation--item">About</a></li><li><a href="/questions" class="s-navigation--item">Products</a></li></ol>
+    <form id="search" role="search" action="/search" class="s-topbar--searchbar"><input name="q" type="text" placeholder="Search…"></form>
+  </div>
+</header>
+<div class="container">
+  <div id="left-sidebar" data-is-here-when="md lg" class="left-sidebar js-pinned-left-sidebar ps-relative">
+    <nav role="navigation"><ol class="nav-links"><li><a href="/">Home</a></li><li><a href="/questions">Questions</a></li><li><a href="/tags">Tags</a></li><li><a href="/users">Users</a></li></ol></nav>
+  </div>
+  <div id="content" class="snippet-hidden">
+    <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
+      <div class="inner-content clearfix">
+        <div id="question-header" class="d-flex sm:fd-column">
+          <h1 itemprop="name" class="fs-headline1 ow-break-word mb8 flex--item fl1"><a href="/questions/91234/why-does-analogread-return-4095-on-gpio-36-when-wi-fi-is-on" class="question-hyperlink">Why does analogRead return 4095 on GPIO 36 when Wi-Fi is on?</a></h1>
+          <div class="ml12 aside-cta flex--item print:d-none sm:ml0 sm:mb12 sm:order-first sm:as-end"><a href="/questions/ask" class="ws-nowrap s-btn s-btn__primary">Ask Question</a></div>
+        </div>
+        <div class="d-flex fw-wrap pb8 mb16 bb bc-black-200">
+          <div class="flex--item ws-nowrap mr16 mb8" title="2024-03-02 10:11:12Z"><span class="fc-black-400 mr2">Asked</span><time itemprop="dateCreated" datetime="2024-03-02T10:11:12">2 years ago</time></div>
+          <div class="flex--item ws-nowrap mb8"><span class="fc-black-400 mr2">Viewed</span>3k times</div>
+        </div>
+        <div id="mainbar" role="main" aria-label="question and answers">
+          <div class="question js-question" data-questionid="91234" id="question" data-score="7">
+            <div class="post-layout">
+              <div class="votecell post-layout--left">
+                <div class="js-voting-container d-flex jc-center fd-column ai-center gs4 fc-black-300" data-post-id="91234">
+                  <button class="js-vote-up-btn flex--item s-btn s-btn__unset c-pointer" aria-label="Up vote"><svg></svg></button>
+                  <div class="js-vote-count flex--item d-flex fd-column ai-center fc-theme-body-font fw-bold fs-subheading py4" itemprop="upvoteCount" data-value="7">7</div>
+                  <button class="js-vote-down-btn flex--item s-btn s-btn__unset c-pointer" aria-label="Down vote"><svg></svg></button>
+                </div>
+              </div>
+              <div class="postcell post-layout--right">
+                <div class="s-prose js-post-body" itemprop="text">
+<p>My ESP32 reads a potentiometer on GPIO&nbsp;36 fine, values from 0 to 4095, until I call <code>WiFi.begin()</code>. After that, <code>analogRead(36)</code> returns 4095 or garbage.</p>
+<pre class="lang-cpp s-code-block"><code class="hljs language-cpp">#include &lt;WiFi.h&gt;
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.begin("ssid", "pass");
+}
+
+void loop() {
+  Serial.println(analogRead(36));
+  delay(500);
+}
+</code></pre>
+<p>Is the pin broken, or is this expected?</p>
+                </div>
+                <div class="mt24 mb12">
+                  <div class="post-taglist d-flex gs4 gsy fd-column"><ul class="ml0 list-ls-none js-post-tag-list-wrapper d-inline"><li class="d-inline mr4"><a href="/questions/tagged/esp32" class="post-tag" rel="tag">esp32</a></li><li class="d-inline mr4"><a href="/questions/tagged/adc" class="post-tag" rel="tag">adc</a></li></ul></div>
+                </div>
+                <div class="mb0">
+                  <div class="mt16 d-flex gs8 gsy fw-wrap jc-end ai-start pt4 mb16">
+                    <div class="post-signature owner flex--item">
+                      <div class="user-info"><div class="user-action-time">asked <span class="relativetime">Mar 2, 2024</span></div>
+                        <div class="user-details" itemprop="author" itemscope itemtype="http://schema.org/Person"><a href="/users/111/maker-one">maker-one</a><span class="d-none" itemprop="name">maker-one</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="post-layout--right js-post-comments-component">
+                <div id="comments-91234" class="comments js-comments-container bt bc-black-075 mt12">
+                  <ul class="comments-list js-comments-list">
+                    <li class="comment js-comment"><div class="comment-body js-comment-edit-hide"><span class="comment-copy">Which board exactly? Some modules wire GPIO36 to a sensor.</span> – <a href="/users/222/x" class="comment-user">commenter</a></div></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="answers">
+            <div id="answers-header"><h2 class="mb0" data-answercount="3">3 Answers</h2>
+              <div><label for="answer-sort">Sorted by:</label><select id="answer-sort"><option>Highest score (default)</option></select></div>
+            </div>
+            <div id="answer-91240" class="answer js-answer" data-answerid="91240" data-score="12" itemprop="suggestedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <div class="post-layout">
+                <div class="votecell post-layout--left"><div class="js-voting-container"><div class="js-vote-count" itemprop="upvoteCount" data-value="12">12</div></div></div>
+                <div class="answercell post-layout--right">
+                  <div class="s-prose js-post-body" itemprop="text">
+<p>GPIO 36 is an <strong>ADC1</strong> pin, so Wi-Fi alone should not break it. What breaks it is the sensor VP/VN pins being used by the Hall sensor driver on old cores. Update the core to 2.0 or later.</p>
+                  </div>
+                  <div class="post-signature flex--item fl0"><div class="user-info"><div class="user-details" itemprop="author" itemscope itemtype="http://schema.org/Person"><a href="/users/333/helper-a">helper-a</a></div></div></div>
+                </div>
+              </div>
+            </div>
+            <div id="answer-91238" class="answer js-answer accepted-answer js-accepted-answer" data-answerid="91238" data-score="9" itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <div class="post-layout">
+                <div class="votecell post-layout--left"><div class="js-voting-container"><div class="js-vote-count" itemprop="upvoteCount" data-value="9">9</div><div class="js-accepted-answer-indicator" title="Accepted"><svg></svg></div></div></div>
+                <div class="answercell post-layout--right">
+                  <div class="s-prose js-post-body" itemprop="text">
+<p>You are almost certainly reading an <strong>ADC2</strong> pin somewhere else in the real sketch. ADC2 cannot be used while Wi-Fi is running, because the Wi-Fi driver owns it. GPIO&nbsp;36 itself is ADC1_CH0 and is fine.</p>
+<p>Check the pin with:</p>
+<pre class="lang-cpp s-code-block"><code class="hljs language-cpp">int ch = digitalPinToAnalogChannel(36); // 0 means ADC1 channel 0
+</code></pre>
+<blockquote><p>ADC2 pins cannot be used when Wi-Fi is used.</p></blockquote>
+<p>See the <a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/adc_oneshot.html#hardware-limitations">ESP-IDF ADC limitations</a>.</p>
+                  </div>
+                  <div class="post-signature flex--item fl0"><div class="user-info"><div class="user-details" itemprop="author" itemscope itemtype="http://schema.org/Person"><a href="/users/444/helper-b">helper-b</a></div></div></div>
+                </div>
+              </div>
+              <div class="comments js-comments-container"><ul class="comments-list"><li class="comment"><span class="comment-copy">That was it, thanks! Pin 4 is ADC2.</span></li></ul></div>
+            </div>
+            <div id="answer-91251" class="answer js-answer" data-answerid="91251" data-score="-1" itemprop="suggestedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <div class="post-layout">
+                <div class="votecell post-layout--left"><div class="js-voting-container"><div class="js-vote-count" itemprop="upvoteCount" data-value="-1">-1</div></div></div>
+                <div class="answercell post-layout--right">
+                  <div class="s-prose js-post-body" itemprop="text"><p>Just use an external ADC like the ADS1115.</p></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="sidebar" class="show-votes" role="complementary" aria-label="sidebar">
+          <div class="s-sidebarwidget s-sidebarwidget__yellow s-anchors s-anchors__grayscale mb16"><ul class="d-block p0 m0"><li class="s-sidebarwidget--header">The Overflow Blog</li><li class="s-sidebarwidget--item"><a href="https://stackoverflow.blog/x">How we built a faster search</a></li></ul></div>
+          <div class="module sidebar-related"><h4 id="h-related">Related</h4><div class="related js-gps-related-questions"><div class="spacer"><a href="/q/1" class="question-hyperlink">ESP32 ADC readings unstable</a></div><div class="spacer"><a href="/q/2" class="question-hyperlink">analogRead always 0 on ESP8266</a></div></div></div>
+          <div id="hot-network-questions" class="module tex2jax_ignore"><h4>Hot Network Questions</h4><ul><li><a href="https://cooking.stackexchange.com/q/9">Why does bread rise?</a></li></ul></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<footer id="footer" class="site-footer js-footer" role="contentinfo"><div class="site-footer--container"><nav class="site-footer--nav"><ul><li><a href="/tour">Tour</a></li><li><a href="/help">Help</a></li></ul></nav><p class="site-footer--copyright fs-fine md:mt24">Site design / logo © 2026 Stack Exchange Inc; user contributions licensed under CC BY-SA.</p></div></footer>
+<div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk" class="otFlat" role="region" aria-label="Cookie banner"><div class="ot-sdk-container"><p id="onetrust-policy-text">We use cookies to collect and process data. By clicking "Accept all cookies", you agree to our privacy policy.</p><button id="onetrust-accept-btn-handler">Accept all cookies</button></div></div></div>
+</body>
+</html>

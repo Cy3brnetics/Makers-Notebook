@@ -1,0 +1,20 @@
+[package]
+name = "mn-index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Project symbol index (definitions, references, outlines, pins) and hybrid keyword + embedding search over chunks, for small local models; pure library, embeddings come through a caller-supplied trait"
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+mn-sqlite = { path = "../mn-sqlite" }
+mn-privacy = { path = "../mn-privacy" }
+walkdir = "2"
+regex = "1"
+blake3 = "1"
+
+[dev-dependencies]
+tempfile = "3"

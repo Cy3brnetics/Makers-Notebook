@@ -89,21 +89,86 @@ fn check_layout(v: &Value, depth: usize) -> Result<(), String> {
 }
 
 fn check_outline(v: &Value, required: bool) -> Result<(), String> {
-    let pts = v.as_array().ok_or("outline must be a list of [x, y] points")?;
+    let pts = v
+        .as_array()
+        .ok_or("outline must be a list of [x, y] points")?;
     if pts.is_empty() && !required {
         return Ok(());
     }
-    if pts.len() < 3 || pts.len() > 4000 {
-        return Err("a custom outline needs 3 to 4000 points".into());
+    let nested = pts
+        .first()
+        .and_then(|p| p.get(0))
+        .is_some_and(Value::is_array);
+    let contours = if nested {
+        pts.iter().collect()
+    } else {
+        vec![v]
+    };
+    type Point = [i64; 2];
+    fn cross(a: Point, b: Point, c: Point) -> i64 {
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     }
-    for p in pts {
-        let xy = p.as_array().filter(|a| a.len() == 2).ok_or("outline points must be [x, y]")?;
-        for c in xy {
-            let c = c.as_f64().ok_or("outline coordinates must be numbers")?;
-            if !(-0.001..=1.001).contains(&c) {
-                return Err("outline coordinates must be between 0 and 1".into());
+    fn inside(p: Point, ring: &[Point]) -> bool {
+        let mut hit = false;
+        for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            if (a[1] > p[1]) != (b[1] > p[1]) && (cross(a, b, p) > 0) == (b[1] > a[1]) {
+                hit = !hit;
             }
         }
+        hit
+    }
+    let mut rings: Vec<Vec<Point>> = Vec::new();
+    let mut edges = Vec::<(Point, Point, usize, usize)>::new();
+    for contour in contours {
+        let pts = contour.as_array().ok_or("expected a contour")?;
+        if pts.len() < 3 || edges.len() + pts.len() > 4000 {
+            return Err("outline needs 3 points per contour and at most 4000 total".into());
+        }
+        let mut ring = Vec::new();
+        for p in pts {
+            let xy = p
+                .as_array()
+                .filter(|a| a.len() == 2)
+                .ok_or("expected [x,y]")?;
+            let mut point = [0; 2];
+            for (i, c) in xy.iter().enumerate() {
+                let c = c
+                    .as_f64()
+                    .filter(|v| (-0.001..=1.001).contains(v))
+                    .ok_or("invalid outline coordinate")?;
+                point[i] = (c * 10000.).round() as i64;
+            }
+            ring.push(point);
+        }
+        for (i, &a) in ring.iter().enumerate() {
+            let b = ring[(i + 1) % ring.len()];
+            let prev = ring[(i + ring.len() - 1) % ring.len()];
+            if a == b
+                || (cross(prev, a, b) == 0
+                    && (prev[0] - a[0]) * (b[0] - a[0]) + (prev[1] - a[1]) * (b[1] - a[1]) > 0)
+            {
+                return Err("overlapping outline vertices".into());
+            }
+            for &(c, d, r, j) in &edges {
+                if r == rings.len() && (j + 1 == i || (j == 0 && i + 1 == ring.len())) {
+                    continue;
+                }
+                if (0..2)
+                    .all(|k| a[k].min(b[k]) <= c[k].max(d[k]) && c[k].min(d[k]) <= a[k].max(b[k]))
+                    && cross(a, b, c).signum() * cross(a, b, d).signum() <= 0
+                    && cross(c, d, a).signum() * cross(c, d, b).signum() <= 0
+                {
+                    return Err("outline edges cross or touch".into());
+                }
+            }
+            edges.push((a, b, rings.len(), i));
+        }
+        if let Some(outer) = rings.first() {
+            if !inside(ring[0], outer) {
+                return Err("expected one enclosing outer contour".into());
+            }
+        }
+        rings.push(ring);
     }
     Ok(())
 }
@@ -141,8 +206,10 @@ impl BoxParams {
 
 /// Compact OpenSCAD vector for outline points (4 decimals).
 fn outline_scad(v: &Value) -> String {
-    let pts: Vec<String> = v.as_array().map(|a| a.iter().filter_map(|p| Some(format!("[{},{}]", num4(p.get(0)?.as_f64()?), num4(p.get(1)?.as_f64()?)))).collect()).unwrap_or_default();
-    format!("[{}]", pts.join(","))
+    match v {
+        Value::Array(items) => format!("[{}]", items.iter().map(outline_scad).collect::<Vec<_>>().join(",")),
+        _ => num4(v.as_f64().unwrap_or_default()),
+    }
 }
 
 fn num4(v: f64) -> String {
@@ -268,6 +335,43 @@ mod tests {
         let text = generate(&star, "pentagon");
         assert!(text.contains("$mn_outline = [[0.5,0],[1,0.4],[0.8,1],[0.2,1],[0,0.4]];"), "{text}");
         assert_eq!(parse(&text).unwrap().outline, star.outline);
+    }
+
+    #[test]
+    #[ignore = "needs openscad on PATH"]
+    fn nested_outline_cross_sections() {
+        let d = tempfile::tempdir().unwrap();
+        install(d.path()).unwrap();
+        let square = |lo: f64, hi: f64| json!([[lo,lo],[hi,lo],[hi,hi],[lo,hi]]);
+        let p = BoxParams {
+            shape: "custom".into(),
+            outline: json!([[[0,0],[1,0],[1,1],[0,1]], square(0.2,0.8), square(0.4,0.6)]),
+            ..Default::default()
+        };
+        p.validate().unwrap();
+        let generated = generate(&p, "nested");
+        assert_eq!(parse(&generated).unwrap(), p);
+        for (part, z) in [
+            (r#"box_shell(100,100,20,shape="custom");"#, 1),
+            (r#"box_lid(100,100,shape="custom");"#, 1),
+            (r#"box_dividers(100,100,20,shape="custom",layout=["x",0.5,[],[]]);"#, 5),
+        ] {
+            // A narrow strip through the centre cuts three material segments:
+            // two sides of the outer band and the island between the holes.
+            let source = format!(
+                "use <mn_box/mn_box.scad>\n$mn_outline={};\nintersection() {{ translate([49.9,0]) square([0.2,100]); projection(cut=true) translate([0,0,-{z}]) {part} }}",
+                outline_scad(&p.outline)
+            );
+            let input = d.path().join("section.scad");
+            let output = d.path().join("section.svg");
+            std::fs::write(&input, source).unwrap();
+            let render = std::process::Command::new("openscad")
+                .env("OPENSCADPATH", d.path()).arg("-o").arg(&output).arg(input).output().unwrap();
+            assert!(render.status.success(), "{}", String::from_utf8_lossy(&render.stderr));
+            let svg = std::fs::read_to_string(&output).unwrap();
+            assert_eq!(svg.matches("M ").count(), 3, "{part}: {svg}");
+            std::fs::remove_file(output).unwrap();
+        }
     }
 
     /// Render the generated file and the examples with native OpenSCAD (any version from 2021.01).

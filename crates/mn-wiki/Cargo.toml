@@ -1,0 +1,29 @@
+[package]
+name = "mn-wiki"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Wiki manager and offline wiki viewer: Markdown wikis across projects (link graph, backlinks, checks, rename with link rewriting, index pages, static site export, GitHub wiki sync) and a pure-Rust Kiwix ZIM reader, plus AI tool handlers and cross-project context"
+
+[features]
+default = ["web-reader"]
+# Route article HTML through mn-web's page reader (`mn_web::reader::read`).
+# Without it a small built-in HTML-to-text pass is used.
+web-reader = ["dep:mn-web", "dep:url"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+mn-privacy = { path = "../mn-privacy" }
+mn-config = { path = "../mn-config" }
+mn-library = { path = "../mn-library" }
+mn-vcs = { path = "../mn-vcs" }
+mn-web = { path = "../mn-web", optional = true }
+url = { version = "2", optional = true }
+ruzstd = "0.8"
+lzma-rust = "0.1.7"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,398 @@
+[
+  {
+    "id": "Qwen3.5-2B:UD-Q4_K_XL",
+    "name": "Qwen 3.5 2B (UD-Q4_K_XL)",
+    "repo": "unsloth/Qwen3.5-2B-GGUF",
+    "file": "Qwen3.5-2B-UD-Q4_K_XL.gguf",
+    "bytes": 1339752704,
+    "sha256": "",
+    "mmproj": "mmproj-F16.gguf",
+    "params_b": 2.0,
+    "moe": false,
+    "ctx": 32768,
+    "tags": [
+      "small",
+      "tools",
+      "vision",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Compact multimodal Qwen 3.5 model for low-memory laptops and CPU inference."
+  },
+  {
+    "id": "Qwen3.5-4B:UD-Q4_K_XL",
+    "name": "Qwen 3.5 4B (UD-Q4_K_XL)",
+    "repo": "unsloth/Qwen3.5-4B-GGUF",
+    "file": "Qwen3.5-4B-UD-Q4_K_XL.gguf",
+    "bytes": 2912109728,
+    "sha256": "",
+    "mmproj": "mmproj-F16.gguf",
+    "params_b": 4.0,
+    "moe": false,
+    "ctx": 32768,
+    "tags": [
+      "small",
+      "tools",
+      "vision",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Balanced 4B multimodal model that fits in 4-6 GB GPUs."
+  },
+  {
+    "id": "Qwen3-4B-Instruct-2507:UD-Q4_K_XL",
+    "name": "Qwen 3 4B Instruct 2507 (UD-Q4_K_XL)",
+    "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+    "file": "Qwen3-4B-Instruct-2507-UD-Q4_K_XL.gguf",
+    "bytes": 2546340960,
+    "sha256": "",
+    "mmproj": null,
+    "params_b": 4.0,
+    "moe": false,
+    "ctx": 32768,
+    "tags": [
+      "small",
+      "tools"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Fast non-thinking 4B instruct model tuned for direct tool calls and quick replies."
+  },
+  {
+    "id": "gemma-4-E4B-it:UD-Q4_K_XL",
+    "name": "Gemma 4 E4B Instruct (UD-Q4_K_XL)",
+    "repo": "unsloth/gemma-4-E4B-it-GGUF",
+    "file": "gemma-4-E4B-it-UD-Q4_K_XL.gguf",
+    "bytes": 5126306944,
+    "sha256": "",
+    "mmproj": "mmproj-F16.gguf",
+    "params_b": 4.0,
+    "moe": false,
+    "ctx": 32768,
+    "tags": [
+      "small",
+      "tools",
+      "vision",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 1.0,
+      "top_p": 0.95,
+      "top_k": 64,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Google Gemma 4 E4B multimodal instruct model with Unsloth dynamic quantization."
+  },
+  {
+    "id": "Qwen3.5-9B:UD-Q4_K_XL",
+    "name": "Qwen 3.5 9B (UD-Q4_K_XL)",
+    "repo": "unsloth/Qwen3.5-9B-GGUF",
+    "file": "Qwen3.5-9B-UD-Q4_K_XL.gguf",
+    "bytes": 5966095584,
+    "sha256": "",
+    "mmproj": "mmproj-F16.gguf",
+    "params_b": 9.0,
+    "moe": false,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools",
+      "vision",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Strong 9B dense multimodal and coding model for 8 GB+ GPUs."
+  },
+  {
+    "id": "gpt-oss-20b:UD-Q4_K_XL",
+    "name": "GPT-OSS 20B MoE (UD-Q4_K_XL)",
+    "repo": "unsloth/gpt-oss-20b-GGUF",
+    "file": "gpt-oss-20b-UD-Q4_K_XL.gguf",
+    "bytes": 11872347328,
+    "sha256": "",
+    "mmproj": null,
+    "params_b": 20.0,
+    "moe": true,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 1.0,
+      "top_p": 1.0,
+      "top_k": 0,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Open-weight 20B MoE reasoning and tool-use model; supports CPU expert offload."
+  },
+  {
+    "id": "Qwen3-Coder-30B-A3B:UD-Q4_K_XL",
+    "name": "Qwen 3 Coder 30B-A3B Instruct (UD-Q4_K_XL)",
+    "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
+    "file": "Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL.gguf",
+    "bytes": 17665334432,
+    "sha256": "",
+    "mmproj": null,
+    "params_b": 30.0,
+    "moe": true,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repeat_penalty": 1.05
+    },
+    "notes": "30B MoE coding specialist with 3B active parameters; fast with --n-cpu-moe split."
+  },
+  {
+    "id": "Qwen3.6-27B:UD-Q4_K_XL",
+    "name": "Qwen 3.6 27B (UD-Q4_K_XL)",
+    "repo": "unsloth/Qwen3.6-27B-GGUF",
+    "file": "Qwen3.6-27B-UD-Q4_K_XL.gguf",
+    "bytes": 17612564704,
+    "sha256": "",
+    "mmproj": "mmproj-F16.gguf",
+    "params_b": 27.0,
+    "moe": false,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools",
+      "vision",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0
+    },
+    "notes": "27B dense frontier multimodal model for 24 GB VRAM or high-memory unified systems."
+  },
+  {
+    "id": "Qwen3.6-35B-A3B:UD-Q4_K_XL",
+    "name": "Qwen 3.6 35B-A3B MoE (UD-Q4_K_XL)",
+    "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+    "file": "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+    "bytes": 22360456160,
+    "sha256": "",
+    "mmproj": "mmproj-F16.gguf",
+    "params_b": 35.0,
+    "moe": true,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools",
+      "vision",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0
+    },
+    "notes": "35B MoE multimodal model with 3B active parameters; offloads experts to CPU when split."
+  },
+  {
+    "id": "MiniCPM5-1B:Q4_K_M",
+    "name": "MiniCPM5 1B (Q4_K_M)",
+    "repo": "openbmb/MiniCPM5-1B-GGUF",
+    "file": "MiniCPM5-1B-Q4_K_M.gguf",
+    "bytes": 688065920,
+    "sha256": "",
+    "mmproj": null,
+    "params_b": 1.1,
+    "moe": false,
+    "ctx": 32768,
+    "tags": [
+      "small",
+      "tools",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.95,
+      "top_k": 0,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repeat_penalty": 1.0
+    },
+    "notes": "OpenBMB, Dec 2026, Apache 2.0. Tiny hybrid-thinking model with tool calls: autocomplete, quick helpers, or a draft model. Card (no-think): temp 0.7, top_p 0.95."
+  },
+  {
+    "id": "MiniCPM5-2B:Q4_K_M",
+    "name": "MiniCPM5 2B (Q4_K_M)",
+    "repo": "openbmb/MiniCPM5-2B-GGUF",
+    "file": "MiniCPM5-2B-Q4_K_M.gguf",
+    "bytes": 1561318368,
+    "sha256": "",
+    "mmproj": null,
+    "params_b": 2.5,
+    "moe": false,
+    "ctx": 32768,
+    "tags": [
+      "small",
+      "tools",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 1.0,
+      "top_p": 0.95,
+      "top_k": 0,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repeat_penalty": 1.0
+    },
+    "notes": "OpenBMB, Dec 2026, Apache 2.0. 2B that the card puts level with 4B models on tool use and agent tasks; fits fully in any 4 GB GPU. Card: temp 1.0, top_p 0.95 (repeat_penalty 1.05 if it loops)."
+  },
+  {
+    "id": "MiniCPM5-15B-A2.5B:Q4_K_M",
+    "name": "MiniCPM5 15B-A2.5B (Q4_K_M)",
+    "repo": "openbmb/MiniCPM5-15B-A2.5B-GGUF",
+    "file": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+    "bytes": 9115883936,
+    "sha256": "",
+    "mmproj": null,
+    "params_b": 15.0,
+    "moe": true,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0
+    },
+    "notes": "OpenBMB, Dec 2026, Apache 2.0. MoE with 2.5B active, built for on-device agents; 9 GB, so it runs well with experts on CPU on 6-8 GB GPUs. Card non-thinking sampling."
+  },
+  {
+    "id": "Inkling-2-Mini:UD-Q4_K_XL",
+    "name": "Inkling 2 Mini (UD-Q4_K_XL)",
+    "repo": "unsloth/Inkling-2-Mini-GGUF",
+    "file": "Inkling-2-Mini-UD-Q4_K_XL.gguf",
+    "bytes": 17629760736,
+    "sha256": "",
+    "mmproj": "mmproj-F16.gguf",
+    "params_b": 26.4,
+    "moe": true,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools",
+      "vision"
+    ],
+    "sampling": {
+      "temp": 1.0,
+      "top_p": 0.95,
+      "top_k": 0,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Thinking Machines, Nov 2026, Apache 2.0 plus an acceptable-use policy. 26B MoE (8 of 128 experts) with vision. The card gives only temperature 1.0; other sampling values are app defaults."
+  },
+  {
+    "id": "Qwen4-35B-A3B:IQ2_M",
+    "name": "Qwen 4 35B-A3B (IQ2_M)",
+    "repo": "bartowski/Qwen4-35B-A3B-GGUF",
+    "file": "Qwen4-35B-A3B-IQ2_M.gguf",
+    "bytes": 25523409184,
+    "sha256": "",
+    "mmproj": "mmproj-Qwen4-35B-A3B-f16.gguf",
+    "params_b": 35.0,
+    "moe": true,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools",
+      "vision",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Alibaba, Dec 2026, Apache 2.0. Low-bit Qwen 4 for machines with about 32 GB RAM; noticeably weaker than IQ4_XS. 3B active, so expert offload to CPU stays usable."
+  },
+  {
+    "id": "Qwen4-35B-A3B:IQ4_XS",
+    "name": "Qwen 4 35B-A3B (IQ4_XS)",
+    "repo": "bartowski/Qwen4-35B-A3B-GGUF",
+    "file": "Qwen4-35B-A3B-IQ4_XS.gguf",
+    "bytes": 32227348768,
+    "sha256": "",
+    "mmproj": "mmproj-Qwen4-35B-A3B-f16.gguf",
+    "params_b": 35.0,
+    "moe": true,
+    "ctx": 32768,
+    "tags": [
+      "coder",
+      "tools",
+      "vision",
+      "thinking"
+    ],
+    "sampling": {
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0
+    },
+    "notes": "Alibaba, Dec 2026, Apache 2.0. Qwen 4 MoE (3B active, plus 20B n-gram embeddings) with vision; needs about 40 GB of RAM+VRAM. Card non-thinking sampling; thinking mode recommends temp 1.0 / top_p 0.95."
+  }
+]

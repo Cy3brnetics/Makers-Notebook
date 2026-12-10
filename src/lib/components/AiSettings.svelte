@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { aiApi, type AiStatus, type BudgetLimits, type FallbackStep, type Preset } from "../aiapi";
   import { refreshStatus } from "../ai.svelte";
-  import { assist, autocompleteChoices, setAssist, setCocreation } from "../assist.svelte";
+  import { assist, AUTOCOMPLETE_ROLE, autocompleteChoices, QUICK_ROLE, setAssist, setCocreation } from "../assist.svelte";
   import { promptSecure, refreshSecure } from "../secure.svelte";
   import { app, errorText, toast } from "../state.svelte";
 
@@ -160,6 +160,7 @@
   <label class="field"><span>Ghost text model</span>
     <select value={assist.autocompleteModel} onchange={(e) => setAssist({ autocompleteModel: e.currentTarget.value })} aria-label="Ghost text model">
       <option value="">off</option>
+      <option value={AUTOCOMPLETE_ROLE}>Autocomplete role (Settings › Agents)</option>
       {#each autocompleteChoices() as m (m)}<option value={m}>{m}</option>{/each}
     </select>
   </label>
@@ -172,6 +173,7 @@
   <label class="field" title="Used by Suggest message in version control. Empty = the default model."><span>Commit message model</span>
     <select value={assist.commitModel} onchange={(e) => setAssist({ commitModel: e.currentTarget.value })} aria-label="Commit message model">
       <option value="">default model</option>
+      <option value={QUICK_ROLE}>Quick role (Settings › Agents)</option>
       {#each autocompleteChoices() as m (m)}<option value={m}>{m}</option>{/each}
     </select>
   </label>

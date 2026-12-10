@@ -61,6 +61,7 @@ pub enum Prim {
     Arc { a: P, m: P, b: P, w: f64 },
     Circle { c: P, r: f64, w: f64, fill: bool },
     Poly { pts: Vec<P>, closed: bool, fill: bool, w: f64 },
+    BoardText { p: P, s: String, size: f64, angle: f64, mirror: bool, align: i8 },
     Text { p: P, s: String, size: f64 },
 }
 
@@ -137,6 +138,7 @@ impl Item {
                         out.push_str(&format!("{:?}", (r(p.0), r(p.1))));
                     }
                 }
+                Prim::BoardText { p, s, size, angle, mirror, align } => out.push_str(&format!("BT{:?}{s:?}/{}/{}/{mirror}/{align}", (r(p.0), r(p.1)), r(*size), r(*angle))),
                 Prim::Text { p, s, size } => out.push_str(&format!("T{:?}{s}{}", (r(p.0), r(p.1)), r(*size))),
             }
         }
@@ -151,6 +153,14 @@ impl Prim {
             Prim::Arc { a, m, b, .. } => vec![*a, *m, *b],
             Prim::Circle { c, r, .. } => vec![(c.0 - r, c.1 - r), (c.0 + r, c.1 + r)],
             Prim::Poly { pts, .. } => pts.clone(),
+            Prim::BoardText { p, s, size, angle, mirror, align } => {
+                let width = s.chars().count() as f64 * size * 0.61;
+                let left = -width * (1.0 + f64::from(*align)) / 2.0;
+                [left, left + width].into_iter().flat_map(|x| [-size, *size].map(|y| {
+                    let q = rot_down((if *mirror { -x } else { x }, y), *angle);
+                    (p.0 + q.0, p.1 + q.1)
+                })).collect()
+            }
             Prim::Text { p, .. } => vec![*p],
         }
     }

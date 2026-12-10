@@ -10,7 +10,8 @@
   // Inline reviewer for one proposed file: diff vs the current file, per-hunk Accept / Reject.
   // Writes go through ai_apply_write (atomic save path; refuses encrypted notes and privacy-denied paths).
   // `staged`: the proposal comes from the AI sandbox (merge inspector); applying or rejecting removes it there.
-  let { proposal, staged = false, ondone }: { proposal: Proposal; staged?: boolean; ondone?: () => void } = $props();
+  // `threadId`: the chat the proposal came from (provenance: signed as that model when its lines are applied).
+  let { proposal, staged = false, threadId = null, ondone }: { proposal: Proposal; staged?: boolean; threadId?: string | null; ondone?: () => void } = $props();
 
   let open = $state(false);
   let oldText = $state("");
@@ -71,7 +72,7 @@
         problem = "The file changed on disk since this diff was computed. Reload the review.";
         return;
       }
-      await aiApi.applyWrite(proposal.path, applyHunks(oldText, proposal.content, hunks, ids));
+      await aiApi.applyWrite(proposal.path, applyHunks(oldText, proposal.content, hunks, ids), staged ? { kind: "staged" } : threadId ? { kind: "chat", thread_id: threadId } : null);
       applied = true;
       if (staged) await leaveSandbox();
       window.dispatchEvent(new CustomEvent("mn:file-changed", { detail: { path: proposal.path, from: "ai" } }));
@@ -85,7 +86,7 @@
   async function stage(): Promise<void> {
     problem = null;
     try {
-      await aiApi.sandboxStage(proposal.path, proposal.content);
+      await aiApi.sandboxStage(proposal.path, proposal.content, threadId);
       stagedNow = true;
       await refreshSandbox();
       toast(`Staged ${proposal.path} in the sandbox. Nothing in the project changed.`, "ok");

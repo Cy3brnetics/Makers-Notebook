@@ -1,0 +1,232 @@
+=== nop-screw
+lib: nopscadlib
+title: M3 cap screw
+tags: screw, bolt, fastener, m3, vitamin
+about: Socket-head cap screw, 12 mm. Other types: M2_cap_screw, M2p5_cap_screw, M3_pan_screw, M3_cs_cap_screw, M3_hex_screw.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/screws.scad>
+---
+screw(M3_cap_screw, 12);
+
+=== nop-nut
+lib: nopscadlib
+title: M3 hex nut
+tags: nut, fastener, m3, vitamin
+about: Plain M3 nut. Set nyloc = true for a nyloc nut.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/nuts.scad>
+---
+nut(M3_nut);
+
+=== nop-bearing
+lib: nopscadlib
+title: 608 ball bearing
+tags: bearing, skate, vitamin
+about: The 8×22×7 skateboard bearing. Others: BB624, BB686, BB696, BB6200, BB6201.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/ball_bearings.scad>
+---
+ball_bearing(BB608);
+
+=== nop-uno
+lib: nopscadlib
+title: Arduino Uno R3
+tags: pcb, arduino, board, vitamin
+about: Full board model with headers and mounting holes, for checking an enclosure.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/pcbs.scad>
+---
+pcb(ArduinoUno3);
+
+=== nop-esp32
+lib: nopscadlib
+title: ESP32 DevKit (DOIT V1)
+tags: pcb, esp32, board, vitamin
+about: The common 30-pin ESP32 development board.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/pcbs.scad>
+---
+pcb(ESP32_DOIT_V1);
+
+=== nop-pico
+lib: nopscadlib
+title: Raspberry Pi Pico
+tags: pcb, rp2040, pico, board, vitamin
+about: RP2040 Pico board.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/pcbs.scad>
+---
+pcb(RPI_Pico);
+
+=== nop-rpi4
+lib: nopscadlib
+title: Raspberry Pi 4
+tags: pcb, raspberry pi, sbc, board, vitamin
+about: Raspberry Pi 4 Model B with its connectors.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/pcbs.scad>
+---
+pcb(RPI4);
+
+=== nop-lcd
+lib: nopscadlib
+title: 16×2 LCD with I2C backpack
+tags: display, lcd, i2c, vitamin
+about: HD44780 1602 LCD with the I2C adapter. Also LCD2004A and TFT128x160.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/displays.scad>
+---
+display(LCD1602AI2C);
+
+=== nop-nema17
+lib: nopscadlib
+title: NEMA 17 stepper motor
+tags: stepper, motor, nema, vitamin
+about: 40 mm long NEMA 17. Also NEMA17_47.
+include: include <NopSCADlib/core.scad>
+include: include <NopSCADlib/vitamins/stepper_motors.scad>
+---
+NEMA(NEMA17_40);
+
+=== bosl2-cuboid
+lib: bosl2
+title: Rounded box
+tags: box, cube, rounded, fillet
+about: A cuboid with its vertical edges rounded. Use edges="ALL" for every edge.
+include: include <BOSL2/std.scad>
+---
+cuboid([40, 30, 15], rounding=3, edges="Z");
+
+=== bosl2-rect-tube
+lib: bosl2
+title: Rounded rectangular tube (enclosure walls)
+tags: enclosure, box, walls, tube
+about: Four rounded walls; put a plate under it for a quick open box.
+include: include <BOSL2/std.scad>
+---
+rect_tube(size=[60, 40], wall=2, h=25, rounding=3);
+
+=== bosl2-tube
+lib: bosl2
+title: Tube
+tags: tube, pipe, spacer, cylinder
+about: A round tube by outer and inner diameter.
+include: include <BOSL2/std.scad>
+---
+tube(h=20, od=20, id=16);
+
+=== bosl2-threaded-rod
+lib: bosl2
+title: Threaded rod
+tags: thread, rod, screw, metric
+about: ISO-style threaded rod, 10 mm diameter, 1.5 mm pitch.
+include: include <BOSL2/std.scad>
+include: include <BOSL2/threading.scad>
+---
+threaded_rod(d=10, l=20, pitch=1.5, $fn=32);
+
+=== bosl2-screw
+lib: bosl2
+title: Metric screw
+tags: screw, bolt, metric, fastener
+about: A modelled M3×12 screw (BOSL2's screw library).
+include: include <BOSL2/std.scad>
+include: include <BOSL2/screws.scad>
+---
+screw("M3", length=12);
+
+=== bosl2-nut
+lib: bosl2
+title: Metric nut
+tags: nut, metric, fastener
+about: A modelled M3 hex nut.
+include: include <BOSL2/std.scad>
+include: include <BOSL2/screws.scad>
+---
+nut("M3");
+
+=== bosl2-gear
+lib: bosl2
+title: Spur gear
+tags: gear, spur, involute
+about: Module 2, 20 teeth, with a 5 mm shaft hole.
+include: include <BOSL2/std.scad>
+include: include <BOSL2/gears.scad>
+---
+spur_gear(mod=2, teeth=20, thickness=8, shaft_diam=5);
+
+=== ra-polyround
+lib: round-anything
+title: Plate with different corner radii
+tags: rounded, plate, fillet, polyround
+about: Each point is [x, y, radius]; the extrusion also rounds the top and bottom edges.
+include: use <Round-Anything/polyround.scad>
+---
+polyRoundExtrude([[0, 0, 2], [40, 0, 2], [40, 25, 8], [0, 25, 2]], 4, 1, 1, fn=8);
+
+=== mcad-gear
+lib: mcad
+title: Involute gear (MCAD)
+tags: gear, involute
+about: MCAD's classic gear module.
+include: use <MCAD/involute_gears.scad>
+---
+gear(number_of_teeth=17, circular_pitch=200);
+
+=== mcad-nut-hole
+lib: mcad
+title: Nut trap (MCAD)
+tags: nut, trap, hole, m3
+about: A hexagonal pocket for an M3 nut; subtract it from your part.
+include: include <MCAD/nuts_and_bolts.scad>
+---
+nutHole(3);
+
+=== threads-bolt
+lib: threads-scad
+title: Printable metric bolt
+tags: bolt, thread, print, metric
+about: A complete printable M5×20 bolt with a hex head.
+include: use <threads-scad/threads.scad>
+---
+MetricBolt(5, 20);
+
+=== threads-hole
+lib: threads-scad
+title: Threaded hole in a block
+tags: thread, hole, tap, print
+about: ScrewHole cuts a printable M8 thread out of whatever follows it.
+include: use <threads-scad/threads.scad>
+---
+ScrewHole(8, 10) translate([-8, -8, 0]) cube([16, 16, 10]);
+
+=== smooth-cube
+lib: smooth-prim
+title: Smooth cube
+tags: rounded, cube, smooth
+about: A cube with every edge and corner rounded.
+include: use <smooth-prim/smooth_prim.scad>
+---
+SmoothCube([30, 20, 10], 3);
+
+=== lasercut-box
+lib: lasercut
+title: Finger-jointed box (laser cut)
+tags: laser, box, finger joint, plywood, acrylic
+about: A six-sided 3 mm box with finger joints. Flatten it for cutting with the library's convert scripts.
+include: use <lasercut/lasercut.scad>
+---
+lasercutoutBox(thickness=3, x=60, y=40, z=30, sides=6, num_fingers=3);
+
+=== catchnhole-bolt
+lib: catchnhole
+title: Bolt hole with nut catch
+tags: bolt, nut, catch, hole, m3
+about: An M3 clearance hole with a captive-nut pocket, cut from a block.
+include: use <catchnhole/catchnhole.scad>
+---
+difference() {
+  cube([16, 16, 12], center=true);
+  translate([0, 0, 6]) bolt("M3", 14);
+  translate([0, 0, -6]) nutcatch_parallel("M3");
+}

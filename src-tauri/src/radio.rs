@@ -4,7 +4,7 @@
 
 use super::{AppState, CmdResult};
 use mn_radio::codeplug::{self, Codeplug};
-use mn_radio::{chirp, uvk5};
+use mn_radio::{bf17pro, chirp, uvk5};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
@@ -63,6 +63,30 @@ pub async fn uvk5_read(port: String, app: AppHandle, state: State<'_, AppState>)
         std::fs::write(&full, &img).map_err(err)?;
         let cp = uvk5::decode(&img, "UV-K5");
         Ok(json!({ "version": version, "image": rel, "codeplug": cp }))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Download a Baofeng UV-17Pro-family radio (UV-21Pro, UV-17ProGPS, 5RM…) over
+/// the programming cable, read only. Saves `radio/<model>-<time>.img`.
+#[tauri::command]
+pub async fn bf17pro_read(port: String, app: AppHandle, state: State<'_, AppState>) -> CmdResult<Value> {
+    let root = state.root()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = serialport::new(port.trim(), bf17pro::BAUD).timeout(Duration::from_millis(50)).open().map_err(err)?;
+        let mut r = bf17pro::Radio::new(p);
+        let id = r.hello()?;
+        let img = r.read_all(|f| {
+            let _ = app.emit("radio://progress", f);
+        })?;
+        let model: String = id.model.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let rel = format!("radio/{}-{}.img", if model.is_empty() { "bf17pro".into() } else { model.to_lowercase() }, chrono::Local::now().format("%Y%m%d-%H%M%S"));
+        let full = super::resolve(&root, &rel)?;
+        std::fs::create_dir_all(full.parent().unwrap()).map_err(err)?;
+        std::fs::write(&full, &img).map_err(err)?;
+        let cp = bf17pro::decode(&img, &id.model);
+        Ok(json!({ "version": id.model, "bands": id.bands, "image": rel, "codeplug": cp }))
     })
     .await
     .map_err(err)?

@@ -226,3 +226,43 @@ async fn two_clients_sync_over_http() {
     let on_server = std::fs::read_to_string(t.app.projects_dir().join("shared/files/n.md")).unwrap();
     assert_eq!(on_server, res);
 }
+
+/// A whole code-protected share through the relay: the server pairs the two
+/// sides and copies ciphertext; a stranger can't open shares; a wrong number finds nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn relay_carries_a_code_protected_share() {
+    use mn_transfer::share::{self, ReceiveOptions, Relay, SendOptions};
+    let t = server().await;
+    let adm = admin(&t).await;
+    let tok = call(&t, "POST", "/api/tokens", Some(&adm), &[], Some(json!({ "device": "laptop" }))).await.json()["token"].as_str().unwrap().to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = t.app.clone();
+    tokio::spawn(async move { axum::serve(listener, router(app)).await.unwrap() });
+    let base = format!("http://{addr}");
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("x"), "x").unwrap();
+    let anon = SendOptions { code: "5-zinc-tiger", nameplate: 5, my_name: "stranger", lan: false, relay: Some(Relay { base: base.clone(), token: None }), sign_offer: None, status: &|_| {}, listen: None };
+    let e = share::send(anon, &[d.path().join("x")], &tokio_util::sync::CancellationToken::new(), &|_, _| {}).await.unwrap_err();
+    assert!(e.to_string().contains("signed in"), "opening a share needs an account: {e}");
+    let body: Vec<u8> = (0..150_000u32).map(|i| (i % 241) as u8).collect();
+    std::fs::write(d.path().join("board.zip"), &body).unwrap();
+    let files = vec![d.path().join("board.zip")];
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let (b2, tok2) = (base.clone(), tok.clone());
+    let sender = tokio::spawn(async move {
+        let opts = SendOptions { code: "417-amber-falcon", nameplate: 417, my_name: "laptop", lan: false, relay: Some(Relay { base: b2, token: Some(tok2) }), sign_offer: None, status: &|_| {}, listen: None };
+        share::send(opts, &files, &tokio_util::sync::CancellationToken::new(), &|_, _| {}).await
+    });
+    // A wrong number finds nothing (and doesn't disturb the waiting share).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let miss = share::receive(ReceiveOptions { code: "418-amber-falcon", nameplate: 418, relay: Some(Relay { base: base.clone(), token: None }), status: &|_| {}, connect: Some("127.0.0.1:9".parse().unwrap()) }, d.path(), |_| async { true }, &cancel, &|_, _| {}).await;
+    assert!(miss.unwrap_err().to_string().contains("no share with that number"));
+    let inbox = d.path().join("shared");
+    let got = share::receive(ReceiveOptions { code: "417-amber-falcon", nameplate: 417, relay: Some(Relay { base, token: None }), status: &|_| {}, connect: Some("127.0.0.1:9".parse().unwrap()) }, &inbox, |o| async move { o.via == "relay" }, &cancel, &|_, _| {}).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(std::fs::read(inbox.join("board.zip")).unwrap(), body);
+    let sent = sender.await.unwrap().unwrap();
+    assert!(sent.accepted);
+    assert_eq!(sent.via, "relay");
+}

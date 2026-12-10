@@ -1,0 +1,42 @@
+[package]
+name = "mn-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "blade-daemon: BLADE's always-on service (flows, heartbeat, briefings, manager tick, phone channels)"
+
+[[bin]]
+name = "blade-daemon"
+path = "src/bin/blade-daemon.rs"
+
+[features]
+default = ["keychain"]
+# Read the key vault passphrase from the OS keychain so Telegram can start
+# without the app (only when the user turns that on).
+keychain = ["dep:keyring"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rand = "0.8"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+libc = "0.2"
+mn-channels = { path = "../mn-channels" }
+mn-flow = { path = "../mn-flow" }
+mn-assistant = { path = "../mn-assistant" }
+mn-workflow = { path = "../mn-workflow" }
+mn-guard = { path = "../mn-guard" }
+mn-voice = { path = "../mn-voice" }
+mn-keyvault = { path = "../mn-keyvault" }
+mn-manager = { path = "../mn-manager" }
+# Closed-window manager: named checks and headless agent CLI runs.
+mn-checks = { path = "../mn-checks" }
+mn-config = { path = "../mn-config" }
+mn-agents = { path = "../mn-agents" }
+mn-pty = { path = "../mn-pty" }
+keyring = { version = "3.6", optional = true, features = ["sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+tempfile = "3"

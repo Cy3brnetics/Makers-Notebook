@@ -43,6 +43,11 @@ pub fn slcan_encode(f: &Frame) -> String {
 
 /// Decode one slcan line (`t1238DEADBEEF…`, optional 4-digit timestamp ignored).
 pub fn slcan_decode(line: &str) -> Option<Frame> {
+    // SLCAN is ASCII; anything else would split a character when sliced
+    // by position below (found by fuzzing).
+    if !line.is_ascii() {
+        return None;
+    }
     let mut c = line.chars();
     let kind = c.next()?;
     let (ext, rtr) = match kind {

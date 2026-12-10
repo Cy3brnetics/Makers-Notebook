@@ -90,7 +90,7 @@ fn arc_path(a: P, m: P, b: P) -> String {
     format!("M{} {}A{} {} 0 {} {} {} {}", n(a.0), n(a.1), n(r), n(r), u8::from(span > std::f64::consts::PI), u8::from(sweep), n(b.0), n(b.1))
 }
 
-fn element(prim: &Prim, out: &mut String) {
+fn element(prim: &Prim, out: &mut String, zone: bool) {
     match prim {
         Prim::Line { a, b, w } => {
             let _ = write!(out, "<path d=\"M{} {}L{} {}\" fill=\"none\" stroke-width=\"{}\"/>", n(a.0), n(a.1), n(b.0), n(b.1), n(w.max(0.08)));
@@ -113,11 +113,18 @@ fn element(prim: &Prim, out: &mut String) {
             if *closed {
                 d.push('Z');
             }
-            if *fill {
+            if *fill && zone {
+                let _ = write!(out, r#"<path d="{d}" fill-rule="evenodd" fill-opacity="0.45" stroke="none"/>"#);
+            } else if *fill {
                 let _ = write!(out, "<path d=\"{d}\" fill-opacity=\"0.45\" stroke-width=\"{}\"/>", n(w.max(0.08)));
             } else {
                 let _ = write!(out, "<path d=\"{d}\" fill=\"none\" stroke-width=\"{}\"/>", n(w.max(0.08)));
             }
+        }
+        Prim::BoardText { p, s, size, angle, mirror, align } => {
+            let anchor = match align { -1 => "start", 1 => "end", _ => "middle" };
+            let flip = if *mirror { -1 } else { 1 };
+            let _ = write!(out, r#"<text transform="translate({} {}) rotate({}) scale({flip} 1)" text-anchor="{anchor}" dominant-baseline="central" font-size="{}" stroke="none">{}</text>"#, n(p.0), n(p.1), n(-angle), n(*size), esc(s));
         }
         Prim::Text { p, s, size } => {
             let _ = write!(out, "<text x=\"{}\" y=\"{}\" font-size=\"{}\" stroke=\"none\">{}</text>", n(p.0), n(p.1), n(*size), esc(s));
@@ -158,9 +165,9 @@ impl Scene<'_> {
                 l[3] = l[3].max(p.1);
             }
             let c = colour.unwrap_or_else(|| layer_colour(&s.layer));
-            let o = if colour.is_some() { order } else { layer_order(&s.layer) };
+            let o = if colour.is_some() { order } else { layer_order(&s.layer) * 2 + u8::from(item.kind != Kind::Zone) };
             let g = self.groups.entry((o, c, u8::from(ghost))).or_default();
-            element(&s.prim, g);
+            element(&s.prim, g, item.kind == Kind::Zone);
         }
         // Dashed box + label around changed parts so small ones stand out.
         if let (Some(c), Some(l)) = (mark, local) {

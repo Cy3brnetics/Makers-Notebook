@@ -9,3 +9,6 @@ publish.workspace = true
 serialport.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }

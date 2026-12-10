@@ -1,0 +1,6 @@
+arduino-cli compile --fqbn esp32:esp32:esp32 sketch/doorbell
+sketch/doorbell/doorbell.ino: In function 'void loop()':
+sketch/doorbell/doorbell.ino:31:7: warning: unused variable 'lastRing' [-Wunused-variable]
+Sketch uses 268412 bytes (20%) of program storage space.
+Global variables use 21344 bytes (6%) of dynamic memory.
+Compiled with 0 errors and 1 warning.

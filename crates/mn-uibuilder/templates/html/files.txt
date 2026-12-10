@@ -1,0 +1,94 @@
+# Page skeletons for the web targets. `page.html` links its CSS and JS files
+# (html target, every page of a static site); `single.html` inlines them
+# (device targets, preview). `body` is the app shell around the pages.
+%%% body
+---
+{{#topbar}}<div class="mn-topbar">{{#nav}}<nav class="mn-nav" aria-label="Pages">{{{nav}}}</nav>{{/nav}}{{#remote}}<span id="mn-status" class="mn-status">connecting</span>{{/remote}}</div>
+{{/topbar}}{{#header}}<header class="mn-shell-header">
+{{{header}}}</header>
+{{/header}}<div class="mn-shell-body">
+{{#sidebar}}<aside class="mn-shell-sidebar" aria-label="Sidebar">
+{{{sidebar}}}</aside>
+{{/sidebar}}<main id="mn-main" class="mn-main" tabindex="-1">
+{{{main}}}</main>
+</div>
+{{#footer}}<footer class="mn-shell-footer">
+{{{footer}}}</footer>
+{{/footer}}
+%%% page.html
+---
+{{{header}}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+{{#description}}<meta name="description" content="{{description}}">
+<meta property="og:description" content="{{description}}">
+{{/description}}<meta property="og:title" content="{{title}}">
+{{#canonical}}<link rel="canonical" href="{{canonical}}">
+<meta property="og:url" content="{{canonical}}">
+{{/canonical}}<link rel="stylesheet" href="{{prefix}}style.css">
+{{#scripts}}<script src="{{prefix}}mn-runtime.js" defer></script>
+{{/scripts}}{{#app}}<script src="{{prefix}}app.js" defer></script>
+{{/app}}</head>
+<body>
+<a class="mn-skip" href="#mn-main">Skip to content</a>
+<div class="mn-app">
+{{{body}}}</div>
+{{#sim}}<div id="mn-simlog" class="mn-simlog" aria-label="Simulated device" role="log"></div>
+{{/sim}}{{#config}}<script type="application/json" id="mn-config">{{{config}}}</script>
+{{/config}}</body>
+</html>
+%%% single.html
+---
+{{{header}}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+{{{css}}}</style>
+</head>
+<body>
+<a class="mn-skip" href="#mn-main">Skip to content</a>
+<div class="mn-app">
+{{{body}}}</div>
+{{#sim}}<div id="mn-simlog" class="mn-simlog" aria-label="Simulated device" role="log"></div>
+{{/sim}}<script type="application/json" id="mn-config">{{{config}}}</script>
+{{#app_js}}<script>
+{{{app_js}}}</script>
+{{/app_js}}<script>
+{{{runtime}}}</script>
+</body>
+</html>
+%%% app.js
+---
+{{{header}}}
+// Your own JavaScript: custom_code handlers, the sign-in integration point
+// and anything else. Code inside user-code regions is kept when the page is
+// generated again.
+(function () {
+  "use strict";
+  const MN = (window.MN = window.MN || {});
+  MN.custom = MN.custom || {};
+{{{custom}}}
+  // INTEGRATION POINT (auth): the generated app signs in with a stub that
+  // accepts any email with a password of 4+ characters. Replace it with your
+  // service: MN.authProvider = { login(email, password, name) → Promise<user>, logout() → Promise }.
+  // <user-code id=auth>
+  // </user-code>
+
+  // <user-code id=app>
+  // </user-code>
+})();
+%%% app.custom
+---
+  /** custom_code handler {{id}}: value is the event's value, MN.get/MN.set read and write state. */
+  MN.custom["{{id}}"] = function (value, MN) {
+    // <user-code id={{id}}>
+{{{code}}}    // </user-code>
+  };

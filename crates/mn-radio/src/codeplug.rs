@@ -3,34 +3,95 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(from = "ChannelWire")]
 pub struct Channel {
     pub number: u32,
     pub name: String,
     /// Receive frequency, Hz.
     pub rx_hz: u64,
     /// "", "+", "-", "split", "off" (receive only)
-    #[serde(default)]
     pub duplex: String,
     /// Offset (for +/−) or the transmit frequency (for split), Hz.
-    #[serde(default)]
     pub offset_hz: u64,
     /// "FM", "NFM", "AM", "DMR", "DV"…
-    #[serde(default = "fm")]
     pub mode: String,
     /// CTCSS Hz on transmit / receive.
-    #[serde(default)]
     pub tx_tone: Option<f32>,
-    #[serde(default)]
     pub rx_tone: Option<f32>,
-    /// DCS code (octal digits as written, e.g. 23).
-    #[serde(default)]
-    pub dcs: Option<u16>,
-    #[serde(default)]
+    /// DCS codes on transmit / receive (octal digits as written, e.g. 23).
+    pub tx_dcs: Option<u16>,
+    pub rx_dcs: Option<u16>,
+    /// Inverted DCS polarity ("R" in CHIRP's DtcsPolarity) per direction.
+    #[serde(skip_serializing_if = "is_false")]
+    pub tx_dcs_inverted: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub rx_dcs_inverted: bool,
+    /// As the radio or CHIRP names it: "High", "Medium", "Low", "5.0W"…
     pub power: String,
-    #[serde(default)]
     pub skip: bool,
-    #[serde(default)]
     pub comment: String,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// What older files contain: a single `dcs` meant the same code both ways
+/// (CHIRP's "DTCS" mode). Read it into `tx_dcs` and `rx_dcs`.
+#[derive(Deserialize)]
+struct ChannelWire {
+    number: u32,
+    name: String,
+    rx_hz: u64,
+    #[serde(default)]
+    duplex: String,
+    #[serde(default)]
+    offset_hz: u64,
+    #[serde(default = "fm")]
+    mode: String,
+    #[serde(default)]
+    tx_tone: Option<f32>,
+    #[serde(default)]
+    rx_tone: Option<f32>,
+    #[serde(default)]
+    tx_dcs: Option<u16>,
+    #[serde(default)]
+    rx_dcs: Option<u16>,
+    #[serde(default)]
+    tx_dcs_inverted: bool,
+    #[serde(default)]
+    rx_dcs_inverted: bool,
+    #[serde(default)]
+    dcs: Option<u16>,
+    #[serde(default)]
+    power: String,
+    #[serde(default)]
+    skip: bool,
+    #[serde(default)]
+    comment: String,
+}
+
+impl From<ChannelWire> for Channel {
+    fn from(w: ChannelWire) -> Channel {
+        let legacy = w.tx_dcs.is_none() && w.rx_dcs.is_none();
+        Channel {
+            number: w.number,
+            name: w.name,
+            rx_hz: w.rx_hz,
+            duplex: w.duplex,
+            offset_hz: w.offset_hz,
+            mode: w.mode,
+            tx_tone: w.tx_tone,
+            rx_tone: w.rx_tone,
+            tx_dcs: if legacy { w.dcs } else { w.tx_dcs },
+            rx_dcs: if legacy { w.dcs } else { w.rx_dcs },
+            tx_dcs_inverted: w.tx_dcs_inverted,
+            rx_dcs_inverted: w.rx_dcs_inverted,
+            power: w.power,
+            skip: w.skip,
+            comment: w.comment,
+        }
+    }
 }
 
 fn fm() -> String {
@@ -114,7 +175,7 @@ pub fn validate(cp: &Codeplug) -> Vec<Issue> {
                 e(format!("{t} Hz is not a standard CTCSS tone"));
             }
         }
-        if let Some(d) = c.dcs {
+        for d in [c.tx_dcs, c.rx_dcs].into_iter().flatten() {
             if d.to_string().chars().any(|ch| ch > '7') {
                 e(format!("DCS {d} is not octal"));
             }
@@ -176,10 +237,21 @@ mod tests {
         assert_eq!(ch(1, "S", 145.0, "split", 435.0).tx_hz(), Some(435_000_000));
         let mut bad = ch(2, "x", 145.0, "", 0.0);
         bad.tx_tone = Some(100.1);
-        bad.dcs = Some(89);
+        bad.tx_dcs = Some(89);
         let cp = Codeplug { format: 1, name: "t".into(), radio: "".into(), channels: vec![ch(2, "a", 145.0, "", 0.0), bad] };
         let v = validate(&cp);
         assert_eq!(v.len(), 3, "{v:?}"); // duplicate number, tone, DCS
+    }
+
+    #[test]
+    fn json_keeps_tx_and_rx_dcs_and_reads_the_old_single_field() {
+        let old: Channel = serde_json::from_str(r#"{"number":1,"name":"D","rx_hz":446000000,"dcs":23}"#).unwrap();
+        assert_eq!((old.tx_dcs, old.rx_dcs, old.mode.as_str()), (Some(23), Some(23), "FM"));
+        let mut c = ch(2, "X", 446.0, "", 0.0);
+        (c.tx_dcs, c.rx_dcs, c.rx_dcs_inverted, c.power) = (Some(23), Some(754), true, "Medium".into());
+        let text = serde_json::to_string(&c).unwrap();
+        assert!(!text.contains("\"dcs\"") && !text.contains("tx_dcs_inverted"), "{text}");
+        assert_eq!(serde_json::from_str::<Channel>(&text).unwrap(), c);
     }
 
     #[test]

@@ -8,16 +8,18 @@
 
 mod assist;
 mod creds;
+pub(crate) mod guard;
 mod meta;
-mod sandbox;
-mod service;
+pub(crate) mod sandbox;
+pub(crate) mod service;
+pub(crate) mod tuning;
 #[cfg(test)]
-mod testmock;
+pub(crate) mod testmock;
 #[cfg(test)]
 mod tests;
 
-pub use creds::protected_record_ids;
-use creds::SecretVault;
+pub use creds::{mem_secret_remove, mem_secret_set, protected_record_ids};
+pub(crate) use creds::SecretVault;
 use service::{AiService, ChatEvent, ChatInput, ToolRouter};
 
 use super::{AppState, CmdResult};
@@ -28,43 +30,70 @@ use std::sync::{Arc, Mutex};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 
 
-fn policy_for(state: &AppState) -> CmdResult<(std::path::PathBuf, Policy)> {
+pub(crate) fn policy_for(state: &AppState) -> CmdResult<(std::path::PathBuf, Policy)> {
     let guard = state.project.lock().unwrap();
     let p = guard.as_ref().ok_or("no project is open")?;
     let policy = Policy::from_ai_config(p.config.extra.get("ai")).map_err(|e| e.to_string())?;
     Ok((p.root.clone(), policy))
 }
 
-#[derive(Serialize)]
-pub struct PrivacyPreview {
-    pub payload: Payload,
-    /// The exact text a provider would receive; `None` when the payload is
-    /// ineligible for its destination (see `payload.cloud_error`).
-    pub rendered: Option<String>,
-    pub render_error: Option<String>,
+// ------------------------------------------------------------ app info
+
+/// One line for `app_info`: the running engine model and the open project's
+/// providers and default model. Cheap: reads state already in memory.
+pub(crate) fn summary_line(engine_model: Option<&str>, providers: Option<&[String]>, default_model: Option<&str>) -> String {
+    let mut parts = Vec::new();
+    if let Some(m) = engine_model {
+        parts.push(format!("local engine running {m}"));
+    }
+    match providers {
+        None => parts.push("no project open".into()),
+        Some([]) => parts.push("no provider configured".into()),
+        Some(ps) => parts.push(format!("{} provider{}: {}", ps.len(), if ps.len() == 1 { "" } else { "s" }, ps.join(", "))),
+    }
+    if let Some(d) = default_model.filter(|d| !d.is_empty()) {
+        parts.push(format!("default model {d}"));
+    }
+    parts.join("; ")
 }
 
-/// Assemble and mask a payload for the inspector. Never calls a provider.
-#[tauri::command]
-pub async fn privacy_preview(
-    items: Vec<ItemRequest>,
-    destination: Destination,
-    state: State<'_, AppState>,
-) -> CmdResult<PrivacyPreview> {
-    let (root, policy) = policy_for(&state)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let payload = Payload::assemble(&root, &policy, &items, destination);
-        let (rendered, render_error) = match payload.render() {
-            Ok(r) => (Some(r), None),
-            Err(e) => (None, Some(e.to_string())),
-        };
-        PrivacyPreview { payload, rendered, render_error }
-    })
-    .await
-    .map_err(|e| e.to_string())
+/// [`summary_line`] for the app now. Never opens the AI service: the open
+/// project's provider list comes from the service already in memory, else
+/// straight from its pool config file.
+pub(crate) fn info_line(app: &AppHandle) -> String {
+    let engine = app.try_state::<super::engine::EngineManager>().and_then(|em| match em.status() {
+        mn_engine::ServerStatus::Running { model, .. } => Some(model),
+        _ => None,
+    });
+    let st = app.state::<AppState>();
+    let root = st.root().ok();
+    let default_model = st.project.lock().unwrap().as_ref().and_then(|p| p.config.extra.get("ai")).and_then(|a| a.get("default_model")).and_then(|v| v.as_str()).map(str::to_string);
+    let providers: Option<Vec<String>> = root.as_ref().map(|r| {
+        app.try_state::<AiManager>()
+            .and_then(|ai| ai.svc.lock().unwrap().as_ref().filter(|s| &s.root == r).cloned())
+            .map(|s| s.config())
+            .or_else(|| mn_ai::PoolConfig::load(r).ok())
+            .map(|c| c.providers.iter().map(|p| p.id.clone()).collect())
+            .unwrap_or_default()
+    });
+    summary_line(engine.as_deref(), providers.as_deref(), default_model.as_deref())
 }
 
-/// Would the firewall let this project path into a model context?
+#[cfg(test)]
+mod info_tests {
+    use super::summary_line;
+
+    #[test]
+    fn the_app_info_line_says_what_is_configured() {
+        assert_eq!(summary_line(None, None, None), "no project open");
+        assert_eq!(summary_line(None, Some(&[]), None), "no provider configured");
+        let ps = vec!["engine".to_string(), "work-account".to_string()];
+        assert_eq!(summary_line(Some("Qwen3.5-4B"), Some(&ps), Some("engine/Qwen3.5-4B")), "local engine running Qwen3.5-4B; 2 providers: engine, work-account; default model engine/Qwen3.5-4B");
+    }
+}
+
+/// Would the firewall let this project path into a model context? (Context
+/// tab path check; the payload itself is previewed with `ai_preview`.)
 #[tauri::command]
 pub fn privacy_check_path(path: String, state: State<'_, AppState>) -> CmdResult<PathVerdict> {
     let (root, policy) = policy_for(&state)?;
@@ -111,26 +140,45 @@ impl SecretVault for AppVault {
 
 /// Routes model tool calls through the L2 gateway (`mn-mcp`). Schema
 /// validation, safety profiles and the approval prompt all happen there.
-struct GatewayRouter(Arc<mn_mcp::Gateway>);
+pub(crate) struct GatewayRouter {
+    pub(crate) gw: Arc<mn_mcp::Gateway>,
+    pub(crate) app: AppHandle,
+}
+
+impl GatewayRouter {
+    fn run(&self, name: &str, input: serde_json::Value, opts: mn_mcp::CallOpts, cloud: bool, actor: Option<crate::provenance::Actor>) -> impl std::future::Future<Output = Result<String, String>> {
+        let gw = self.gw.clone();
+        let app = self.app.clone();
+        let name = name.to_string();
+        async move {
+            // The gateway blocks (approvals, some tools use block_on): never on an async worker.
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::tooldest::with_cloud(cloud, || crate::provenance::call_signed(&app, &gw, &mn_mcp::Session::attended("chat"), &name, input, &opts, actor)).map(|v| match v {
+                    serde_json::Value::String(s) => s,
+                    other => other.to_string(),
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
+        }
+    }
+}
 
 #[async_trait::async_trait]
 impl ToolRouter for GatewayRouter {
     fn tools(&self) -> Vec<mn_ai::ToolDef> {
-        self.0.tool_defs()
+        // The permission tool is for Claude Code runs, not for the chat model.
+        self.gw.tool_defs().into_iter().filter(|t| t.name != mn_claude::args::PROMPT_TOOL).collect()
+    }
+    fn state_changing(&self, name: &str) -> bool {
+        self.gw.tools().iter().find(|t| t.name == name).is_none_or(|t| t.safety != mn_mcp::Safety::ReadOnly)
     }
     async fn call(&self, name: &str, input: serde_json::Value) -> Result<String, String> {
-        let gw = self.0.clone();
-        let name = name.to_string();
-        // The gateway blocks (approvals, some tools use block_on): never on an async worker.
-        tauri::async_runtime::spawn_blocking(move || {
-            gw.call(&mn_mcp::Session::attended("chat"), &name, input).map(|v| match v {
-                serde_json::Value::String(s) => s,
-                other => other.to_string(),
-            })
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+        self.run(name, input, mn_mcp::CallOpts::default(), true, None).await
+    }
+    async fn call_with(&self, name: &str, input: serde_json::Value, opts: &service::ToolCallOpts) -> Result<String, String> {
+        self.run(name, input, mn_mcp::CallOpts { force_approval: opts.force_approval, reason: opts.reason.clone() }, opts.cloud, opts.actor.clone()).await
     }
 }
 
@@ -156,17 +204,79 @@ impl AiManager {
         *self.cocreation.lock().unwrap().get_or_insert_with(|| read_cocreation(&state.data_dir))
     }
 
-    fn service(&self, state: &AppState) -> CmdResult<Arc<AiService>> {
+    pub(crate) fn service(&self, state: &AppState) -> CmdResult<Arc<AiService>> {
         let root = state.root()?;
         let mut g = self.svc.lock().unwrap();
-        if let Some(s) = g.as_ref().filter(|s| s.root == root) {
+        let s = if let Some(s) = g.as_ref().filter(|s| s.root == root) {
             s.reload_if_changed()?;
-            return Ok(s.clone());
+            s.clone()
+        } else {
+            let vault: Arc<dyn SecretVault> = Arc::new(AppVault { app: self.app.clone() });
+            let s = AiService::open(&root, &state.data_dir, vault)?;
+            *g = Some(s.clone());
+            s
+        };
+        drop(g);
+        if let Some(em) = self.app.try_state::<super::engine::EngineManager>() {
+            if let mn_engine::ServerStatus::Running { model, base_url, .. } = em.status() {
+                let _ = s.ensure_engine(&base_url, &model);
+            }
         }
-        let vault: Arc<dyn SecretVault> = Arc::new(AppVault { app: self.app.clone() });
-        let s = AiService::open(&root, &state.data_dir, vault)?;
-        *g = Some(s.clone());
+        let engine_dir = mn_engine::EngineDir::new(state.data_dir.join("engine"));
+        s.set_engine_ctx(mn_engine::EngineSettings::load(&engine_dir).ok().and_then(|e| e.ctx));
+        if let Some(cs) = self.app.try_state::<super::cluster::ClusterState>() {
+            for (node_id, base_url, model) in cs.active_models() {
+                let _ = s.ensure_cluster_node(&node_id, &base_url, &model);
+            }
+            for w in cs.active_workers() {
+                let _ = s.ensure_worker(&w.provider_id, &w.base_url, &w.model, &w.secret_ref);
+            }
+        }
+        if let Some(wiki) = self.app.try_state::<Arc<mn_wiki::service::WikiService>>() {
+            s.set_context_hook(Some(Arc::new(WikiContext { svc: wiki.inner().clone(), project: root_str(&s.root) })));
+        }
+        // The assistant: persona + memory in the prompt, the constitution on every tool call.
+        s.set_prompt_hook(super::assistant::prompt_hook(&self.app));
+        s.set_tool_reviewer(super::assistant::reviewer(&self.app));
+        s.set_delegate_hook(super::delegate::hook(&self.app));
+        s.set_provenance_hook(Some(Arc::new(super::provenance::ChatHook { app: self.app.clone() })));
         Ok(s)
+    }
+
+    /// Ensure the built-in `engine` provider (`openai_compat`), `engine-session`
+    /// credential (`engine:session`), and running `model` alias are registered in
+    /// the open project's AI service (ADR 0024 §7).
+    pub fn ensure_engine(&self, state: &AppState, base_url: &str, model: &str) -> CmdResult<()> {
+        let svc = self.service(state)?;
+        svc.ensure_engine(base_url, model)
+    }
+
+    /// Ensure a cluster node's provider `node-<node_id>` and credential `cluster:<node_id>`
+    /// are registered in the open project's AI service (ADR 0025 §6).
+    pub fn ensure_cluster_node(
+        &self,
+        state: &AppState,
+        node_id: &str,
+        base_url: &str,
+        model: &str,
+    ) -> CmdResult<()> {
+        let svc = self.service(state)?;
+        svc.ensure_cluster_node(node_id, base_url, model)
+    }
+
+    /// Register a spawned worker (memory-only token) in the open project's AI service.
+    pub fn ensure_worker(&self, state: &AppState, provider_id: &str, base_url: &str, model: &str, secret_ref: &str) -> CmdResult<()> {
+        self.service(state)?.ensure_worker(provider_id, base_url, model, secret_ref)
+    }
+
+    pub fn remove_worker(&self, state: &AppState, provider_id: &str) -> CmdResult<()> {
+        self.service(state)?.remove_worker(provider_id)
+    }
+
+    /// Remove a cluster node's provider `node-<node_id>` from the open project's AI service.
+    pub fn remove_cluster_node(&self, state: &AppState, node_id: &str) -> CmdResult<()> {
+        let svc = self.service(state)?;
+        svc.remove_cluster_node(node_id)
     }
 
     /// Template `ai.prompt` provider; `None` when AI is not configured or no project is open.
@@ -174,6 +284,41 @@ impl AiManager {
         let svc = self.service(state).ok()?;
         let model = state.config().ok()?.extra.get("ai").and_then(|a| a.get("default_model")).and_then(|m| m.as_str().map(str::to_string)).unwrap_or_else(|| "registry:fast".into());
         svc.template_provider(handle, &model)
+    }
+}
+
+fn root_str(p: &std::path::Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// Wiki snippets for the smart context pack (`cross_context`): pages this
+/// project may use, ranked for the question; local-only pages are dropped
+/// for cloud models by the wiki service itself.
+struct WikiContext {
+    svc: Arc<mn_wiki::service::WikiService>,
+    project: String,
+}
+
+impl service::ContextHook for WikiContext {
+    fn extra_items(&self, query: &str, cloud: bool, budget_tokens: usize) -> Vec<service::ExtraItem> {
+        if budget_tokens < 64 {
+            return Vec::new();
+        }
+        self.svc
+            .cross_context(query, Some(&self.project), budget_tokens, &[], cloud)
+            .into_iter()
+            .map(|s| service::ExtraItem {
+                source: if s.kind == "zim" { format!("zim:{}/{}", s.source, s.page) } else { format!("wiki:{}/{}", s.source, s.page) },
+                title: match &s.heading {
+                    Some(h) => format!("{} > {h} ({})", s.title, s.source_name),
+                    None => format!("{} ({})", s.title, s.source_name),
+                },
+                text: s.text,
+                local_only: s.local_only,
+                web: s.kind == "zim",
+                why: s.why,
+            })
+            .collect()
     }
 }
 
@@ -300,7 +445,17 @@ pub fn ai_status(state: State<'_, AppState>, ai: State<'_, AiManager>) -> CmdRes
                 CredView {
                     id: c.id.clone(),
                     provider: c.provider.clone(),
-                    secret: c.secret_ref.as_deref().map(|r| if r.starts_with("env:") { "env" } else { "vault" }),
+                    secret: c.secret_ref.as_deref().and_then(|r| {
+                        if r.starts_with("env:") {
+                            Some("env")
+                        } else if r.starts_with("vault:") {
+                            Some("vault")
+                        } else if r.starts_with("cluster:") {
+                            Some("cluster")
+                        } else {
+                            None
+                        }
+                    }),
                     priority: c.priority,
                     limits: c.limits.clone(),
                     cooling_down_until_ms: st.and_then(|s| s.cooling_down_until_ms),
@@ -424,6 +579,15 @@ pub fn ai_privacy_set(
 }
 
 #[derive(Serialize)]
+pub struct PrivacyPreview {
+    pub payload: Payload,
+    /// The exact text a provider would receive; `None` when the payload is
+    /// ineligible for its destination (see `payload.cloud_error`).
+    pub rendered: Option<String>,
+    pub render_error: Option<String>,
+}
+
+#[derive(Serialize)]
 pub struct AiPreview {
     #[serde(flatten)]
     preview: PrivacyPreview,
@@ -482,24 +646,201 @@ pub async fn ai_chat_send(
     messages: Vec<service::UiMessage>,
     context_items: Vec<ItemRequest>,
     blocked: Option<Vec<String>>,
+    focus: Option<service::FocusIn>,
+    open_files: Option<Vec<String>>,
+    mode: Option<mn_agents::backend::RunMode>,
+    unrestricted: Option<bool>,
     on_event: Channel<ChatEvent>,
+    app: AppHandle,
     state: State<'_, AppState>,
     ai: State<'_, AiManager>,
     mcp: State<'_, super::mcp::McpState>,
 ) -> CmdResult<()> {
-    let (_, policy) = policy_for(&state)?;
+    let (root, policy) = policy_for(&state)?;
     let svc = ai.service(&state)?;
-    svc.set_tool_router(Some(Arc::new(GatewayRouter(mcp.gateway.clone()))));
+    svc.set_tool_router(Some(Arc::new(GatewayRouter { gw: mcp.gateway.clone(), app: app.clone() })));
     state.secure.touch();
-    let input = ChatInput { thread_id, model_ref, messages, context_items, blocked: blocked.unwrap_or_default() };
-    svc.chat(input, &policy, &move |ev| {
-        let _ = on_event.send(ev);
-    })
-    .await
+    // Agents first: an agent picked for the thread, an `@agent` / `@role`
+    // mention, or a role that resolves to an agent hands the turn to an agent run.
+    let mut messages = messages;
+    let prompt = messages.iter().rev().find(|m| m.role == "user").map(|m| m.text.clone()).unwrap_or_default();
+    // "… for sub agents" / "split this up": Blade hands the thread's draft out as plan steps (M3).
+    {
+        let (app2, thread2, prompt2) = (app.clone(), thread_id.clone(), prompt.clone());
+        let events: Vec<ChatEvent> = tauri::async_runtime::spawn_blocking(move || {
+            let out = std::sync::Mutex::new(Vec::new());
+            let handled = super::manager::chat_fan_out(&app2, &thread2, &prompt2, &|ev| out.lock().unwrap().push(ev));
+            handled.map(|h| if h { out.into_inner().unwrap() } else { Vec::new() })
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        if !events.is_empty() {
+            for ev in events {
+                let _ = on_event.send(ev);
+            }
+            return Ok(());
+        }
+    }
+    let models = super::agents::model_infos(&svc.models());
+    let a = mn_agents::store::effective(&state.data_dir, Some(&root)).0;
+    let cx = super::agents::resolve_cx(&app, models, Some(&root), Some(&thread_id), None);
+    let model_ref = match super::agents::route_chat(&model_ref, &prompt, &a, &cx)? {
+        super::agents::ChatRoute::Pool { model_ref: m, prompt: p } => {
+            if p != prompt {
+                if let Some(last) = messages.iter_mut().rev().find(|m| m.role == "user") {
+                    last.text = p;
+                }
+            }
+            m
+        }
+        super::agents::ChatRoute::Agent { agent, role, task, .. } => {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let on = Arc::new(on_event);
+            let emit_ch = on.clone();
+            let sink = Arc::new(super::agents::ChatSink { emit: Arc::new(move |ev| {
+                let _ = emit_ch.send(ev);
+            }), done: std::sync::Mutex::new(Some(tx)) });
+            let resume = mn_agents::history::load(&root)
+                .into_iter()
+                .find(|r| r.thread_id.as_deref() == Some(thread_id.as_str()) && r.agent.kind == agent.kind && r.summary.session_id.is_some())
+                .and_then(|r| r.summary.session_id);
+            let req = super::agents::StartRequest {
+                agent: Some(agent.to_string()),
+                role: Some(role),
+                task,
+                thread_id: Some(thread_id.clone()),
+                focus: focus.map(|f| mn_agents::brief::Focus { path: Some(f.path), lines: f.cursor_line.map(|l| l.to_string()), selection: f.selection }),
+                mode,
+                model: None,
+                unrestricted: unrestricted.unwrap_or(false),
+                resume,
+                user_text: Some(prompt.clone()),
+            };
+            let app2 = app.clone();
+            let sink2 = sink.clone();
+            tauri::async_runtime::spawn_blocking(move || super::agents::start_impl(&app2, req, Some(sink2))).await.map_err(|e| e.to_string())??;
+            let _ = rx.await;
+            drop(sink);
+            return Ok(());
+        }
+    };
+    // `fleet/<model>`: the fleet scheduler picks the host and worker.
+    let routed = super::cluster::fleet_route(&app, &model_ref, &thread_id).await?;
+    let model_ref = routed.as_ref().map(|r| r.model_ref.clone()).unwrap_or(model_ref);
+    let input = ChatInput {
+        thread_id,
+        model_ref,
+        messages,
+        context_items,
+        blocked: blocked.unwrap_or_default(),
+        focus,
+        open_files: open_files.unwrap_or_default(),
+    };
+    let started = std::time::Instant::now();
+    let ok = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tokens = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (ok2, tokens2) = (ok.clone(), tokens.clone());
+    let r = svc
+        .chat(input, &policy, &move |ev| {
+            if let ChatEvent::Done { attribution } = &ev {
+                ok2.store(true, std::sync::atomic::Ordering::Relaxed);
+                tokens2.store(attribution.output_tokens, std::sync::atomic::Ordering::Relaxed);
+            }
+            let _ = on_event.send(ev);
+        })
+        .await;
+    if let Some(job) = routed {
+        super::cluster::fleet_complete(
+            &app,
+            &job.job_id,
+            mn_cluster::fleet::JobOutcome {
+                ok: r.is_ok() && ok.load(std::sync::atomic::Ordering::Relaxed),
+                tokens: tokens.load(std::sync::atomic::Ordering::Relaxed) as u32,
+                ms: started.elapsed().as_millis() as u64,
+            },
+        );
+    }
+    r
+}
+
+// ------------------------------------------------------------- guard
+
+/// Guard settings for the open project (`.maker/ai/guard.json`).
+#[tauri::command]
+pub fn ai_guard_settings_get(state: State<'_, AppState>) -> CmdResult<mn_guard::Settings> {
+    Ok(guard::load_settings(&state.root()?))
 }
 
 #[tauri::command]
-pub fn ai_chat_cancel(thread_id: String, state: State<'_, AppState>, ai: State<'_, AiManager>) -> CmdResult<bool> {
+pub fn ai_guard_settings_set(settings: mn_guard::Settings, state: State<'_, AppState>) -> CmdResult<mn_guard::Settings> {
+    guard::save_settings(&state.root()?, &settings)
+}
+
+/// Newest guard findings first (rule ids and details only; never content).
+#[tauri::command]
+pub fn ai_guard_log(limit: Option<usize>, state: State<'_, AppState>) -> CmdResult<Vec<guard::LogEntry>> {
+    Ok(guard::read_log(&state.root()?, limit.unwrap_or(200)))
+}
+
+// ------------------------------------------------- smart context, local models
+
+/// Local-model settings (`.maker/ai/local.json`).
+#[tauri::command]
+pub fn ai_local_settings_get(state: State<'_, AppState>) -> CmdResult<tuning::LocalSettings> {
+    Ok(tuning::load_local(&state.root()?))
+}
+
+#[tauri::command]
+pub fn ai_local_settings_set(settings: tuning::LocalSettings, state: State<'_, AppState>) -> CmdResult<tuning::LocalSettings> {
+    tuning::save_local(&state.root()?, &settings)
+}
+
+/// The smart context pack a chat message would carry (after the guard), for
+/// the transparency view. Nothing is sent. With no `model_ref` the pack is
+/// planned for a local model with the configured default window.
+#[tauri::command]
+pub async fn ai_context_preview(
+    query: String,
+    focus: Option<service::FocusIn>,
+    open_files: Option<Vec<String>>,
+    model_ref: Option<String>,
+    state: State<'_, AppState>,
+    ai: State<'_, AiManager>,
+) -> CmdResult<mn_context::Pack> {
+    let (_, policy) = policy_for(&state)?;
+    let svc = ai.service(&state)?;
+    let model = model_ref.unwrap_or_default();
+    let cloud = !model.is_empty() && svc.models().into_iter().find(|m| m.id == model).is_some_and(|m| m.class == "cloud");
+    tauri::async_runtime::spawn_blocking(move || {
+        let local = tuning::load_local(&svc.root);
+        let window = if cloud { 32_768 } else { svc.window_for(&model, &local) };
+        let budget = mn_context::Budget::for_window(window).reserving(mn_privacy::estimate_tokens(&query));
+        let settings = guard::load_settings(&svc.root);
+        let mut cx = mn_guard::TurnState::new();
+        let mut found = Vec::new();
+        let req = service::PackRequest { query, focus, open_files: open_files.unwrap_or_default(), local: !cloud, ..Default::default() };
+        svc.context_pack(&req, &policy, &budget, cloud, &mut cx, &settings, &mut found).0
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Called on `fs://changed` paths: the smart context forgets them.
+pub fn on_files_changed(app: &AppHandle, paths: &[String]) {
+    if let Some(ai) = app.try_state::<AiManager>() {
+        if let Some(s) = ai.svc.lock().unwrap().as_ref() {
+            for p in paths {
+                s.invalidate_context(Some(p));
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub fn ai_chat_cancel(thread_id: String, app: AppHandle, state: State<'_, AppState>, ai: State<'_, AiManager>) -> CmdResult<bool> {
+    if super::agents::cancel_thread(&app, &thread_id) {
+        return Ok(true);
+    }
     Ok(ai.service(&state)?.cancel(&thread_id))
 }
 
@@ -521,9 +862,24 @@ pub fn ai_thread_delete(id: String, state: State<'_, AppState>, ai: State<'_, Ai
 /// Write an accepted AI proposal through the normal atomic save path.
 /// Refuses privacy-denied paths and encrypted notes; keeps the file's
 /// encoding and line endings.
+///
+/// Provenance: `source` says where the text came from (a staged proposal or
+/// a chat reply). The change is signed as that model only when every line it
+/// adds is one the model wrote; otherwise as the human who applied it.
 #[tauri::command]
-pub fn ai_apply_write(path: String, text: String, state: State<'_, AppState>) -> CmdResult<()> {
-    let (root, policy) = policy_for(&state)?;
+pub fn ai_apply_write(path: String, text: String, source: Option<super::provenance::ApplySource>, app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let before = super::read_for_record(&state, &path);
+    ai_apply_write_impl(&path, &text, &state)?;
+    let after = super::read_for_record(&state, &path);
+    if let Some(actor) = super::provenance::actor_for_apply(&app, &path, before.as_deref().unwrap_or_default(), after.as_deref().unwrap_or_default(), source.as_ref()) {
+        super::provenance::sign(&app, &actor, super::provenance::Sign::Edit { path: &path, before: before.as_deref(), after: after.as_deref() });
+    }
+    Ok(())
+}
+
+fn ai_apply_write_impl(path: &str, text: &str, state: &AppState) -> CmdResult<()> {
+    let (path, text) = (path.to_string(), text.to_string());
+    let (root, policy) = policy_for(state)?;
     let v = policy.verdict(&root, &path);
     if !v.allowed {
         return Err(format!("{path} is protected by the privacy firewall: {}", v.reason.unwrap_or_default()));
@@ -541,7 +897,7 @@ pub fn ai_apply_write(path: String, text: String, state: State<'_, AppState>) ->
             ("utf-8".to_string(), "lf".to_string())
         }
     };
-    super::write_file_impl(&state, &path, &text, &enc, &eol)
+    super::write_file_impl(state, &path, &text, &enc, &eol)
 }
 
 
@@ -600,12 +956,15 @@ pub async fn ai_complete(
     suffix: String,
     model_ref: String,
     deep: bool,
+    app: AppHandle,
     state: State<'_, AppState>,
     ai: State<'_, AiManager>,
 ) -> CmdResult<Option<Completion>> {
     if !ai.cocreation(&state) {
         return Err("co-creation is in standby".into());
     }
+    // `role:autocomplete`: the Autocomplete role picks the model.
+    let model_ref = crate::agents::role_model(&app, &model_ref)?;
     let (_, policy) = policy_for(&state)?;
     let svc = ai.service(&state)?;
     let (pre, suf) = (assist::trim_prefix(&prefix), assist::trim_suffix(&suffix));
@@ -657,12 +1016,15 @@ pub struct CommitSuggestion {
 pub async fn ai_commit_message(
     diffs: Vec<ItemRequest>,
     model_ref: String,
+    app: AppHandle,
     state: State<'_, AppState>,
     ai: State<'_, AiManager>,
 ) -> CmdResult<CommitSuggestion> {
     if diffs.is_empty() {
         return Err("there are no changes to describe".into());
     }
+    // `role:quick`: the Quick role picks the model.
+    let model_ref = crate::agents::role_model(&app, &model_ref)?;
     let (root, policy) = policy_for(&state)?;
     let svc = ai.service(&state)?;
     state.secure.touch();
@@ -712,7 +1074,9 @@ pub fn ai_meta_get(path: String, state: State<'_, AppState>) -> CmdResult<Option
 /// Summarise a file and store the result as a sidecar under `.maker/ai/meta/`.
 /// With `ai_metadata: false` the summary is returned but nothing is written.
 #[tauri::command]
-pub async fn ai_summarize(path: String, model_ref: String, state: State<'_, AppState>, ai: State<'_, AiManager>) -> CmdResult<meta::FileMetaView> {
+pub async fn ai_summarize(path: String, model_ref: String, app: AppHandle, state: State<'_, AppState>, ai: State<'_, AiManager>) -> CmdResult<meta::FileMetaView> {
+    // `role:quick`: the Quick role picks the model.
+    let model_ref = crate::agents::role_model(&app, &model_ref)?;
     let (root, policy) = policy_for(&state)?;
     let svc = ai.service(&state)?;
     state.secure.touch();
@@ -768,14 +1132,16 @@ pub fn ai_sandbox_list(state: State<'_, AppState>) -> CmdResult<Vec<sandbox::Ent
 /// The same refusals as `ai_apply_write` apply, so nothing can be staged
 /// that could not be merged.
 #[tauri::command]
-pub fn ai_sandbox_stage(path: String, text: String, state: State<'_, AppState>) -> CmdResult<sandbox::Entry> {
+pub fn ai_sandbox_stage(path: String, text: String, thread_id: Option<String>, state: State<'_, AppState>) -> CmdResult<sandbox::Entry> {
     let (root, policy) = policy_for(&state)?;
     let v = policy.verdict(&root, &path);
     if !v.allowed {
         return Err(format!("{path} is protected by the privacy firewall: {}", v.reason.unwrap_or_default()));
     }
     super::resolve(&root, &path)?;
-    sandbox_for(&state)?.stage(&path, &text)
+    // The thread is only a hint: applying checks the lines against that thread's replies.
+    let origin = thread_id.filter(|t| !t.trim().is_empty()).map(|t| sandbox::StagedOrigin { thread: Some(t), ..Default::default() });
+    sandbox_for(&state)?.stage_from(&path, &text, origin)
 }
 
 #[tauri::command]

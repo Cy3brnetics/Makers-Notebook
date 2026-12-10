@@ -1,0 +1,28 @@
+{
+  "id": "maker-button-pin",
+  "family": "maker",
+  "prompt": "Which GPIO is the doorbell button connected to in this project? Answer only with JSON: {\"gpio\": <number>}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "gpio": {
+          "eq": 4
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

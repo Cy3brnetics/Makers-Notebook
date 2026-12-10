@@ -7,6 +7,7 @@
 //! flows, schedules and the AI have no path to the machine.
 
 pub mod drill;
+pub mod dxf;
 pub mod grbl;
 pub mod level;
 pub mod svg;

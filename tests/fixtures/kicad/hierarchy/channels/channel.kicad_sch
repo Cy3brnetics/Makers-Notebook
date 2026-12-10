@@ -1,0 +1,5 @@
+(kicad_sch (uuid channel)
+  (sheet (uuid filter) (property "Sheetname" "Filter") (property "Sheetfile" "../filter.kicad_sch"))
+  (symbol (lib_id "Device:R") (uuid resistor) (at 5 5) (property "Reference" "R?")
+    (instances (project "design" (path "/design/left" (reference "R11")) (path "/design/right" (reference "R21")))))
+)

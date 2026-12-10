@@ -2,9 +2,21 @@
   import { api, type ProjectConfig } from "../api";
   import { app, errorText, toast , closeColumn } from "../state.svelte";
   import { AUTOSAVE_DELAYS, saveAutosave } from "../autosave";
+  import { setStructureTintLevel, structureTintLevel, TINT_LEVELS, type TintLevel } from "../editor/structure";
+  import ContainerRuntime from "./containers/ContainerRuntime.svelte";
+  // One setting for every editor and the rendered view (also in the editor menu).
+  let tints = $state<TintLevel>(structureTintLevel());
+  const TINT_LABELS: Record<TintLevel, string> = { off: "Off", subtle: "Subtle", medium: "Medium" };
+  function setTints(l: TintLevel): void {
+    tints = l;
+    setStructureTintLevel(l);
+  }
   import AiSettings from "./AiSettings.svelte";
+  import ProvidersPanel from "./ProvidersPanel.svelte";
+  import { DESIGNS, design, setDesign, type DesignId } from "../design.svelte";
   import SyncSettings from "./SyncSettings.svelte";
-  import { codeApi, type PioProject } from "../codeapi";
+  import ChannelsPanel from "./ChannelsPanel.svelte";
+  import { codeApi, type LspStatus, type PioProject } from "../codeapi";
   import { lspEnabled, setLspEnabled } from "../lsp";
   import { gfxApi, passed, selfTest, type GfxStatus } from "../graphics";
   let gfx = $state<GfxStatus | null>(null);
@@ -25,7 +37,7 @@
   import { openSingleton } from "../state.svelte";
 
   let lspOn = $state(lspEnabled());
-  let lspInfo = $state<{ available: boolean; running: boolean; compile_db: string | null } | null>(null);
+  let lspInfo = $state<LspStatus | null>(null);
   let pio = $state<PioProject | null>(null);
   let planText = $state<string[]>([]);
   $effect(() => {
@@ -78,6 +90,8 @@
   async function save(): Promise<void> {
     if (!draft) return;
     try {
+      // The checks list is edited in the Checks column: keep what is saved, not this draft's copy.
+      if (app.project) draft.checks = $state.snapshot(app.project.loaded.config.checks);
       app.project = await api.saveConfig(draft);
       draft = $state.snapshot(app.project.loaded.config) as ProjectConfig;
       dirty = false;
@@ -119,6 +133,21 @@
         </select>
       </label>
       <p class="hint">Files also save when you leave the editor, close it, build, switch project or close the window. Remote files (SSH) are saved by hand.</p>
+      <label class="field">
+        <span>Structure tints</span>
+        <select value={tints} onchange={(e) => setTints(e.currentTarget.value as TintLevel)} aria-label="Structure tints">
+          {#each TINT_LEVELS as l (l)}<option value={l}>{TINT_LABELS[l]}</option>{/each}
+        </select>
+      </label>
+      <p class="hint">Faint background tints for code blocks, functions and Markdown sections, in every editor and the rendered view (this device).</p>
+
+      <label class="field">
+        <span>Interface design</span>
+        <select value={design.id} onchange={(e) => setDesign(e.currentTarget.value as DesignId)} aria-label="Interface design">
+          {#each DESIGNS as d (d.id)}<option value={d.id}>{d.name} ({d.scheme})</option>{/each}
+        </select>
+      </label>
+      <p class="hint">{DESIGNS.find((d) => d.id === design.id)?.about} Also in the top bar; Ctrl+K . switches to the next one.</p>
 
       <h4>Project</h4>
       <label class="field">
@@ -129,6 +158,7 @@
         <span>Virtual desktop</span>
         <input type="number" min="1" max="9" value={draft.virtual_desktop} oninput={(e) => edit((d) => (d.virtual_desktop = +e.currentTarget.value))} />
       </label>
+      <p class="hint">The project opens on this desktop (Ctrl+K 1–9) when that desktop is free; otherwise on the current one.</p>
 
       <h4>Build</h4>
       <label class="field">
@@ -145,7 +175,7 @@
           <option value="make">Make</option>
           <option value="cargo">Cargo (Rust)</option>
           <option value="custom_script">custom script</option>
-          <option value="unsupported" disabled>other (not available)</option>
+          {#if draft.build.toolchain === "unsupported"}<option value="unsupported" disabled>unknown (from another version)</option>{/if}
         </select>
       </label>
       {#if draft.build.toolchain === "platformio"}
@@ -205,11 +235,25 @@
       {/if}
 
       <h4>Code intelligence</h4>
-      <label class="field" title="clangd: diagnostics, completion, hover and go to definition in C/C++ files (this machine)">
-        <span>clangd for C/C++</span>
+      <label class="field" title="Diagnostics, completion, hover and go to definition from the language servers installed on this machine: clangd (C/C++), rust-analyzer, typescript-language-server, svelte-language-server">
+        <span>Language servers</span>
         <input type="checkbox" checked={lspOn} onchange={(e) => { lspOn = e.currentTarget.checked; setLspEnabled(lspOn); }} />
       </label>
       {#if lspInfo}
+        <ul class="lsp-servers" data-lsp-servers>
+          {#each lspInfo.servers as s (s.id)}
+            <li data-lsp-server={s.id} data-available={s.available} title={s.program ?? s.install}>
+              <span class="mono">{s.id}</span>
+              <span class="faint">{s.label} (.{s.extensions.join(", .")})</span>
+              <span class={s.error ? "bad" : s.available ? "" : "faint"}>
+                {#if s.error}{s.error}
+                {:else if s.running}running{s.roots.some((r) => r !== ".") ? ` in ${s.roots.join(", ")}` : ""}
+                {:else if s.available}found, starts when a file is opened
+                {:else}not installed: {s.install}{/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
         <p class="hint">
           {lspInfo.available ? "clangd found." : "clangd is not on PATH."}
           {lspInfo.compile_db ? `Compile database: ${lspInfo.compile_db}.` : "No compile_commands.json yet."}
@@ -217,6 +261,7 @@
           {#if draft.build.toolchain === "cmake"}CMake writes one to build/ on Verify.{/if}
           {#if draft.build.toolchain === "platformio"}Run <span class="mono">pio run -t compiledb</span> once.{/if}
           Reopen C/C++ files after changing it.
+          <button class="ghost" onclick={() => void codeApi.lspStatus().then((s) => (lspInfo = s), () => undefined)}>Refresh</button>
         </p>
       {/if}
 
@@ -238,10 +283,19 @@
         <span>Release port for upload</span>
         <input type="checkbox" checked={draft.serial.auto_handoff} onchange={(e) => edit((d) => (d.serial.auto_handoff = e.currentTarget.checked))} />
       </label>
+      <p class="hint">{draft.serial.auto_handoff ? "Upload closes the serial monitor on the upload port and reconnects it afterwards." : "Upload is refused while the serial monitor holds the upload port; disconnect it first."}</p>
 
+      {#if !import.meta.env.MN_WEB}
+        <h4>Containers <span class="faint small">(sandbox for AI-written code, Wolfi templates)</span></h4>
+        <ContainerRuntime />
+      {/if}
       {#if !import.meta.env.MN_WEB}<SyncSettings />{/if}
+      {#if !import.meta.env.MN_WEB}<ChannelsPanel />{/if}
 
       <AiSettings onconfig={() => { if (draft && app.project) (draft as Record<string, unknown>).ai = $state.snapshot(app.project.loaded.config).ai; }} />
+
+      <h4>Providers</h4>
+      <ProvidersPanel showUsageHubs={false} />
 
       <div class="footer">
         <button class="primary" onclick={save} disabled={!dirty}>Save settings</button>
@@ -267,6 +321,18 @@
   }
   h4:first-child {
     margin-top: 0;
+  }
+  .lsp-servers {
+    list-style: none;
+    margin: 4px 0 6px;
+    padding: 0;
+    font-size: 12px;
+  }
+  .lsp-servers li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 2px 0;
   }
   .footer {
     display: flex;

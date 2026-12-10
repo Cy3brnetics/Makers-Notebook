@@ -56,11 +56,18 @@ pub fn protected_record_ids(data_dir: &Path) -> Vec<String> {
 pub struct CredStore {
     vault: Arc<dyn SecretVault>,
     ref_path: PathBuf,
+    engine_key_path: PathBuf,
+    cluster_dir: PathBuf,
 }
 
 impl CredStore {
     pub fn new(vault: Arc<dyn SecretVault>, data_dir: &Path) -> Self {
-        Self { vault, ref_path: ref_path(data_dir) }
+        Self {
+            vault,
+            ref_path: ref_path(data_dir),
+            engine_key_path: data_dir.join("engine").join("run").join("api-key"),
+            cluster_dir: data_dir.join("cluster"),
+        }
     }
 
     fn record_id(&self) -> Option<String> {
@@ -115,12 +122,39 @@ impl CredStore {
     }
 }
 
-/// `vault:<id>` handles resolve through the vault, `env:NAME` through the
-/// environment (dev/CI). Nothing else.
+/// `vault:<id>` handles resolve through the vault, `engine:session` through
+/// `<engine dir>/run/api-key`, `cluster:<node id>` through
+/// `<app data>/cluster/<node id>.token`, `env:NAME` through the environment (dev/CI).
 pub struct Resolver(pub Arc<CredStore>);
 
 impl SecretResolver for Resolver {
     fn resolve(&self, secret_ref: &str) -> Result<String, String> {
+        if secret_ref == "engine:session" {
+            let key = std::fs::read_to_string(&self.0.engine_key_path)
+                .map_err(|e| format!("{}: {e}", self.0.engine_key_path.display()))?;
+            let trimmed = key.trim().to_string();
+            if trimmed.is_empty() {
+                return Err("engine session API key file is empty".into());
+            }
+            return Ok(trimmed);
+        }
+        if let Some(node_id) = secret_ref.strip_prefix("cluster:") {
+            let id = node_id.trim();
+            if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+                return Err(format!("invalid cluster token reference '{secret_ref}'"));
+            }
+            let path = self.0.cluster_dir.join(format!("{id}.token"));
+            let key = std::fs::read_to_string(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let trimmed = key.trim().to_string();
+            if trimmed.is_empty() {
+                return Err(format!("cluster token file {} is empty", path.display()));
+            }
+            return Ok(trimmed);
+        }
+        if let Some(id) = secret_ref.strip_prefix("mem:") {
+            return mem_secret(id).ok_or_else(|| format!("the in-memory token '{id}' is gone (the worker was stopped or the app restarted)"));
+        }
         if let Some(id) = secret_ref.strip_prefix("vault:") {
             return self.0.get(id);
         }
@@ -160,6 +194,7 @@ pub const PRESETS: &[Preset] = &[
     Preset { id: "ollama", label: "Ollama (localhost)", kind: mn_ai::ProviderKind::OpenaiCompat, base_url: Some("http://localhost:11434/v1"), needs_key: false, custom_url: false },
     Preset { id: "lmstudio", label: "LM Studio (localhost)", kind: mn_ai::ProviderKind::OpenaiCompat, base_url: Some("http://localhost:1234/v1"), needs_key: false, custom_url: false },
     Preset { id: "llamacpp", label: "llama.cpp server (localhost)", kind: mn_ai::ProviderKind::OpenaiCompat, base_url: Some("http://localhost:8080/v1"), needs_key: false, custom_url: false },
+    Preset { id: "engine", label: "Built-in engine (localhost)", kind: mn_ai::ProviderKind::OpenaiCompat, base_url: Some("http://127.0.0.1:39281/v1"), needs_key: true, custom_url: false },
     Preset { id: "custom", label: "OpenAI-compatible (custom URL)", kind: mn_ai::ProviderKind::OpenaiCompat, base_url: None, needs_key: false, custom_url: true },
     Preset { id: "openai", label: "OpenAI", kind: mn_ai::ProviderKind::OpenaiCompat, base_url: Some("https://api.openai.com/v1"), needs_key: true, custom_url: false },
     Preset { id: "anthropic", label: "Anthropic", kind: mn_ai::ProviderKind::Anthropic, base_url: Some("https://api.anthropic.com/v1"), needs_key: true, custom_url: false },
@@ -168,4 +203,24 @@ pub const PRESETS: &[Preset] = &[
 
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 48 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+// ------------------------------------------------- memory-only secrets
+
+/// Tokens that must never touch the disk (spawned cluster workers). Lost on
+/// exit, which is what we want: the worker's lease ends anyway.
+static MEM_SECRETS: std::sync::Mutex<Option<std::collections::HashMap<String, zeroize::Zeroizing<String>>>> = std::sync::Mutex::new(None);
+
+pub fn mem_secret_set(id: &str, value: &str) {
+    MEM_SECRETS.lock().unwrap().get_or_insert_with(Default::default).insert(id.to_string(), zeroize::Zeroizing::new(value.to_string()));
+}
+
+pub fn mem_secret_remove(id: &str) {
+    if let Some(m) = MEM_SECRETS.lock().unwrap().as_mut() {
+        m.remove(id);
+    }
+}
+
+fn mem_secret(id: &str) -> Option<String> {
+    MEM_SECRETS.lock().unwrap().as_ref()?.get(id).map(|z| z.to_string())
 }

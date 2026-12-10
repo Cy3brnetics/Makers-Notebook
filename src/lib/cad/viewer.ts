@@ -3,6 +3,8 @@
 // the scene or the size changes, so an idle viewport costs nothing.
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { caliperPoint } from "./caliper";
+import { FrameMeter } from "../design/perf";
 
 export interface Bed {
   x: number;
@@ -48,6 +50,8 @@ export class Viewer {
   private bounds = new THREE.Box3();
   private diffGroup = new THREE.Group();
   private diffParts: { old?: THREE.Mesh; new?: THREE.Mesh; removed?: THREE.Mesh; added?: THREE.Mesh } = {};
+  private meter = new FrameMeter(60);
+  private orbiting = false;
   measuring = false;
   onMeasure: ((m: Measurement | null) => void) | null = null;
   /** Called after every drawn frame (overlays follow the camera through it). */
@@ -65,6 +69,8 @@ export class Viewer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = false;
     this.controls.addEventListener("change", () => this.request());
+    this.controls.addEventListener("start", () => (this.orbiting = true));
+    this.controls.addEventListener("end", () => (this.orbiting = false));
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303040, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.8);
     sun.position.set(1, -1.5, 2);
@@ -133,11 +139,20 @@ export class Viewer {
 
   request(): void {
     if (this.frame) return;
-    this.frame = requestAnimationFrame(() => {
+    this.frame = requestAnimationFrame((t) => {
       this.frame = 0;
+      const t0 = performance.now();
       this.renderer.render(this.scene, this.camera);
+      this.meter.frame(t, performance.now() - t0);
+      this.meter.triangles = this.renderer.info.render.triangles;
+      this.meter.calls = this.renderer.info.render.calls;
       this.onRender?.();
     });
+  }
+
+  /** Frame meter for the view tools (fps is meaningful while orbiting). */
+  stats(): { fps: number; ms: number; triangles: number; calls: number; ratio: number; lod: boolean; live: boolean } {
+    return { fps: this.meter.fps, ms: this.meter.ms, triangles: this.meter.triangles, calls: this.meter.calls, ratio: this.renderer.getPixelRatio(), lod: false, live: this.orbiting };
   }
 
   /** Model point → CSS pixels relative to the viewport; `visible` is false behind the camera. */
@@ -272,7 +287,7 @@ export class Viewer {
   }
 
   /** G-code: extrusion and travel segments (6 floats each). */
-  setToolpath(extrude: Float32Array, travel: Float32Array | null, current: Float32Array | null): void {
+  setToolpath(extrude: Float32Array, travel: Float32Array | null, current: Float32Array | null, samples: Float32Array | null = null, maximum = 0, retractions: Float32Array | null = null): void {
     this.clear(this.model);
     this.clearMeasure();
     const lines = (data: Float32Array, color: number, opacity = 1) => {
@@ -282,7 +297,30 @@ export class Viewer {
     const all = lines(extrude, 0x5b8fa3);
     this.model.add(all);
     if (travel && travel.length) this.model.add(lines(travel, 0x7c3aed, 0.35));
-    if (current && current.length) this.model.add(lines(current, 0xf59e0b));
+    if (current?.length) {
+      const active = lines(current, samples ? 0xffffff : 0xf59e0b);
+      if (samples) {
+        const colors = new Float32Array(current.length);
+        const color = new THREE.Color();
+        samples.forEach((value, i) => {
+          if (Number.isFinite(value)) color.setHSL((1 - value / (maximum || 1)) * 2 / 3, 0.9, 0.5);
+          else color.setHex(0x999999);
+          color.toArray(colors, i * 6);
+          color.toArray(colors, i * 6 + 3);
+        });
+        active.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        active.material.vertexColors = true;
+      }
+      this.model.add(active);
+    }
+    if (retractions?.length) {
+      const geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(retractions, 3));
+      const points = new THREE.Points(geometry, new THREE.PointsMaterial({
+        color: 0xff55aa, size: 6, sizeAttenuation: false, depthTest: false,
+      }));
+      points.renderOrder = 1;
+      this.model.add(points);
+    }
     if (!this.bounds.isEmpty() && this.model.children.length) {
       // keep the camera; bounds are set by fitToBox once per file
     }
@@ -342,11 +380,14 @@ export class Viewer {
     if (!this.measuring) return;
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.camera.updateWorldMatrix(true, false);
+    this.model.updateWorldMatrix(true, true);
     this.raycaster.setFromCamera(ndc, this.camera);
     const meshes = this.model.children.filter((c) => (c as THREE.Mesh).isMesh);
-    const hit = this.raycaster.intersectObjects(meshes, false)[0];
+    const planes = (mesh: THREE.Object3D) => ((mesh as THREE.Mesh).material as THREE.Material).clippingPlanes ?? [];
+    const hit = this.raycaster.intersectObjects(meshes, false).find(h => planes(h.object).every(p => p.distanceToPoint(h.point) >= 0));
     if (!hit) return;
-    this.addMeasurePoint(hit.point.clone());
+    this.addMeasurePoint(e.shiftKey ? hit.point.clone() : caliperPoint(hit, this.camera, r.width, r.height, planes(hit.object)));
   }
 
   /** Also used by tests to measure between known points. */

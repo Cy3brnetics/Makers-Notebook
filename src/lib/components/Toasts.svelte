@@ -30,10 +30,10 @@
   }
   .toast.ok {
     border-color: rgba(16, 185, 129, 0.5);
-    color: #a7f3d0;
+    color: var(--ok-fg);
   }
   .toast.error {
     border-color: rgba(239, 68, 68, 0.6);
-    color: #fecaca;
+    color: var(--err-fg);
   }
 </style>

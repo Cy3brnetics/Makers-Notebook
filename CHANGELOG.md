@@ -9,6 +9,284 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (speed roadmap, Phase 1)
+- **mimalloc** is the global allocator in the desktop app and `mn-server`.
+- **SQLite tuning in one place** (`mn-sqlite::tune`). Every file-backed store (search, code index, inventory, plans, assistant memory) now opens with:
+  - WAL;
+  - `synchronous=NORMAL`;
+  - a 256 MiB memory map;
+  - `temp_store=MEMORY`;
+  - a 5 s busy timeout.
+
+  Before, the stores used different subsets of these, and assistant memory had none.
+
+### Security
+- **Private keys could be copied into `.maker/` and pushed.**
+  - **Cause:** the Claude Code run baseline (`.maker/cache/claude-baselines/objects/`) stored a copy of every small project file. This included `.env`, `*.pem`, `id_ed25519` and any file containing a pasted private key.
+    - Each copy was named by its hash, so the project's own `.gitignore` rules no longer matched it.
+    - Nothing ignored `.maker/cache` either, despite the module docs. A `git add -A` followed by a push would publish the copies.
+    - In a workspace, snapshots and file history (`<workspace>/.maker/snapshots`, `.maker/history`) had the same gap.
+  - **Fix:**
+    - The baseline never stores a credential file (same globs as the firewall's `HARD_DENY`) or any content holding a private key. These files are tracked by hash only: changes are listed but cannot be shown or undone.
+    - Stores from older versions are scrubbed of such copies once, on the next run.
+    - Opening a project, starting a run, or creating a project writes `.maker/.gitignore`. It covers `cache/`, `snapshots/`, `history/`, `sync/`, `trash/`, `secrets/`, `vault/`, `config.local.json`, `workspace.json` and `ai_budget.json`, and keeps any user lines.
+    - Sync never sends `.maker/snapshots` or `.maker/history`.
+    - New project templates also ignore `.env*`, `*.pem`, `*.key` and `id_*` at the root.
+  - **Not affected:** `.maker/notes.keyring.json` (wrapped keys only), agent signing keys, the SSH key vault, WireGuard keys and the Response Vault. All of these live in the app data folder or the OS keychain.
+
+### Audit fixes (2026-12-09)
+A codebase audit for half-finished work, then fixes for every finding. Many of these are not yet tried against real services or hardware; those are marked.
+- **Flows:** serial line and regex triggers, a loopback webhook trigger (127.0.0.1, bearer token), idle, BLE and cron triggers; a Delegate node that runs a step on a pool model (`auto`/`local`/`cluster`/`cloud`); every documented topic now has a publisher, and the checker warns about topics with none; `check_finished` carries pass/fail counts and duration.
+- **MCP:** remote servers over Streamable HTTP and SSE (token kept in the keychain); `roots/list` and `ping`; a `flash_firmware_file` tool (probe-rs flags not tried on hardware).
+- **Agents:** several instances of one CLI (`claude-code@work`), a custom CLI runner, offline cache, cost estimates and enforced caps; reviewer findings parsed; plan steps hand off to agents and fold results back; Sub-agents panel in the chat column; `role:autocomplete`, `role:quick` and `role:embeddings` are used; local models get their tool list trimmed to the model's tool-count hint.
+- **Assistant, voice and channels:** the cloud-send check and microphone policy are enforced (policy has UI); persona lines are used; end-of-day consent batching; cloud TTS against an OpenAI-compatible `/v1/audio/speech` server; Matrix, Signal and email channels; the daemon runs checks and headless CLIs and has a Settings section.
+- **Planner and radio:** ICS repeat rules and time zones (with warnings for what is not supported); plans mirror commands; separate TX/RX DCS codes with polarity, and power levels.
+- **Lab tools:** netlist import, off-board and isolated-copper DRC warnings; spool tags and NFC UIDs; rsync check and G-code summary in Transfers; vault stats and passphrase/purge; SCPI device list; `library_missing_includes` scans `.scad` files; view a file at a commit; remote exec; private-key export from the key vault.
+- **Settings now take effect:** serial baud rate, `auto_handoff` on upload, `virtual_desktop`; unknown toolchain names are kept instead of dropped.
+- **UI:** backend events refresh open columns and raise toasts (inventory imports, calendar, webhooks); approval and Ham PTT retry; "Open in hex view" for files over 16 MiB; the status bar shows the active file; removing a transfer endpoint or printer asks first; Launcher flyouts are skinned per design; closing a project stops its language servers and symbol index.
+- **Engine and cluster:** host removal and staleness, fleet queue, provenance and integrity views, privacy commands, model archive and app info reachable from the UI.
+- **Plugins:** file associations (`mn.file()` / `mn.onFile`).
+- **Packaging and CI:** the PKGBUILD builds and installs `blade-daemon` and `mn-engine` plus a systemd user unit; CI adds cargo-deny, web and loop-contract jobs; Android id `dev.makersnotebook.mobile`; unused dependencies removed; ADRs 0030–0035, README and roadmaps updated.
+- **Removed:** the unused `applyOps` flow wrapper and other dead code.
+- **No flicker on reload**: the start screen no longer flashes before the last project reopens, the saved column layout appears together with the project instead of after an empty strip, and the saved design is applied before the first paint (`public/preboot.js`).
+- **Cluster reconnect:** offline nodes get a Reconnect button. It opens a fresh SSH session, restarts the node agent if it is not answering (an "until app exit" lease stops it when the app quits), and skips the retry backoff. When the node's key is in a locked key vault, the card asks for the vault passphrase inline (or uses the one saved in the OS keychain) and reconnects every waiting node. Fleet now shows this machine's real GPUs and free RAM instead of "No GPU · 0 MB".
+- **Cluster models:** the "put a model on this node" pickers were always empty (the panel was never given the catalog or the local models). Both now list models with a fit mark for the node (fits GPU / GPU + RAM / too big, too-big ones disabled) and preselect the largest that fits the GPU. Installed nodes get "Update agent…", which stops the agent, sends this machine's mn-engine and fetches its llama.cpp build on the node.
+- **Fleet "Start worker" without a spawn gate:** it used to go through the gate even when the gate was never installed, so the node refused its key ("authentication failed"). Nodes now record whether the gate is installed; without it, Start runs the model through the node's agent, and the Fleet panel shows "gate installed" / "no gate" with Install or Remove accordingly.
+- **Models (December 2026 releases):** the built-in catalog adds MiniCPM5 1B, 2B and 15B-A2.5B, Inkling 2 Mini (vision) and Qwen 4 35B-A3B (IQ4_XS for about 40 GB RAM+VRAM, IQ2_M for 32 GB machines). The bundled llama.cpp moves from b12503 to b13044, the first pin that runs these architectures (no flags removed; checked against its `--help`). Qwen 4 uses the Qwen 3.5 tuning profile.
+
+### Added (BLADE manager, assistant and automation; ADRs 0030–0035)
+- **Background service (`blade-daemon`, `crates/mn-daemon`):** a headless binary that runs scheduled flows, a rule-based heartbeat, the morning briefing, the manager tick and the phone bot while the window is closed; the app attaches over loopback with a per-start bearer token; closed-window autonomy is capped at Ask; systemd user unit in `packaging/systemd/` (ADR 0030).
+- **Phone channels (`crates/mn-channels`):** a Telegram bot with one-time pairing codes, a numeric-id allowlist, expiring Confirm buttons, the guard and injection scan on every message, rate limits and transcribed voice notes. Matrix (unencrypted rooms), Signal (via `signal-cli`) and email (outgoing SMTP) were added in the audit fixes below. Not tried with a real bot (ADR 0030).
+- **Voice (`crates/mn-voice`):** hands-free conversation (`Ctrl+Alt+K`) with an energy VAD and barge-in, whisper.cpp built by the app, a no-model intent table, voice edits that always need approval, one voice bus with per-agent voices, the Piper catalogue and Kitten TTS (ADR 0031).
+- **Assistant (`crates/mn-assistant`):** the compiled-in constitution and autonomy dial, opt-in ambient sources, proactive suggestions, consented memory, briefings, a quick-command grammar and a hash-chained audit log; the orb avatar (`docs/assistant-voice-avatar.md`).
+- **Manager (`crates/mn-manager`):** goal → plan proposals with a strict schema, rule-table routing over skill cards, review probes, escalation, work orders, fan-out and a daily standup (ADR 0032).
+- **Flows (`crates/mn-flow`):** visual automations on a node canvas or as Scratch-style blocks, stored as `flows/<name>.flow.json`; a pure deterministic executor with capability grants, unattended rules, triggers, a debugger and replay (`docs/flows.md`, ADR 0034).
+- **Blade eval (`crates/mn-eval`):** 31 golden tasks graded by deterministic checks on every model tier, an Eval tab, a spend cap and skill cards; first matrix in `eval/2026-11-20/` (the 6B tier has no model yet).
+
+### Added (containers, imaging, design tools)
+- **Squirrel (`crates/mn-squirrel`):** a container manager with no AI in it: hosts (local and SSH), containers, compose stacks, images, volumes, networks, safe cleanup, alerts and hard-coded security checks (`docs/squirrel.md`, ADR 0033).
+- **Containers sandbox (`crates/mn-containers`):** AI-written checks and scripts run in a disposable, locked-down Wolfi container against a copy of the project and come back as a diff; hardened Wolfi templates, a Dockerfile linter and opt-in digest pinning (`docs/containers.md`, ADR 0033).
+- **Imaging (`crates/mn-imaging`):** deterministic image and SVG tools (measure, describe, tile, compare, edit, sanitize) exposed as gateway tools in group `image`; external programs optional and sandboxed (ADR 0035).
+- **Provenance (`crates/mn-provenance`):** per-agent Ed25519 keys, a signed hash-chained ledger of chat, actions, edits, plans and runs, agent-signed commits checked against git, and read-only verified model weights (`docs/provenance.md`).
+- **Circuits (`crates/mn-circuit`):** breadboard, schematic and 2-layer PCB views of `circuits/<name>.circuit.json`, with checks, exports and typed ops for Blade (`docs/circuits.md`).
+- **UI builder (`crates/mn-uibuilder`):** drag components onto a canvas and generate byte-identical projects from hand-written templates (web, desktop/mobile-style, ESP32 dashboards); the AI edits designs only through typed ops (`docs/ui-builder.md`).
+- **Wiki manager (`crates/mn-wiki`):** Markdown wikis across projects plus offline Kiwix ZIM archives, also as a privacy-filtered context source for the AI (`docs/wiki-manager.md`).
+
+### Added (distribution)
+- **Android scaffold (`android/`):** a Tauri 2 mobile project (`dev.makersnotebook.mobile`) wrapping the browser build with USB-OTG serial and barcode-scanner plugins, and a mock-IPC smoke test (`npm run android:smoke`). `tauri android init` has not been run and no APK has been built (ADR 0018).
+- **Private plugin registry:** the `plugin-registry` CLI (`mn-plugins`) publishes signed plugin bundles with an attestation and imports them against a pinned key; static HTTPS hosting with Caddy (`packaging/plugin-registry/`).
+
+### Added (built-in model engine, ADR 0024)
+- **Models column** (`Ctrl+K ;`, "Models" in the tool rail): runs local models with no LM Studio or Ollama.
+  - **What it manages:** its own copy of llama.cpp's `llama-server` (pinned build `b12503`), its own model store, and Unsloth's GGUF catalog with Unsloth's sampling settings.
+  - **Runtime:** download the prebuilt build (Vulkan or CPU, SHA-256 checked against the release), or build it from source the way Unsloth does (CUDA, Vulkan, Metal or CPU, detected).
+  - **Models:**
+    - download from Hugging Face, resumable and checked against the LFS SHA-256;
+    - or import from LM Studio, the Hugging Face cache or the llama.cpp cache (a free reflink copy on btrfs and XFS).
+    - The vision projector is fetched only on request.
+  - **Fit per model:** each model shows a hardware fit (GPU, split, CPU, too big) from a GGUF header reader and a hardware probe. MoE models keep their experts on the CPU when VRAM is short.
+  - **Server:** loopback only, with a random API key per start. One slot, thinking off unless enabled.
+  - **AI chat:** a running model becomes provider `engine`, and the chat can pick it ("Use in AI chat"). Its key is read from the engine folder, so the vault need not be unlocked.
+  - **Status bar:** a chip shows the running model. It was written by the local model itself; see `self-hosting-roadmap.md` §1b.
+- **`mn-engine` CLI:** the same engine without the app, sharing its folder: `hw`, `catalog`, `list`, `pull`, `import`, `rm`, `runtime status|download|build`, `serve`, `args`.
+
+### Added (AI cluster, ADR 0025)
+- **Cluster section in the Models column:** borrow other machines' GPUs over SSH.
+  - **Adding a node:** give a host and user, with your SSH key file, a vault key or a one-time password used only to install a key. Host keys are checked on first use.
+  - **Probe:** it reports OS, glibc, GPU and VRAM, RAM, disk, sudo, systemd, the Vulkan loader and libgomp.
+  - **Install plan:** shows every remote command before anything runs. It uploads the app's own `mn-engine` as the node agent and runs it on loopback, with a token, as a systemd user unit or under `setsid`.
+  - **No root needed:** a missing Vulkan driver or OpenMP runtime is fetched into the agent's folder (Rocky and Fedora via `dnf download` and `rpm2cpio`; Debian and Ubuntu via `apt-get download`). Tested on Rocky Linux 10 with an RX 580: Qwen3.5-9B at 27 tok/s through the app, against 6.7 tok/s on the local GTX 1660.
+  - **Transport:** an SSH tunnel kept by the app, with a WireGuard option that shows its privileged commands first.
+  - **Using a node:** a running node model becomes AI provider `node-<id>`.
+  - **Models:** pull them on the node, or copy them from this machine. Nothing moves unless you choose.
+  - **Pooled VRAM:** experimental llama.cpp RPC that splits one model across machines.
+  - **Leases:** until the app exits (the default), or 1, 4 or 12 hours. The audit log is `cluster/audit.jsonl`. Uninstall removes everything from the node.
+- **`mn-engine agent` and `mn-engine rpc`:** the node side, also usable by hand. CUDA prebuilt runtimes are offered for nodes.
+
+### Added (plugins and the agent skill, ADR 0026)
+- **Plugins:** extend the app without touching its source. A plugin is a folder with `plugin.json`, `main.js` (QuickJS: 32 MB, 2 s per call, no Node APIs) and an optional `ui/` page. Project plugins live in `.maker/plugins/<id>`; user plugins live in the app data folder.
+  - **What a plugin can add:** columns (sandboxed iframes with an opaque origin, styled by the active design), tool-rail commands, status-bar items, file viewers, and MCP tools named `plugin_<id>_<name>`.
+  - **Capabilities:** every capability is declared and checked on each call. Serial writes, instruments, power and motion control cannot be granted.
+- **Plugins column (`Ctrl+K '`):**
+  - **Quarantine:** new or changed plugins wait for review.
+  - **Review screen:** capabilities in plain words, every file, validation errors, Approve, Approve without some capabilities, and Reject.
+  - **Pinned approvals:** an approval is tied to a hash of the files and kept outside the project.
+  - **Dev mode:** hot reload with the same capabilities.
+  - **Ask AI to review:** opens the chat with the plugin's files and an audit prompt.
+  - **Logs** for each plugin, and a **kill switch** (`Ctrl+Alt+Shift+K`).
+- **The `maker-plugin` skill** for every agent:
+  - **Claude Code runs** get it in `.claude/skills/` (setting `teach_plugins`, on by default; the files show in the run's review).
+  - **Terminal agents:** "Add plugin skill" writes it to `.agents/skills/` and `.gemini/skills/`.
+  - **The built-in chat** lists skills in its system prompt and loads them with `read_skill`.
+  - **Agent tools (MCP):** `plugin_list`, `plugin_scaffold`, `plugin_validate`, `plugin_reload`, `plugin_logs`, `plugin_call`. None of them can approve.
+  - **Validation for weaker models:** it reports unknown manifest fields, Node-isms (`require`, timers, `process`), and functions the manifest names that `main.js` does not define.
+
+### Added (editor: languages and formatting)
+- **Language detection:** from the file name, then the shebang, a vim or emacs modeline, or the content (`<?php`, `<?xml`, JSON, doctype, `#include`, …).
+  - A chip in the editor header shows the language, with "· auto" when it came from the content. Click it to pick another; the choice is kept per file.
+  - **New highlighting** for PHP, Go, SQL, XML/SVG, Java, Kotlin, C#, Scala, Dart, Swift, Lua, Perl, Ruby, R, Julia, Haskell, Erlang, Clojure, Groovy, SCSS/Less/Sass, Dockerfile, nginx, PowerShell, Protobuf, CMake, diff, INI, Verilog, VHDL, assembly, MATLAB, Fortran, Pascal, Tcl, Scheme, OCaml, F# and VB.
+- **Format menu** (beautify with `Shift+Alt+F`):
+  - **Beautify:** re-indents normal code in the file's own indent style, and expands minified code back into readable lines.
+  - **Minify to `name.min.ext` for shipping:** the source stays as it is, and the toast shows the size before and after, plus the gzipped size. **Minify in place** is also offered. Every change is one undoable edit.
+  - **Built-in formatters** need no tools and also work in the browser version:
+    - **PHP:** strings, heredocs, `#` comments and inline HTML are kept intact.
+    - **JS/TS:** regex literals, template strings and newlines that automatic semicolon insertion depends on are kept; licence comments (`/*!`) stay.
+    - **CSS/SCSS/Less:** descendant combinators and spaces inside `calc()` are kept.
+    - **JSON:** exact; key order and number spelling are kept.
+    - **XML/HTML:** `pre`, `textarea`, `script` and `style` contents are kept; minify also squeezes inline CSS and JS.
+    - **C-family languages:** beautify only; preprocessor lines stay whole.
+  - **Installed tools are used first**, from a fixed allow-list: rustfmt, clang-format, shfmt, xmllint, prettier, biome, esbuild, terser, `php -w`, ruff, black, gofmt, taplo, stylua, sqlformat.
+
+### Added (web search, hidden services and private downloads, ADR 0027)
+- **Web column** (`Ctrl+K [`, "Web" in the tool rail): search, read pages and download into the project without leaving the app.
+- **Routes, one per purpose** (search, reader, downloads, torrents): direct, Tor, a SOCKS proxy (VPN provider, `ssh -D`), or a VPN interface whose sockets are all bound to the device.
+  - **Fail closed:** a route that isn't up stops the request; nothing falls back to the direct connection.
+  - Every redirect is routed again.
+  - Tested: a download bound to a Tailscale interface with no exit node timed out instead of leaving through the LAN.
+- **Leak check** before downloads on a non-direct route:
+  - **Tor:** `check.torproject.org` must say Tor.
+  - **Other routes:** the exit address must differ from the direct one. A full-tunnel VPN is recognised, using the kernel's route for an ordinary connection.
+  - It refused a SOCKS tunnel through another machine on the same LAN, which exits from the same public address.
+- **Tor with no root:** the app downloads the official Tor Expert Bundle 16.0.1 (SHA-256 pinned), runs it as a client-only child on 127.0.0.1:19050 and stops it on exit. System tor, Tor Browser or another address can be used instead.
+- **Hidden services:** `.onion` (always through Tor) and `.i2p` (through your I2P router's HTTP proxy) only after you turn them on. Bare onion addresses get `http://`.
+- **Search through SearXNG:**
+  - **"Run local SearXNG":** a Docker container listening on 127.0.0.1 only. Its own searches leave through the search route, using the host network when the proxy is on loopback.
+  - **Fail closed:** a search whose route differs from the one the running instance was started with is refused.
+  - **Results:** magnet links show seeders and size, and searches send your interface language.
+- **Reader:** pages as text with numbered links; nothing executes. Pages can be saved to the project as Markdown or sent to the AI chat.
+- **Downloads:** HTTP downloads resume. Torrents use rqbit 9.1.0 (SHA-256 pinned, installed on first use).
+  - **Leech-only by default;** "Keep seeding" is an option, and "Open in torrent app" hands a magnet to your own client.
+  - **Over Tor and SOCKS:** no DHT, no LAN discovery, no listening, and UDP trackers are removed (from magnets and from `.torrent` files) so nothing leaves outside the proxy.
+  - **Over a VPN interface,** every socket is bound to it.
+  - **`.torrent` links** (and a magnet's `xs=` source) are fetched through the route, so no metadata has to come from peers first.
+  - **Speed:** a 123 MB torrent finished at up to 32 MiB/s on the direct route.
+- **Agents:** `web_search` and `web_fetch` tools only when "Let agents search the web" is on, with hidden services behind a second switch. Agents can't start downloads.
+- **`magnet:` links** clicked anywhere in the app open the Web column's download dialog.
+
+### Added (keys, signing, encryption for people, code-protected sharing, ADR 0028)
+- **Keys column** (`Ctrl+K ]`, "Keys" in the tool rail): one place for the keys a project uses. Private keys stay in the encrypted key vault (the same vault Remote lab uses), and it can now be created, unlocked and filled from here.
+- **Signing uses OpenSSH SSHSIG,** the format of `ssh-keygen -Y` and git. Signatures can be checked without the app: `ssh-keygen -Y verify` accepts ours, and we accept its.
+  - **Trust:** `.maker/allowed_signers` (shared with the project) and your contacts.
+  - **Git commits and tags:** a per-project switch sets repo-local git config so git asks the running app to sign, from the app or any terminal. No ssh-agent is needed, and the key never leaves the vault.
+    - **When it signs:** only while signing is unlocked (1, 8 or 24 hours), only for folders inside projects that turned it on, and only with that project's key.
+    - Every signature goes to `keys/audit.jsonl`.
+    - The app's own commits (libgit2) are signed the same way.
+    - Tested: `git log` shows "Good" for terminal commits, tags and app commits; locked signing and other repos are refused with a message.
+  - **Release files:** a `.sig` beside each file plus a signed `SHA256SUMS`. Files are hashed while streaming, so large images sign fine.
+  - **Project snapshots:** a signed manifest of every file. "Check against latest" lists exactly what changed, was added or removed.
+  - **Verify** gives one answer: signed by a trusted name, by an unknown key, invalid (changed after signing), or not signed.
+- **Encryption for people** in the age format, to their SSH keys (and yours), so the `age` and `rage` tools can open the files. A contacts list holds people's public keys and fingerprints, with "checked in person" and "may sign this project".
+- **Code-protected sharing:** the sender gets a code like `417-amber-falcon` and the receiver types it.
+  - **Pairing:** SPAKE2 over the code, then ChaCha20-Poly1305. Without the code nobody can read or change anything, and one wrong guess ends the share.
+  - **Transport:** works on the LAN (mDNS) or through your own server's new blind relay (`/api/relay/<n>`; opening a share needs an account, joining doesn't).
+  - **What the receiver sees:** the offer and who signed it, before accepting. Files land in `shared/` and are kept only when their SHA-256 matches.
+- **Protection status per project:** encrypted workspace or plain folder, local history location, sync over HTTPS or not, vault state, passphrase-less keys in `~/.ssh`, signing state, and plain-text secrets in project files (private keys, tokens, passwords in code, `.env`), flagged when git tracks them. Values are never shown.
+
+### Added (Library column: CAD parts, code and notes, ADR 0029)
+- **Library column** (`Ctrl+K =`, "Library" in the tool rail): pull ready-made pieces into a project. **Insert** puts a piece at the cursor of the most recent matching editor as one undoable edit, adding any `include`/`use` lines it needs at the top.
+- **CAD parts:**
+  - **Index:** every public module and function in the installed OpenSCAD libraries is searchable (over 4,000 in BOSL2, NopSCADlib, MCAD, Gridfinity, YAPP and others; indexed in about 0.1 s and cached).
+    - NopSCADlib's part constants are parts too: "arduino uno" finds `pcb(ArduinoUno3)`, "608" finds `ball_bearing(BB608)`.
+    - BOSL2 calls come from its `Usage:` lines.
+  - **Featured parts:** 24 hand-picked ones (screws, nuts, bearings, Arduino/ESP32/Pico/Pi boards, LCD, NEMA 17, rounded boxes, threads, gears, laser-cut boxes). Each renders with the real libraries (checked with OpenSCAD) and gets a preview on click.
+  - **More libraries:** threads-scad, smooth-prim and lasercut joined the catalog.
+- **Code:**
+  - **Snippets:** 20 for ESP32/Arduino, MicroPython, Python and OpenSCAD, covering Wi-Fi, deep sleep, LEDC PWM, Preferences, HTTP+JSON, MQTT, OTA, FreeRTOS, I2C scan, NeoPixel, I2S audio, debounced buttons and more. Every C++ snippet compiles for ESP32 (core 3.3), every OpenSCAD one renders and every Python one parses.
+  - **Packages:** PlatformIO registry search with "Add to platformio.ini", which edits `lib_deps` for the chosen environment and leaves the rest of the file alone.
+- **New-project starters:** PlatformIO ESP32, ESP-IDF, MicroPython and Raspberry Pi Pico SDK, next to the existing four.
+- **Obsidian-style notes:**
+  - **Templates:** 13 note templates (daily, build log, experiment, part, troubleshooting, decision, meeting, idea, project hub, test plan, 3D print log, order, weekly review). They use Obsidian's placeholders: `{{title}}`, `{{date}}`, `{{time}}`, `{{date:dddd D MMMM YYYY}}`, `{{yesterday}}`/`{{tomorrow}}`.
+    - Project templates in `.maker/note-templates/` or `templates/` are listed too, and replace built-ins of the same name.
+  - **Today's note** (`Ctrl+K -`) in `notes/daily/`.
+  - **Note systems:** lab notebook, PARA and Zettelkasten set up folders, hub notes and editable templates, never overwriting anything.
+  - **The preview now renders:**
+    - callouts (`> [!warning] Title`, foldable with `-`/`+`);
+    - `#tags` (click to see every note with that tag);
+    - `==highlights==`;
+    - `![[image.png]]` and project-relative images;
+    - `![[note]]` embed links.
+- **Web column:** an option to start the app's Tor when the app starts, and a message while a `.torrent` link is being fetched.
+
+### Changed
+- **AI chat:** the plugin skill is offered only for extending the app, so small local models no longer answer "change this CAD file" by writing a plugin. Plugin reviews now come with the facts about the sandbox.
+
+### Fixed
+- **Files changed outside the app** (another editor, `git checkout`, an agent) now reach open editors that have no unsaved edits, within about a second, and new or deleted files show up in the tree. Before, typing in the stale editor could autosave over the outside change.
+- **AI chat:** a reply that ends with no text, for example a thinking model that used its token limit on reasoning, now shows an error instead of disappearing.
+- **Cluster:** leases that end on app exit now also stop the node agent, not only its model.
+
+### Added (self-hosting, see `self-hosting-roadmap.md`)
+- **Claude Code column** (`Ctrl+K ,`): run Claude Code on the open project with your existing Claude Code login. Live transcript, Stop, follow-ups in the same session, cost and turns per run.
+  - Anything beyond file edits, reads and your allow-listed commands asks in the app's approval prompt.
+  - **Review per run:** each run's changes are tracked separately from other uncommitted work. Accept or reject per hunk or file, or reject all.
+  - **Privacy rules apply to runs:** secrets, keys, the app's own files and anything the project's privacy settings hide are denied to the agent's file tools. A shell command you approve can still read anything.
+  - Per-run and per-day limits (dollars and turns), an audit log of runs, and a "verified" status when every project check passed after the run's last change.
+- **Checks column** (`Ctrl+K /`): named project checks (type check, tests, lints) saved in `.maker/config.json`, with diagnostics that jump to the file. Agents can run them through the MCP tools `list_checks`, `run_check` and `read_diagnostics`.
+- **Self-upgrade** (source checkouts only): "Rebuild and restart" builds the app, self-tests the new build, switches to it and restores the previous build if it does not come up. "Roll back to previous build" and a live-reload session are in the same panel. Only a click starts it; no agent tool or shortcut can.
+- **Syntax highlighting** for Rust, TypeScript/JavaScript, Svelte, CSS, HTML, JSON, TOML, YAML, Python and shell, loaded on demand.
+- **Language servers** for Rust (rust-analyzer), TypeScript/JavaScript and Svelte besides clangd, when installed. Settings shows each server's state.
+- Debug builds expose MCP tools for the app's own window (`ui_snapshot`, `ui_send_key`, `ui_open`); set `MN_UI_TOOLS=1` to enable them elsewhere.
+
+### Changed
+- The top bar collapses in narrow windows instead of wrapping or pushing controls off-screen.
+- Dock terminals and agent runs no longer inherit `CLAUDE*`, `ANTHROPIC*` or `AI_AGENT` variables from the process that started the app.
+- Project snapshots skip `.maker/cache`.
+- A project with `ai.cloud_allowed: false` refuses Claude Code runs.
+- Every interface design now has the labelled tool rail on the left edge, styled to fit:
+  - Classic: flush icons with a cyan bar;
+  - Bench: keycaps with LEDs;
+  - Paper: index tabs in the serif;
+  - Studio: a floating card of soft keys;
+  - Blueprint: ruled drafting cells;
+  - TTY: the key letter in place of an icon.
+
+  This replaces the sidebar list, bottom dock, menu row and key bar that Paper, Studio, Blueprint and TTY used before. Classic had no launcher at all.
+
+### Added (interface designs)
+- **Six switchable interface designs:** Classic (unchanged, the default), Bench, Paper, Studio, Blueprint and TTY. Each has its own colours, type and chrome, and its own place for the new tool launcher (key rail, sidebar list, floating dock, menu row or key bar).
+  - Switch from the design button in the top bar, `Ctrl+K .` (next design), Settings, or the right-click menu. The choice is stored per device.
+  - Editor syntax colours and the terminal follow the design. 3D and plot canvases keep their dark background in the two light designs.
+
+### Added (Phase 12, ADR 0023)
+- **Executable notes:** a fenced block marked `{run}` gets a ▶ Run button. Supported: `python`, `bash`, `js`, `lua` and `http`.
+  - Results are written into the note right under the cell, with a ✓/✗ and time badge.
+  - Variables persist between cells of a note.
+  - Run all, Clear outputs, Restart kernels; `Shift+Enter` runs the cell under the cursor.
+- **Capabilities:** a note declares what its cells may do (`caps: [fs.read, net]` in its front matter), and you approve that once per device.
+  - Python and shell cells run inside a bubblewrap sandbox that sees only what you granted. JavaScript and Lua never get file or network access.
+  - Cells can't be granted hardware capabilities.
+  - The panic switch stops every running cell.
+- Front matter now shows as a small metadata block in the rendered view, instead of a rule and a heading.
+
+### Added (testing tiers, ADR 0022)
+- **Integration tier against real software** (`tests/integration/run.sh`, Docker):
+  - Mosquitto, SeaweedFS S3, rclone WebDAV, FTP, Radicale, Spoolman, Hamlib `rigctld`, `svnserve`, Keycloak and `sigrok-cli`.
+  - Our logic-analyzer importers and UART/I2C decoders are checked against libsigrok/libsigrokdecode.
+  - Single sign-on is checked against a real Keycloak in the browser suite.
+- **Fuzzing on stable Rust** (`crates/mn-fuzz`, 25 parser targets inside `cargo test`; `tests/fuzz/run.sh` for long runs). Failing inputs are shrunk and kept as regression seeds. It is coverage-blind, not libFuzzer (stated scope).
+- **Property tests:**
+  - multi-device sync convergence with no lost edits;
+  - Project Vault archive → browse → extract round trips across every layout, compression and cipher.
+- **Dependency checks:** `cargo audit` with a written disposition for each finding (`docs/security-audit.md`), and `cargo deny` for licenses (no GPL/AGPL/LGPL linked) and sources.
+- **Baofeng UV-17Pro-family radios over the cable (read-only):**
+  - Reads and decodes the channel memory: frequencies, offsets, CTCSS/DCS, power, wide/narrow, scan, names.
+  - Verified on a real UV-21Pro: three identical reads, 623 channels.
+  - Writing is not built. Bluetooth programming is not built either; the radio's BLE serial service didn't answer the cable protocol.
+
+### Fixed (found by the testing tiers)
+- **Sync:** two conflicts on one file within a minute produced the same conflict-copy name, so the second overwrote the first edit.
+- **Project Vault (plain layout):**
+  - Names differing only in case (`Readme.md` / `README.md`) overwrote each other in FAT; such a project is now refused, with the packed layout suggested.
+  - Names with emoji were rejected.
+- **Archive extraction:** tar hard links were resolved against the app's working directory, so a hostile OpenSCAD library bundle could link a file from your home folder into the target.
+- **Zip bombs:** 3MF and sigrok `.sr` files are now read with size limits.
+- **Subversion locks:** a lock broken or stolen by someone else was still shown as yours. The server is now authoritative, and the app warns you.
+- **Rig control:** status failed outright on rigs that can't report PTT.
+- **Crashes on malformed files:**
+  - The whole app crashed on a KiCad file nested 100k deep (stack overflow), and on an SVD file declaring a 4-billion-element array (100 GB allocation).
+  - Panics or overflows in the ELF, Intel HEX, SLCAN, TLE (including a guard for the sgp4 crate), OBD, VCD, unified-diff, hex-view and SVD readers, and on truncated UV-K5 images.
+- quick-xml upgraded to 0.42 (two DoS advisories).
+
 ### Added
 - **Project Vault** (`Ctrl+Alt+V`, also on the welcome screen):
   - Finished projects packed into one VHDX file: deduplicated, compressed, and optionally encrypted.
@@ -45,7 +323,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - First-run setup code. Plain HTTP: put TLS in front of it.
 
 ### Not built
-- **Android APK:** no Android SDK/NDK on the build machine (ADR 0018).
+- **Android APK:** no Android SDK/NDK on the build machine (ADR 0018). A Tauri mobile scaffold was added later (see Unreleased); no APK has been built.
 - **WebBluetooth meters.**
 - **An offline copy of server projects in the browser.**
 - **Image size:** the server image is 48 MB against a 35 MB target, because of the bundled CAD WebAssembly.
@@ -97,7 +375,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **STEP viewer:** `.step`/`.stp` open in the mesh column. They are tessellated by `occt-import-js` 0.0.23 (OpenCASCADE, LGPL-2.1, wasm loaded at runtime as a separate file) in a Web Worker that loads only when a STEP file is opened (7.6 MB wasm, not in the main bundle), with a 64 MiB size gate. Stats and bed check are the same as STL.
   - **OpenSCAD autocomplete and hover:** `mn-cad::symbols` indexes modules, functions and variables with their doc comments, follows `include`/`use` through the library dirs (depth 16, 600 files, cycle-safe), and caches library files by mtime. `include <BOSL2/std.scad>` gives 1,425 symbols in 14 ms cold, 0.4 ms warm (release). The editor completes project, library and ~90 built-in symbols and shows signature, doc and `file:line` on hover.
   - **File at revision API:** `Vcs::file_at` and `Vcs::file_history` for Git (HEAD), jj (`@-`) and Fossil (`current`), selected through path routing; commands `vcs_file_at`, `vcs_file_history`.
-  - **Visual 3D diff:** "Diff vs…" in the mesh and OpenSCAD columns (and "3D diff" in the version control diff view): old translucent red, new translucent green, changed triangles solid, old/overlay/new toggle, and a size/volume/triangle delta summary (`mn-cad::meshdiff`). Old `.scad` sources are rendered with the built-in engine; their includes resolve against the current files.
+  - **Visual 3D diff:** "Diff vs…" in the mesh and OpenSCAD columns (and "3D diff" in the version control diff view): old translucent red, new translucent green, changed triangles solid, old/overlay/new toggle, and a size/volume/triangle delta summary (`mn-cad::meshdiff`). Old `.scad` sources are rendered with the built-in engine; project-local includes resolve at the selected revision.
   - **KiCad visual diff (`crates/mn-kicad`):** S-expression parser and renderer for `.kicad_pcb` and `.kicad_sch` (KiCad 6–9) with no `kicad-cli` needed. KiCad files open in a pan/zoom column with a PCB layer filter. The diff matches parts by reference (UUID fallback) and reports added, removed, moved, rotated, value, layer and footprint changes; tracks, wires and vias match by geometry. Overlay colours: grey unchanged, red removed, green added, amber modified. Not drawn: text, dimensions, zone fills, drill holes; no multi-sheet traversal.
 - **Autosave, on by default:** editors save after a pause (1 s; 0.5/2/5 s selectable), and immediately when focus leaves the editor, the column closes or moves, a build starts, the project changes or the window closes. Edits typed during a save trigger another save. Toggle and delay in Settings (`Ctrl+K S`, per user). Remote (SSH) files stay manual.
 - **Bottom dock replaces the fixed serial monitor:** tabs for Serial, host Terminal (`mn-pty`, `Ctrl+K J`, several allowed) and a per-project Notepad (`.maker/scratchpad.md`, autosaved, `Ctrl+K Q`). Any strip column can be moved into the dock and back (`Ctrl+K D`, or the + menu and ↑ button). The dock can be open (drag the top edge to resize), minimized to its tab bar, or hidden (`Ctrl+K M`, or "▴ dock" in the status bar); hidden tabs keep their sessions. Layout and built-in tabs persist.

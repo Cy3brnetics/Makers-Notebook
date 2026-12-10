@@ -1,0 +1,31 @@
+{
+  "id": "code-find-tone",
+  "family": "code",
+  "prompt": "Which file and line calls tone() in the doorbell sketch? Answer only with JSON: {\"file\": \"<path>\", \"line\": <line number>}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "file": {
+          "regex": "doorbell\\.ino$"
+        },
+        "line": {
+          "eq": 18
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

@@ -36,3 +36,15 @@ describe("mindmap layout", () => {
     expect(contains(tree.children[0], 3)).toBe(false);
   });
 });
+
+it("lays out metadata and local thumbnails without altering source nodes", () => {
+  const source = n(0, "Build @R-20 #blue [[Notes|spec]] ![front](img.png) ![[back.jpg]]");
+  const node = layout(source, new Set()).nodes[0];
+  expect(node.label).toBe("Build");
+  expect(node.badges.map(({kind, label}) => [kind, label])).toEqual([
+    ["part", "@R-20"], ["tag", "#blue"], ["wiki", "spec"], ["image", "front"], ["image", "back.jpg"],
+  ]);
+  expect(node.badges.at(-1)!.x + node.badges.at(-1)!.width).toBeLessThan(node.width);
+  expect(source.text).toContain("[[Notes|spec]]");
+  expect(layout(n(1, "![x](https://example.com/i.png)"), new Set()).nodes[0].badges).toEqual([]);
+});

@@ -12,6 +12,45 @@ Markdown files open **rendered**. Double-click any text to edit it in place; `Es
 
 ![Rendered note](../images/notes.png)
 
+## Executable notes
+
+Any fenced code block marked `{run}` becomes a cell with a **▶ Run** button in the rendered note:
+
+````markdown
+---
+caps: [fs.read]
+---
+
+```python {run}
+rows = open('notes/readings.csv').read().splitlines()[1:]
+print(len(rows), 'readings')
+```
+````
+
+- **Languages:** `python`, `bash`, `js`, `lua` and `http` (a request: `POST http://…`, headers, a blank line, the body).
+- **Output** appears under the cell and is saved in the note, so it shows in version control.
+- **State:** variables carry over between cells of the same note until you **Restart kernels**.
+- **Running:** `Shift+Enter` in the source runs the cell under the cursor. The note's menu has **Run all cells**, **Clear outputs**, **Restart kernels** and **Forget capability approval**.
+- **Options:** `{run id=load timeout=120}` names a cell and gives it up to 120 s (the default is 30).
+
+To send a result from a cell named `reading`, declare `deps=reading` on the HTTP cell and use `{{inputs.reading}}` as the entire body. The runner encodes the value as JSON. Run the source cell first, or choose **Run all cells** to execute dependencies in order. The request requires the note’s `net` capability.
+
+Other cells receive the same values too: Python, JavaScript, TypeScript and Lua cells get an `inputs` table/object (`inputs.reading`), and bash cells get `$INPUTS` (the JSON) plus one `$INPUT_READING` variable per dependency (text values unquoted).
+
+**What cells may do.** A note lists capabilities in its front matter, and you approve the list once on each device; changing it asks again.
+
+| Capability | Allows |
+| :--- | :--- |
+| `fs.read` | reading project files (mounted read-only) |
+| `fs.write` | changing project files. `.maker/` and `.git`/`.hg`/`.jj`/`.svn` stay read-only, but build scripts can be changed, so grant it only to notes you trust. |
+| `net` | network access (needed by `http` cells) |
+| `shell` | running `bash` cells |
+
+- **Python and bash** run inside a bubblewrap sandbox with an empty home and no network unless granted. Install `bubblewrap` (`bwrap`); without it these cells don't run.
+- **JavaScript and Lua** run built into the app with no file or network access at all, with memory and time limits.
+- **Hardware:** notebook cells can never be granted serial writes, power-supply control or printer commands.
+- **The panic switch** (`Ctrl+Alt+Shift+K`) stops every running cell.
+
 ## Kanban boards and mind maps
 
 Any Markdown file with `##` headings and task lists can be shown as a **Board** or a **Map** (buttons in the editor header). Both views write their changes back to the Markdown, so the file stays the source of truth.

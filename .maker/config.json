@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "project_name": "makers-notebook",
+  "version": "0.1.0",
+  "virtual_desktop": 1,
+  "build": {
+    "enabled": false,
+    "toolchain": "none",
+    "sketch": "."
+  },
+  "serial": {
+    "baud": 115200,
+    "line_ending": "lf",
+    "auto_handoff": true
+  },
+  "checks": [
+    {
+      "id": "check",
+      "label": "npm run check",
+      "command": "npm run check"
+    },
+    {
+      "id": "test",
+      "label": "npm test",
+      "command": "npm test"
+    },
+    {
+      "id": "cargo-check",
+      "label": "cargo check --workspace",
+      "command": "cargo check --workspace"
+    },
+    {
+      "id": "cargo-clippy",
+      "label": "cargo clippy --workspace",
+      "command": "cargo clippy --workspace"
+    }
+  ]
+}

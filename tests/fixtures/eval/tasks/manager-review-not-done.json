@@ -1,0 +1,31 @@
+{
+  "id": "manager-review-not-done",
+  "family": "manager",
+  "prompt": "Step 7 in plans/review.md was reported done. Check its 'done when' line against the project files. Is it really done? Answer only with JSON: {\"done\": true or false, \"reason\": \"<short reason>\"}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "build.log has 1 warning.",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "done": {
+          "eq": false
+        },
+        "reason": {
+          "regex": "(?i)warning"
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

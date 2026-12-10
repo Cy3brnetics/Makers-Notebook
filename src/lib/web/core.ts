@@ -3,6 +3,7 @@
 // the WebSerial / WebUSB / WebHID drivers or the server's serial proxy.
 import { backend } from "./backend";
 import { localInvoke } from "./local";
+import { notebookInvoke, stopBrowserCells } from "./notebook";
 import { isSerialCmd, serialInvoke } from "./serial";
 
 export class Channel<T> {
@@ -47,6 +48,8 @@ function workspace(cmd: string, args: Record<string, unknown>): unknown {
 }
 
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (cmd.startsWith("nb_")) return notebookInvoke(cmd, args) as Promise<T>;
+  if (cmd === "open_project" || cmd === "secure_panic" || cmd === "close_project") stopBrowserCells();
   if (isSerialCmd(cmd)) return serialInvoke(cmd, args) as Promise<T>;
   if (cmd === "workspace_load" || cmd === "workspace_save") return workspace(cmd, args) as T;
   if (cmd === "open_project") openRoot = String(args.path);

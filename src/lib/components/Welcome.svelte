@@ -3,6 +3,7 @@
   import { api } from "../api";
   import { app, errorText, openFile, openProject, recentFiles, toast } from "../state.svelte";
   import WorkspaceCard from "./WorkspaceCard.svelte";
+  import { libraryApi } from "../library.svelte";
   import ProjectVaultColumn from "./ProjectVaultColumn.svelte";
   let showVault = $state(false);
 
@@ -15,12 +16,16 @@
   // Project dashboard: recent projects and new projects from templates.
   let { onOpenProject }: { onOpenProject: () => void } = $props();
 
-  const TEMPLATES = [
+  // The desktop backend has the full starter list (ADR 0029); these four also work in the browser version.
+  let TEMPLATES = $state([
     { id: "blank", name: "Notebook", about: "Notes, Kanban plan, no build" },
     { id: "arduino", name: "Arduino sketch", about: "Uno sketch with serial output, build enabled" },
     { id: "cad", name: "OpenSCAD part", about: "Parametric enclosure with customizer" },
     { id: "arduino_cad", name: "Arduino + enclosure", about: "Sketch plus a parametric case" },
-  ];
+  ]);
+  $effect(() => {
+    if (!import.meta.env.MN_WEB) void libraryApi.projectTemplates().then((t) => t.length && (TEMPLATES = t)).catch(() => undefined);
+  });
   let name = $state("");
   let template = $state("arduino");
   let git = $state(true);

@@ -1,0 +1,18 @@
+[package]
+name = "mn-imaging"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic image and SVG tooling for AI models and people: measure, describe, tile, compare, edit and sanitize images and SVGs; optional CLI back-ends run sandboxed"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mn-privacy = { path = "../mn-privacy" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+resvg = { version = "0.50", default-features = false }
+base64 = "0.22"
+tempfile = "3"
+
+[dev-dependencies]

@@ -174,6 +174,9 @@ pub trait Vcs: Send {
     fn smartlog(&self, _limit: usize) -> Result<Vec<Commit>> {
         Err(AdapterError::Unsupported { engine: self.engine().name(), what: "smartlog" })
     }
+    fn redo(&self) -> Result<()> {
+        Err(AdapterError::Unsupported { engine: self.engine().name(), what: "redo" })
+    }
     fn undo(&self) -> Result<()> {
         Err(AdapterError::Unsupported { engine: self.engine().name(), what: "undo" })
     }

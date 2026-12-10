@@ -1,0 +1,20 @@
+[package]
+name = "mn-cluster"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "AI cluster over SSH and WireGuard: node records, remote hardware probing, pure install/agent/VPN plans, WireGuard configs, lease expiry, and node agent HTTP client (ADR 0025)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+base64 = "0.22"
+rand = "0.8"
+mn-gate-proto = { path = "gate-proto", features = ["serde"] }
+
+[dev-dependencies]
+tempfile = "3"

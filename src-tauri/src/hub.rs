@@ -222,6 +222,8 @@ pub fn mqtt_subscribe(broker: mqtt::Broker, filters: Vec<String>, app: AppHandle
     tauri::async_runtime::spawn(async move {
         let a = app.clone();
         let r = mqtt::subscribe(&broker, &filters, &cancel, move |m| {
+            // Flows and other bus listeners: `on_mqtt_topic_receive`.
+            a.state::<AppState>().publish(mn_events::Topic::MqttTopicReceive, "mqtt", mqtt_event(id, &m));
             let _ = a.emit("mqtt://message", json!({ "id": id, "message": m }));
         })
         .await;
@@ -229,6 +231,16 @@ pub fn mqtt_subscribe(broker: mqtt::Broker, filters: Vec<String>, app: AppHandle
         app.state::<HubState>().subs.lock().unwrap().remove(&id);
     });
     Ok(id)
+}
+
+/// The `on_mqtt_topic_receive` payload: `{ subscription, topic, payload,
+/// retained, bytes }`, plus `parsed_json` when the payload is JSON.
+pub fn mqtt_event(subscription: u64, m: &mqtt::Message) -> serde_json::Value {
+    let mut v = json!({ "subscription": subscription, "topic": m.topic, "payload": m.payload, "retained": m.retained, "bytes": m.bytes });
+    if let Ok(j) = serde_json::from_str::<serde_json::Value>(&m.payload) {
+        v["parsed_json"] = j;
+    }
+    v
 }
 
 #[tauri::command]
@@ -330,8 +342,10 @@ async fn accept_loop(app: AppHandle, l: tokio::net::TcpListener, dir: PathBuf, c
                 async move { tokio::time::timeout(Duration::from_secs(120), rx).await.ok().and_then(Result::ok).unwrap_or(false) }
             };
             let a2 = app.clone();
+            let pid = offer_id.clone();
+            // `id` is the accepted offer's id (as in `landrop://offer` and `landrop://received`).
             let progress = move |done: u64, total: Option<u64>| {
-                let _ = a2.emit("landrop://progress", json!({ "done": done, "total": total }));
+                let _ = a2.emit("landrop://progress", json!({ "id": pid.load(std::sync::atomic::Ordering::Relaxed), "done": done, "total": total }));
             };
             let r = landrop::receive(&id, &name, stream, &dir, decide, &cancel, &progress).await;
             let n = offer_id.load(std::sync::atomic::Ordering::Relaxed);

@@ -8,3 +8,6 @@ description = "Thermal frames: parsing sensor lines (MLX90640, Lepton-sized), st
 
 [dependencies]
 serde.workspace = true
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }

@@ -14,6 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+mimalloc.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde.workspace = true
@@ -28,6 +29,7 @@ mn-projvault = { path = "../crates/mn-projvault" }
 mn-enclave = { path = "../crates/mn-enclave" }
 mn-workspace = { path = "../crates/mn-workspace" }
 mn-sim = { path = "../crates/mn-sim" }
+mn-notebook = { path = "../crates/mn-notebook" }
 mn-search = { path = "../crates/mn-search" }
 mn-vcs = { path = "../crates/mn-vcs" }
 mn-serial = { path = "../crates/mn-serial" }
@@ -47,6 +49,7 @@ mn-vault = { path = "../crates/mn-vault" }
 mn-privacy = { path = "../crates/mn-privacy" }
 mn-ai = { path = "../crates/mn-ai" }
 mn-mcp = { path = "../crates/mn-mcp" }
+mn-claude = { path = "../crates/mn-claude" }
 base64 = "0.22"
 blake3 = "1"
 zeroize = "1"
@@ -77,13 +80,54 @@ rand = "0.8"
 tar = "0.4"
 zstd = "0.13"
 mn-build = { path = "../crates/mn-build" }
+mn-checks = { path = "../crates/mn-checks" }
+mn-cluster = { path = "../crates/mn-cluster" }
+mn-engine = { path = "../crates/mn-engine" }
+mn-plugins = { path = "../crates/mn-plugins" }
+mn-design = { path = "../crates/mn-design" }
+mn-web = { path = "../crates/mn-web" }
+mn-keys = { path = "../crates/mn-keys" }
+mn-library = { path = "../crates/mn-library" }
+mn-circuit = { path = "../crates/mn-circuit" }
+mn-squirrel = { path = "../crates/mn-squirrel" }
+notify = "8"
+walkdir = "2"
+url = "2"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+mn-upgrade = { path = "../crates/mn-upgrade" }
 mn-binary = { path = "../crates/mn-binary" }
 mn-lsp = { path = "../crates/mn-lsp" }
+mn-guard = { path = "../crates/mn-guard" }
+mn-context = { path = "../crates/mn-context" }
+mn-tune = { path = "../crates/mn-tune" }
+mn-index = { path = "../crates/mn-index" }
+mn-workflow = { path = "../crates/mn-workflow" }
+mn-imaging = { path = "../crates/mn-imaging" }
+mn-wiki = { path = "../crates/mn-wiki" }
+mn-uibuilder = { path = "../crates/mn-uibuilder" }
+mn-loop = { path = "../crates/mn-loop" }
+mn-assistant = { path = "../crates/mn-assistant" }
+mn-voice = { path = "../crates/mn-voice" }
+mn-agents = { path = "../crates/mn-agents" }
+mn-provenance = { path = "../crates/mn-provenance" }
+mn-containers = { path = "../crates/mn-containers" }
+mn-flow = { path = "../crates/mn-flow" }
+mn-daemon = { path = "../crates/mn-daemon" }
+mn-channels = { path = "../crates/mn-channels" }
+mn-eval = { path = "../crates/mn-eval" }
+mn-manager = { path = "../crates/mn-manager" }
+git2.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 async-trait = "0.1"
 futures-util = "0.3"
 tokio-util = "0.7"
+regex = "1"
+globset = "0.4"
+similar = "2"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,0 +1,17 @@
+[package]
+name = "mn-tune"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Hard-coded machinery that gets the most out of small local models: GBNF tool-call grammars and tolerant parsing, per-family profiles, cache-friendly prompt layout, search/replace edits, task routing, check-and-retry, result cache, few-shot store, per-model scorecard and speculative-decoding pairing. Pure: no model calls, no network, no async"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+regex = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

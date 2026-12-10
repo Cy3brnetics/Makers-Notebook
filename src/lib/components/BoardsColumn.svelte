@@ -188,7 +188,7 @@
     font-size: 12px;
   }
   .item.cur {
-    background: rgba(6, 182, 212, 0.08);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
   .grow {
     flex: 1;

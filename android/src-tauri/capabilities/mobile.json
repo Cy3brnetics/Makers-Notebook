@@ -1,0 +1,12 @@
+{
+  "identifier": "mobile-devices",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": [
+    "serialplugin:allow-available-ports", "serialplugin:allow-open",
+    "serialplugin:allow-read-binary", "serialplugin:allow-write-binary",
+    "serialplugin:allow-close", "serialplugin:allow-write-data-terminal-ready",
+    "serialplugin:allow-write-request-to-send",
+    "barcode-scanner:allow-request-permissions", "barcode-scanner:allow-scan"
+  ]
+}

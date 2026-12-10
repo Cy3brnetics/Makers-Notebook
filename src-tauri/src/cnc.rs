@@ -12,6 +12,8 @@ use mn_cnc::grbl::{self, Counter, Machine, Reply};
 use mn_cnc::{drill, level, svg};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -254,11 +256,23 @@ fn write(state: &AppState, rel: &str, text: &str) -> CmdResult<()> {
     std::fs::write(full, text).map_err(err)
 }
 
-/// Colours (layers) in an SVG, with shape counts and size.
+fn drawing(root: &Path, path: &str) -> CmdResult<svg::Drawing> {
+    let file = super::resolve(root, path)?;
+    if path.to_ascii_lowercase().ends_with(".dxf") {
+        let mut text = String::new();
+        std::fs::File::open(file).map_err(err)?
+            .take(mn_cnc::dxf::MAX_BYTES as u64 + 1)
+            .read_to_string(&mut text).map_err(err)?;
+        mn_cnc::dxf::parse(&text)
+    } else {
+        svg::parse(&std::fs::read_to_string(file).map_err(err)?, 0.05)
+    }
+}
+
+/// Drawing layers with shape counts and size.
 #[tauri::command]
 pub fn svg_layers(path: String, state: State<'_, AppState>) -> CmdResult<Value> {
-    let text = std::fs::read_to_string(super::resolve(&state.root()?, &path)?).map_err(err)?;
-    let d = svg::parse(&text, 0.05)?;
+    let d = drawing(&state.root()?, &path)?;
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for s in &d.shapes {
         *counts.entry(s.color.clone()).or_default() += 1;
@@ -268,8 +282,7 @@ pub fn svg_layers(path: String, state: State<'_, AppState>) -> CmdResult<Value> 
 
 #[tauri::command]
 pub fn cnc_laser(path: String, layers: BTreeMap<String, svg::Layer>, s_max: f64, travel: f64, state: State<'_, AppState>) -> CmdResult<Value> {
-    let text = std::fs::read_to_string(super::resolve(&state.root()?, &path)?).map_err(err)?;
-    let d = svg::parse(&text, 0.05)?;
+    let d = drawing(&state.root()?, &path)?;
     let job = svg::laser_gcode(&d, &layers, s_max.max(1.0), travel.max(100.0));
     let out = out_path(&path, "laser");
     write(&state, &out, &job.gcode)?;

@@ -1,0 +1,14 @@
+{
+  "realm": "makers",
+  "enabled": true,
+  "sslRequired": "none",
+  "users": [
+    { "username": "robin", "enabled": true, "email": "robin@example.org", "emailVerified": true, "firstName": "Robin", "lastName": "Tester",
+      "credentials": [{ "type": "password", "value": "robin-pass", "temporary": false }] }
+  ],
+  "clients": [
+    { "clientId": "notebook", "enabled": true, "protocol": "openid-connect", "publicClient": false, "secret": "notebook-secret",
+      "standardFlowEnabled": true, "redirectUris": ["http://localhost:*"], "webOrigins": ["+"],
+      "attributes": { "pkce.code.challenge.method": "S256" } }
+  ]
+}

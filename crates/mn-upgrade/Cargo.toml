@@ -1,0 +1,20 @@
+[package]
+name = "mn-upgrade"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Self-upgrade for a source checkout: detection, the phase state machine, saved builds and the engine that rebuilds, self-tests, switches and rolls back (self-hosting roadmap S5)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+blake3 = "1"
+mn-config = { path = "../mn-config" }
+mn-checks = { path = "../mn-checks" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

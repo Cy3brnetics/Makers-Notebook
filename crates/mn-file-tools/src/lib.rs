@@ -377,11 +377,12 @@ pub fn hex_page(path: &Path, offset: u64, rows: usize, width: usize) -> Result<H
 }
 
 pub fn hex_rows(bytes: &[u8], base: u64, width: usize) -> Vec<HexRow> {
+    let width = width.max(1);
     bytes
         .chunks(width)
         .enumerate()
         .map(|(i, c)| HexRow {
-            offset: base + (i * width) as u64,
+            offset: base.saturating_add((i * width) as u64),
             hex: c.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "),
             ascii: c.iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect(),
         })
@@ -977,5 +978,20 @@ mod tests {
         let nd = json_grid("{\"t\":1}\n{\"t\":2}\n", 1, 10).unwrap();
         assert_eq!((nd.total_rows, nd.rows.len()), (2, 1));
         assert!(json_grid("{nope", 0, 1).is_err());
+    }
+}
+
+/// Mutation fuzzing of the private archive-listing parsers (crates/mn-fuzz).
+#[cfg(test)]
+mod fuzz_listings {
+    #[test]
+    fn fuzz_archive_listings() {
+        // The listing parsers read output of bsdtar/7z run on untrusted archives.
+        let tar = "-rw-r--r--  0 me     me        12 Nov 15 12:00 a.txt\ndrwxr-xr-x  0 me     me         0 Nov 15 12:00 dir/\nlrwxrwxrwx  0 me  me  0 Nov 15 12:00 link -> /etc/passwd\n";
+        let sz = "Path = x.7z\nType = 7z\n----------\nPath = a.txt\nSize = 12\nModified = 2026-11-15 12:00:00\nAttributes = A\n\nPath = dir\nSize = 0\nAttributes = D\n";
+        mn_fuzz::Fuzz::new("archive_list").seeds([tar, sz]).dict(["Path = ", "Size = ", "\n\n", " -> ", "../", "/"]).run_str(|t| {
+            let _ = super::rar::parse_bsdtar(t);
+            let _ = super::rar::parse_7z(t);
+        });
     }
 }

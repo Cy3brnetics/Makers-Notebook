@@ -48,8 +48,9 @@ pub fn handle(gw: &Gateway, session: &Session, msg: &Value) -> Option<Value> {
         }
         "ping" => ok(id, json!({})),
         "tools/list" => {
+            // Tools the user turned off are not listed (the gateway refuses them anyway).
             let tools: Vec<Value> = gw
-                .tools()
+                .enabled_tools()
                 .into_iter()
                 .map(|t| {
                     json!({

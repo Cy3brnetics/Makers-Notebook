@@ -4,7 +4,7 @@
   import { count, move, remove, split, walk, type Layout, type Pathx } from "../boxlayout";
   import { app, errorText, openCad, openFile, toast } from "../state.svelte";
   import { api } from "../api";
-  import { outlineFrom, type Pt } from "../outline";
+  import { outlineFrom, contours, type Outline } from "../outline";
 
   // Box studio (§3.12.5): parameters and a compartment floorplan that write a
   // .scad file using the bundled mn_box library. Hand edits to the file's
@@ -14,12 +14,12 @@
   interface Params {
     w: number; d: number; h: number; wall: number; floor: number; radius: number; shape: string; lid: string; lid_h: number;
     layout: Layout; divider_t: number; scoop: number; dividers_in_lid: boolean; magnets: boolean; gridfinity: boolean; label: boolean; clearance: number; view: string;
-    outline: Pt[];
+    outline: Outline;
   }
   const defaults: Params = { w: 100, d: 60, h: 35, wall: 2, floor: 1.6, radius: 4, shape: "rounded", lid: "cap", lid_h: 8, layout: [], divider_t: 1.2, scoop: 0, dividers_in_lid: false, magnets: false, gridfinity: false, label: false, clearance: 0.25, view: "open", outline: [] };
   let outlineFile = $state("");
 
-  /** Load the first closed shape of an SVG or DXF in the project as the box outline. */
+  /** Load the closed contours of an SVG or DXF in the project as the box outline. */
   async function loadOutline(): Promise<void> {
     try {
       const f = await api.readFile(outlineFile.trim());
@@ -28,7 +28,7 @@
       p.shape = "custom";
       // Keep the width and match the source's proportions.
       p.d = Math.round(Math.max(10, Math.min(1000, p.w / o.aspect)) * 10) / 10;
-      toast(`Outline with ${o.points.length} points loaded`, "ok", 3000);
+      toast(`Outline with ${contours(o.points).length} contour(s) loaded`, "ok", 3000);
       changed();
     } catch (e) {
       toast(errorText(e), "error", 8000);
@@ -47,6 +47,10 @@
   // Floorplan geometry (SVG units = mm).
   const inner = $derived({ w: p.w - 2 * p.wall, d: p.d - 2 * p.wall });
   const geo = $derived(walk(p.layout, 0, 0, inner.w, inner.d, p.divider_t));
+  const clipId = $derived(`box-outline-${column.id}`);
+  const outlinePath = $derived(p.shape === "custom" ? contours(p.outline).map(ring =>
+    "M" + ring.map(([x,y]) => `${x*p.w-p.wall},${y*p.d-p.wall}`).join(" L") + " Z"
+  ).join(" ") : "");
   const scale = $derived(Math.min(360 / Math.max(inner.w, 1), 220 / Math.max(inner.d, 1)));
 
   async function load(): Promise<void> {
@@ -155,7 +159,7 @@
         <label class="field"><span>{label}</span><input type="number" step="0.1" min="0" bind:value={p[k as "w"]} oninput={changed} aria-label={label} /> <span class="faint small">mm</span></label>
       {/each}
       <label class="field"><span>Shape</span>
-        <select bind:value={p.shape} onchange={changed} aria-label="Shape">{#each ["rounded", "sharp", "circle", "oval", "hexagon", "heart"] as s (s)}<option value={s}>{s}</option>{/each}<option value="custom" disabled={p.outline.length < 3}>custom outline</option></select>
+        <select bind:value={p.shape} onchange={changed} aria-label="Shape">{#each ["rounded", "sharp", "circle", "oval", "hexagon", "heart"] as s (s)}<option value={s}>{s}</option>{/each}<option value="custom" disabled={!p.outline.length}>custom outline</option></select>
       </label>
       <label class="field"><span>Lid</span>
         <select bind:value={p.lid} onchange={changed} aria-label="Lid">{#each [["cap", "drop-in cap"], ["hinged", "print-in-place hinge"], ["none", "none"]] as [v, l] (v)}<option value={v}>{l}</option>{/each}</select>
@@ -167,7 +171,7 @@
 
     <div class="row small">
       <input class="mono grow" bind:value={outlineFile} placeholder="outline.svg or .dxf in the project" aria-label="Outline file" />
-      <button class="ghost" onclick={loadOutline} disabled={!outlineFile.trim()} title="Use the first closed shape of an SVG (path, polygon, rect, circle, ellipse) or DXF (LWPOLYLINE) as the box outline">Load outline</button>
+      <button class="ghost" onclick={loadOutline} disabled={!outlineFile.trim()} title="Use the closed contours of an SVG (path, polygon, rect, circle, ellipse) or DXF (LWPOLYLINE) as the box outline">Load outline</button>
     </div>
 
     <h5>Compartments <span class="faint small">({count(p.layout)}) · click one, then split; drag a divider to move it</span></h5>
@@ -189,17 +193,18 @@
       onpointerup={endDrag}>
       <!-- SVG y grows down; the floorplan is drawn with the front (y = 0) at the bottom. -->
       <g transform="translate(0 {inner.d}) scale(1 -1)">
+        {#if outlinePath}<defs><clipPath id={clipId}><path d={outlinePath} clip-rule="evenodd" /></clipPath></defs>{/if}
+        <g clip-path={outlinePath ? `url(#${clipId})` : undefined}>
         {#each geo.cells as c (c.path.join("."))}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <rect x={c.x} y={c.y} width={Math.max(c.w, 0)} height={Math.max(c.h, 0)} class="cell" class:sel={same(selected, c.path)} onclick={() => (selected = c.path)}></rect>
         {/each}
-        {#if p.shape === "custom" && p.outline.length > 2}
-          <polygon class="outline" points={p.outline.map(([x, y]) => `${x * p.w - p.wall},${y * p.d - p.wall}`).join(" ")}></polygon>
-        {/if}
         {#each geo.divs as d (d.path.join(".") + d.axis)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <rect x={d.x} y={d.y} width={d.w} height={d.h} class="div {d.axis}" onpointerdown={(e) => startDrag(e, d)}></rect>
         {/each}
+        </g>
+        {#if outlinePath}<path class="outline" d={outlinePath} />{/if}
       </g>
       {#each geo.cells as c (c.path.join(".") + "t")}
         <text x={c.x + c.w / 2} y={inner.d - (c.y + c.h / 2)} class="mm" font-size={Math.max(3, Math.min(c.w, c.h) / 6)}>{c.w.toFixed(0)}×{c.h.toFixed(0)}</text>
@@ -238,14 +243,14 @@
     touch-action: none;
   }
   .cell {
-    fill: rgba(6, 182, 212, 0.08);
+    fill: color-mix(in srgb, var(--accent) 8%, transparent);
     cursor: pointer;
   }
   .cell:hover {
-    fill: rgba(6, 182, 212, 0.18);
+    fill: color-mix(in srgb, var(--accent) 18%, transparent);
   }
   .cell.sel {
-    fill: rgba(245, 158, 11, 0.3);
+    fill: color-mix(in srgb, var(--accent-2) 30%, transparent);
   }
   .div {
     fill: var(--amber);

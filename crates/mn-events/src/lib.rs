@@ -4,7 +4,15 @@
 //! Every topic in the registry is listed so names cannot drift, but a topic
 //! can only be published once its subsystem ships ([`Topic::available`]).
 //! That enforces the §5.0 dependency rule: event triggers are enabled per
-//! target as the target ships.
+//! target as the target ships. [`Topic::produced`] says whether the desktop
+//! app actually publishes it (the flow checker warns about the rest).
+//!
+//! Payload notes for topics with more than one producer:
+//! - `on_webhook_receive`: `{ hook, body, signed, via }` from the inventory
+//!   API (`via: "local-api"`) and the flows webhook listener (`via: "flows"`,
+//!   plus `flow`, `trigger`). Tokens are never put on the bus.
+//! - `on_serial_regex`: `{ port, line, groups, pattern, flow, trigger }` when
+//!   a line matched an enabled flow's serial trigger.
 
 use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -59,15 +67,15 @@ topics! {
     WindowBlur => "on_window_blur", V0_1;
     ColumnFocus => "on_column_focus", V0_1;
     DesktopSwitch => "on_desktop_switch", V0_1;
-    AppIdleTimeout => "on_app_idle_timeout", V1_0;
+    AppIdleTimeout => "on_app_idle_timeout", V0_3;
     // Hardware & bus
     SerialData => "on_serial_data", V0_1;
-    SerialRegex => "on_serial_regex", V1_0;
+    SerialRegex => "on_serial_regex", V0_3;
     SerialConnect => "on_serial_connect", V0_1;
     SerialDisconnect => "on_serial_disconnect", V0_1;
     ScpiResponse => "on_scpi_response", V0_3;
     MqttTopicReceive => "on_mqtt_topic_receive", V0_3;
-    BleAdvertisement => "on_ble_advertisement", V1_0;
+    BleAdvertisement => "on_ble_advertisement", V0_3;
     BleValue => "on_ble_value", V0_3;
     ThermalAlarm => "on_thermal_alarm", V0_3;
     // Fabrication & print
@@ -102,12 +110,69 @@ topics! {
     // Local API
     WebhookReceive => "on_webhook_receive", V0_3;
     // Timers
-    CronIntervalTimer => "cron_interval_timer", V1_0;
+    CronIntervalTimer => "cron_interval_timer", V0_3;
 }
+
+/// Topics the desktop app publishes (a test in the app checks each one has
+/// a publish site). Keep in step with the app; anything missing here makes
+/// the flow checker warn that a trigger on it will never fire.
+pub const PRODUCED: &[Topic] = &[
+    Topic::FileCreate,
+    Topic::FileOpen,
+    Topic::FileEdit,
+    Topic::FileSave,
+    Topic::FileClose,
+    Topic::FileDelete,
+    Topic::WindowFocus,
+    Topic::WindowBlur,
+    Topic::ColumnFocus,
+    Topic::DesktopSwitch,
+    Topic::AppIdleTimeout,
+    Topic::SerialData,
+    Topic::SerialRegex,
+    Topic::SerialConnect,
+    Topic::SerialDisconnect,
+    Topic::ScpiResponse,
+    Topic::MqttTopicReceive,
+    Topic::BleAdvertisement,
+    Topic::BleValue,
+    Topic::ThermalAlarm,
+    Topic::PrintStart,
+    Topic::PrintLayer,
+    Topic::PrintPause,
+    Topic::PrintFinish,
+    Topic::PrintError,
+    Topic::BedTempReached,
+    Topic::CadRecompile,
+    Topic::CompileStart,
+    Topic::CompileSuccess,
+    Topic::CompileError,
+    Topic::FlashSuccess,
+    Topic::FlashFail,
+    Topic::VcsCommit,
+    Topic::VcsPush,
+    Topic::VcsBranchSwitch,
+    Topic::VcsTag,
+    Topic::VcsConflict,
+    Topic::TransferComplete,
+    Topic::TransferFail,
+    Topic::InventoryStockChange,
+    Topic::InventoryLowStock,
+    Topic::InventoryPartScan,
+    Topic::InventorySpoolDeduct,
+    Topic::InventoryBomReserve,
+    Topic::WebhookReceive,
+    Topic::CronIntervalTimer,
+];
 
 impl Topic {
     pub fn available(self) -> bool {
         self.milestone() <= BUILD_MILESTONE
+    }
+
+    /// Available and published somewhere in the desktop app.
+    pub fn produced(self) -> bool {
+        self.available() && PRODUCED.contains(&self)
     }
 }
 
@@ -223,14 +288,31 @@ mod tests {
     #[test]
     fn later_phase_topics_are_gated() {
         let bus = EventBus::default();
-        assert_eq!(
-            bus.publish(Topic::BleAdvertisement, "x", json!({})).unwrap_err(),
-            PublishError::NotAvailable("on_ble_advertisement")
-        );
+        // Every topic ships in this build; the gate still refuses anything later.
+        for t in Topic::ALL {
+            if t.milestone() > BUILD_MILESTONE {
+                assert_eq!(bus.publish(*t, "x", json!({})).unwrap_err(), PublishError::NotAvailable(t.name()));
+            }
+        }
         assert_eq!(
             bus.publish(Topic::FileOpen, "x", json!(1)).unwrap_err(),
             PublishError::PayloadNotObject
         );
         assert!(bus.publish(Topic::FileOpen, "x", json!({})).is_ok());
+    }
+
+    #[test]
+    fn the_former_later_topics_ship_and_have_producers() {
+        for t in [Topic::AppIdleTimeout, Topic::SerialRegex, Topic::BleAdvertisement, Topic::CronIntervalTimer, Topic::DesktopSwitch, Topic::MqttTopicReceive, Topic::CadRecompile] {
+            assert!(t.available() && t.produced(), "{}", t.name());
+        }
+        let bus = EventBus::default();
+        assert!(bus.publish(Topic::BleAdvertisement, "ble", json!({ "address": "AA" })).is_ok());
+    }
+
+    #[test]
+    fn every_available_topic_is_produced() {
+        let missing: Vec<&str> = Topic::ALL.iter().filter(|t| t.available() && !t.produced()).map(|t| t.name()).collect();
+        assert!(missing.is_empty(), "available but nothing publishes: {missing:?}");
     }
 }

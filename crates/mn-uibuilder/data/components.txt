@@ -1,0 +1,791 @@
+# The UI builder's component catalog. Hand-written: the generator, the
+# validator, the properties panel and the AI's ops schema all read it.
+#
+# %%% id
+# title / group / about / a11y: text
+# container: yes|no          (may it hold children)
+# prop: name | type | default | about
+#   types: string, text (multi-line), number, int, bool, color (#rrggbb),
+#          list (comma separated), icon, enum(a,b,c), int(min..max), number(min..max)
+# value: the prop that is two-way when bound to a state variable (inputs)
+# events: click, change, submit, close, release
+# targets: target ids, or families:
+#   web  = every browser target (html, website-static, react, vue, svelte,
+#          sveltekit, tauri-app, esp32-arduino, micropython, python-fastapi)
+#   site = web without the microcontrollers
+#   app  = site without website-static (needs live data or a backend)
+# prop kinds also: page, pages, collection, field, fields, records, record
+
+%%% page
+title: Page
+group: Layout
+about: The root of one screen. Holds a column of children.
+container: yes
+prop: title | string | Main | Shown in the browser tab and the page switcher
+targets: web, lvgl
+a11y: One h1-level heading per page helps screen readers.
+
+%%% stack
+title: Stack
+group: Layout
+about: Lays children out in a row or a column.
+container: yes
+prop: direction | enum(column,row) | column | Row or column
+prop: wrap | bool | false | Let a row wrap onto more lines
+targets: web, lvgl
+
+%%% grid
+title: Grid
+group: Layout
+about: Lays children out in N equal columns (one column on narrow phones).
+container: yes
+prop: columns | int(1..6) | 2 | Number of columns
+targets: web, lvgl
+
+%%% card
+title: Card
+group: Layout
+about: A framed box with an optional title, for grouping controls.
+container: yes
+prop: title | string |  | Title at the top (empty = none)
+targets: web, lvgl
+
+%%% tabs
+title: Tabs
+group: Layout
+about: Shows one child at a time; each child is one tab panel.
+container: yes
+prop: labels | list | One,Two | Tab names, one per child
+targets: web, lvgl
+a11y: Uses role=tablist and aria-selected; arrow keys switch tabs.
+
+%%% modal
+title: Modal
+group: Layout
+about: A dialog over the page; bind open to a bool to show it.
+container: yes
+prop: title | string | Dialog | Dialog title
+prop: open | bool | false | Shown (bind to a bool variable)
+events: close
+targets: web, lvgl
+a11y: Uses role=dialog with a labelled title; Escape closes it.
+
+%%% form
+title: Form
+group: Layout
+about: Groups inputs with a submit button; Enter submits.
+container: yes
+prop: submit_label | string | Save | Text on the submit button
+events: submit
+targets: web, lvgl
+
+%%% heading
+title: Heading
+group: Display
+about: A title line.
+container: no
+prop: text | string | Heading | The heading text
+prop: level | enum(1,2,3) | 2 | 1 = biggest
+targets: web, lvgl
+
+%%% text
+title: Text
+group: Display
+about: A paragraph of text.
+container: no
+prop: text | text | Some text | The text
+prop: muted | bool | false | Dimmer colour
+targets: web, lvgl
+
+%%% image
+title: Image
+group: Display
+about: A picture from a URL or a file served next to the page.
+container: no
+prop: src | string | logo.png | Image URL or path
+prop: alt | string | Logo | Describes the picture for screen readers
+prop: fit | enum(contain,cover) | contain | How it fills its box
+targets: web
+a11y: Always describe the picture in alt (or leave alt empty if purely decorative).
+
+%%% icon
+title: Icon
+group: Display
+about: A small symbol from the built-in icon set.
+container: no
+prop: name | icon | bolt | Which icon
+prop: label | string |  | Spoken name (empty = decorative)
+targets: web, lvgl
+
+%%% divider
+title: Divider
+group: Display
+about: A thin line between sections.
+container: no
+targets: web, lvgl
+
+%%% spacer
+title: Spacer
+group: Layout
+about: Empty space; in a row it pushes the next items to the end.
+container: no
+prop: size | enum(xs,sm,md,lg,xl,fill) | md | How much space (fill = take what is left)
+targets: web, lvgl
+
+%%% button
+title: Button
+group: Input
+about: Runs a handler when pressed.
+container: no
+prop: label | string | Button | Text on the button
+prop: variant | enum(primary,secondary,danger,ghost) | primary | Look
+prop: disabled | bool | false | Greyed out
+events: click
+targets: web, lvgl
+a11y: Say what happens ("Turn pump on"), not "Click here".
+
+%%% toggle
+title: Switch
+group: Input
+about: An on/off switch.
+container: no
+prop: label | string | Switch | Label next to the switch
+prop: value | bool | false | On or off
+value: value
+events: change
+targets: web, lvgl
+a11y: Uses role=switch with aria-checked.
+
+%%% checkbox
+title: Checkbox
+group: Input
+about: A tick box.
+container: no
+prop: label | string | Option | Label next to the box
+prop: value | bool | false | Ticked
+value: value
+events: change
+targets: web, lvgl
+
+%%% slider
+title: Slider
+group: Input
+about: Pick a number by dragging.
+container: no
+prop: label | string | Level | Label above the slider
+prop: value | number | 50 | Current value
+prop: min | number | 0 | Lowest value
+prop: max | number | 100 | Highest value
+prop: step | number | 1 | Step size
+prop: unit | string |  | Unit shown after the value (%, °C …)
+value: value
+events: change
+targets: web, lvgl
+a11y: The native range input is keyboard accessible; the label is linked with for=.
+
+%%% number_input
+title: Number input
+group: Input
+about: Type a number, with - and + steppers.
+container: no
+prop: label | string | Number | Label
+prop: value | number | 0 | Current value
+prop: min | number | 0 | Lowest value
+prop: max | number | 100 | Highest value
+prop: step | number | 1 | Step size
+prop: unit | string |  | Unit after the box
+value: value
+events: change
+targets: web, lvgl
+
+%%% text_input
+title: Text input
+group: Input
+about: A one-line text box.
+container: no
+prop: label | string | Name | Label
+prop: value | string |  | Current text
+prop: placeholder | string |  | Hint shown when empty
+prop: kind | enum(text,password,email,url,number) | text | Keyboard / masking
+value: value
+events: change, submit
+targets: web, lvgl
+
+%%% select
+title: Select
+group: Input
+about: Pick one option from a drop-down list.
+container: no
+prop: label | string | Mode | Label
+prop: options | list | Off,Low,High | The choices
+prop: value | string | Off | Selected option
+value: value
+events: change
+targets: web, lvgl
+
+%%% radio
+title: Radio group
+group: Input
+about: Pick one of a few options, all visible.
+container: no
+prop: label | string | Choice | Group label
+prop: options | list | A,B,C | The choices
+prop: value | string | A | Selected option
+value: value
+events: change
+targets: web, lvgl
+a11y: Rendered as a fieldset with a legend.
+
+%%% color_picker
+title: Colour picker
+group: Input
+about: Pick a colour (for RGB LEDs, NeoPixels).
+container: no
+prop: label | string | Colour | Label
+prop: value | color | #ff8800 | Current colour
+value: value
+events: change
+targets: web
+
+%%% joystick
+title: Joystick
+group: Input
+about: A thumb stick or D-pad for robots: x and y go from -100 to 100.
+container: no
+prop: label | string | Drive | Label
+prop: mode | enum(stick,dpad) | stick | Analogue stick or four buttons
+prop: x | number | 0 | Left/right, -100 to 100 (bind to drive a motor)
+prop: y | number | 0 | Down/up, -100 to 100
+value: x
+events: change, release
+targets: web
+a11y: Arrow keys move it in 25 steps when focused; Space recentres.
+
+%%% file_upload
+title: File upload
+group: Input
+about: Pick a file in the browser; its text goes into a variable.
+container: no
+prop: label | string | File | Label
+prop: accept | string | .txt,.csv,.json | Allowed file types
+prop: value | string |  | The file's text (first 256 KB)
+value: value
+events: change
+targets: app
+
+%%% gauge
+title: Gauge
+group: Display
+about: A dial showing a number between min and max.
+container: no
+prop: label | string | Temperature | Label
+prop: value | number | 0 | Current value
+prop: min | number | 0 | Dial start
+prop: max | number | 100 | Dial end
+prop: unit | string |  | Unit
+prop: decimals | int(0..4) | 0 | Decimal places
+targets: web, lvgl
+a11y: Uses role=meter with aria-valuenow.
+
+%%% progress
+title: Progress bar
+group: Display
+about: A bar filled from 0 to max.
+container: no
+prop: label | string | Progress | Label
+prop: value | number | 0 | Current value
+prop: max | number | 100 | Full value
+targets: web, lvgl
+
+%%% led
+title: LED indicator
+group: Display
+about: A coloured dot that lights when its value is true.
+container: no
+prop: label | string | Status | Label
+prop: value | bool | false | Lit
+prop: color | enum(green,red,amber,blue) | green | Colour when lit
+targets: web, lvgl
+a11y: The label and an "on"/"off" text are read out; colour alone carries no meaning.
+
+%%% readout
+title: Value readout
+group: Display
+about: A big number with a label and unit, for sensor values.
+container: no
+prop: label | string | Value | Label
+prop: value | number | 0 | The value
+prop: unit | string |  | Unit
+prop: decimals | int(0..4) | 1 | Decimal places
+targets: web, lvgl
+
+%%% chart
+title: Chart
+group: Display
+about: A line chart of a value over time: each new value is added on the right.
+container: no
+prop: label | string | History | Label
+prop: value | number | 0 | Bind to a number; every change adds a point
+prop: points | int(5..200) | 40 | Points kept
+prop: min | number | 0 | Bottom of the scale (min = max: automatic)
+prop: max | number | 0 | Top of the scale
+prop: unit | string |  | Unit
+targets: web, lvgl
+
+%%% table
+title: Table
+group: Display
+about: Rows and columns of text; bind value to a string of CSV lines to update it.
+container: no
+prop: columns | list | Name,Value | Column headings
+prop: value | text | a,1 | Rows: one per line, cells separated by commas
+targets: web, lvgl
+
+%%% log
+title: Log view
+group: Display
+about: A scrolling console: every change of the bound string adds a line.
+container: no
+prop: label | string | Log | Label
+prop: value | string |  | Bind to a string; each new value is a new line
+prop: lines | int(5..500) | 50 | Lines kept
+targets: web, lvgl
+a11y: Uses role=log so new lines are announced politely.
+
+%%% slot
+title: Layout slot
+group: Internal
+about: The root of a layout shell area (header, sidebar or footer) shared by pages.
+container: yes
+targets: web
+
+%%% section
+title: Section
+group: Layout
+about: A page section with an optional title and subtitle (a landmark for screen readers).
+container: yes
+prop: title | string |  | Section heading
+prop: subtitle | string |  | Line under the heading
+targets: web
+
+%%% accordion
+title: Accordion
+group: Layout
+about: Collapsible panels; each child is one panel.
+container: yes
+prop: labels | list | First,Second | Panel titles, one per child
+prop: multiple | bool | false | Allow several open at once
+targets: web
+a11y: Headers are buttons with aria-expanded.
+
+%%% navbar
+title: Navbar
+group: Navigation
+about: A top bar with a brand name and links to pages; collapses to a menu on phones.
+container: no
+prop: brand | string | My site | Name on the left
+prop: pages | pages |  | Pages to link (empty = every page not hidden)
+targets: web
+a11y: A nav landmark; the current page has aria-current.
+
+%%% sidebar_nav
+title: Sidebar nav
+group: Navigation
+about: A vertical list of page links, for app layouts.
+container: no
+prop: title | string |  | Heading above the links
+prop: pages | pages |  | Pages to link (empty = every page not hidden)
+targets: web
+
+%%% tab_bar
+title: Tab bar
+group: Navigation
+about: Bottom navigation for mobile-style apps: an icon and label per page.
+container: no
+prop: pages | pages |  | Pages (empty = every page not hidden)
+prop: icons | list | home,bell,info | Icon per page
+targets: web
+
+%%% breadcrumb
+title: Breadcrumb
+group: Navigation
+about: Where this page sits: Home / Section / Page.
+container: no
+prop: pages | pages |  | Trail of pages (empty = the home page then this one)
+targets: web
+
+%%% link
+title: Link
+group: Navigation
+about: A text link to a page or an external URL.
+container: no
+prop: text | string | Learn more | Link text
+prop: page | page |  | Page to open
+prop: url | string |  | External URL (used when no page is set)
+targets: web
+
+%%% footer
+title: Footer
+group: Navigation
+about: Bottom of the page: a line of text and links.
+container: no
+prop: text | string | © Your name | Footer text
+prop: pages | pages |  | Pages to link
+targets: web
+
+%%% menu
+title: Menu
+group: Navigation
+about: A button that opens a list of choices.
+container: no
+prop: label | string | Actions | Button text
+prop: items | list | Edit,Duplicate,Delete | Choices
+events: select
+targets: web
+a11y: Arrow keys move through items; Escape closes.
+
+%%% pagination
+title: Pagination
+group: Navigation
+about: Previous / page numbers / next.
+container: no
+prop: value | int(1..9999) | 1 | Current page
+prop: pages | int(1..9999) | 5 | Number of pages
+value: value
+events: change
+targets: web
+
+%%% stepper
+title: Stepper
+group: Navigation
+about: Shows progress through steps (checkout, setup wizard).
+container: no
+prop: steps | list | Details,Address,Confirm | Step names
+prop: value | int(0..50) | 0 | Current step (0 = first)
+targets: web
+
+%%% hero
+title: Hero
+group: Marketing
+about: A big headline block with a call to action, for landing pages.
+container: no
+prop: title | string | Build something great | Headline
+prop: subtitle | text | A short sentence about what this is. | Supporting text
+prop: cta_label | string | Get started | Button text (empty = none)
+prop: cta_page | page |  | Page the button opens
+prop: image | string |  | Optional image URL
+events: click
+targets: web
+
+%%% feature_grid
+title: Feature grid
+group: Marketing
+about: Features as icon + title + text tiles. One per line: icon, Title and Text separated by bars.
+container: no
+prop: items | text | bolt \| Fast \| Starts in a second.\nwifi \| Connected \| Talks to your devices.\ncheck \| Reliable \| Tested every day. | One feature per line
+prop: columns | int(1..4) | 3 | Columns on wide screens
+targets: web
+
+%%% pricing_table
+title: Pricing table
+group: Marketing
+about: Plans side by side. One per line: Name, Price and features (separated by ;) separated by bars.
+container: no
+prop: plans | text | Free \| $0 \| 1 project; Community help\nPro \| $9/mo \| Unlimited projects; Email help | One plan per line
+prop: highlight | string | Pro | Plan to highlight
+events: select
+targets: web
+
+%%% testimonial
+title: Testimonial
+group: Marketing
+about: A quote with who said it.
+container: no
+prop: quote | text | It just works. | The quote
+prop: author | string | Ada L. | Who said it
+prop: role | string | Maker | Their role
+targets: web
+
+%%% stat_tile
+title: Stat tile
+group: Display
+about: A key number with a label and a change indicator, for dashboards.
+container: no
+prop: label | string | Revenue | What it measures
+prop: value | string | 1,240 | The number
+prop: delta | string | +12% | Change
+prop: trend | enum(up,down,flat) | up | Direction of the change
+targets: web
+
+%%% badge
+title: Badge
+group: Display
+about: A small coloured label (status, count).
+container: no
+prop: text | string | New | Text
+prop: tone | enum(neutral,accent,ok,warn,danger) | accent | Colour
+targets: web
+
+%%% chip
+title: Chip
+group: Display
+about: A rounded tag, optionally removable.
+container: no
+prop: text | string | Tag | Text
+prop: removable | bool | false | Shows an ✕ that fires close
+events: close
+targets: web
+
+%%% avatar
+title: Avatar
+group: Display
+about: A round picture or initials.
+container: no
+prop: name | string | Ada Lovelace | Whose avatar (initials and alt text)
+prop: src | string |  | Picture URL (empty = initials)
+prop: size | enum(sm,md,lg) | md | Size
+targets: web
+
+%%% tooltip
+title: Tooltip
+group: Display
+about: Text with a hint shown on hover or focus.
+container: no
+prop: text | string | Hover me | The visible text
+prop: tip | string | More about this | The hint
+targets: web
+a11y: The hint is linked with aria-describedby and shown on keyboard focus too.
+
+%%% alert
+title: Alert
+group: Feedback
+about: A coloured message box (info, success, warning, error).
+container: no
+prop: title | string | Heads up | Title
+prop: text | text | Something you should know. | Message
+prop: tone | enum(info,ok,warn,danger) | info | Kind
+prop: dismissible | bool | false | Shows a close button
+events: close
+targets: web
+a11y: role=alert for warn/danger, role=status otherwise.
+
+%%% toast_area
+title: Toast area
+group: Feedback
+about: Where toast handlers show their messages (one per app; put it in the shell).
+container: no
+prop: position | enum(bottom-right,bottom-left,top-right,top-center) | bottom-right | Corner
+targets: web
+a11y: aria-live=polite.
+
+%%% empty_state
+title: Empty state
+group: Feedback
+about: A friendly placeholder for "nothing here yet", with an optional action.
+container: no
+prop: icon | icon | info | Icon
+prop: title | string | Nothing here yet | Title
+prop: text | text | Add your first item to get started. | Explanation
+prop: action_label | string |  | Button text (empty = none)
+events: click
+targets: web
+
+%%% textarea
+title: Text area
+group: Input
+about: Multi-line text.
+container: no
+prop: label | string | Notes | Label
+prop: value | text |  | Current text
+prop: placeholder | string |  | Hint shown when empty
+prop: rows | int(2..30) | 4 | Visible lines
+value: value
+events: change
+targets: web
+
+%%% search_box
+title: Search box
+group: Input
+about: A search field; change fires as you type, submit on Enter.
+container: no
+prop: placeholder | string | Search… | Hint
+prop: value | string |  | Current text
+value: value
+events: change, submit
+targets: web
+a11y: role=search with a labelled input.
+
+%%% date_picker
+title: Date / time picker
+group: Input
+about: Pick a date, a time, or both (native pickers).
+container: no
+prop: label | string | Date | Label
+prop: kind | enum(date,time,datetime-local) | date | What to pick
+prop: value | string |  | Current value (ISO text)
+value: value
+events: change
+targets: web
+
+%%% markdown
+title: Markdown text
+group: Display
+about: Rich text written in Markdown (headings, lists, bold, italics, links, code).
+container: no
+prop: text | text | ## Title\nSome **bold** text and a [link](https://example.com). | Markdown source
+targets: web
+
+%%% video_embed
+title: Video / embed
+group: Display
+about: A YouTube or Vimeo video, or a video file.
+container: no
+prop: src | string | https://www.youtube.com/watch?v=dQw4w9WgXcQ | Video URL
+prop: title | string | Video | Describes the video
+targets: site
+a11y: The frame has a title.
+
+%%% map_placeholder
+title: Map
+group: Display
+about: A map placeholder with a link to OpenStreetMap at a location (no map library or API key).
+container: no
+prop: label | string | Our workshop | Place name
+prop: lat | number(-90..90) | 51.5 | Latitude
+prop: lon | number(-180..180) | -0.12 | Longitude
+targets: web
+
+%%% bar_chart
+title: Bar chart
+group: Charts
+about: Bars from label,value lines (bind data to a string variable to update it).
+container: no
+prop: label | string | Sales | Title
+prop: data | text | Mon,3\nTue,5\nWed,2\nThu,6 | One label,value per line
+prop: unit | string |  | Unit
+targets: web
+
+%%% pie_chart
+title: Pie chart
+group: Charts
+about: A pie of label,value lines.
+container: no
+prop: label | string | Share | Title
+prop: data | text | Parts,45\nLabour,30\nShipping,25 | One label,value per line
+targets: web
+
+%%% calendar_month
+title: Calendar month
+group: Input
+about: A month grid; picking a day sets the value (YYYY-MM-DD).
+container: no
+prop: month | string |  | Month shown, YYYY-MM (empty = this month)
+prop: value | string |  | Selected day
+value: value
+events: change
+targets: web
+
+%%% list
+title: List
+group: Data
+about: A list of records from a collection (or a bound list variable), or fixed lines of text.
+container: no
+prop: collection | collection |  | Collection to list
+prop: rows | records |  | Bind to a list variable instead
+prop: title_field | field |  | Field for the main line (empty = the first text field)
+prop: subtitle_field | field |  | Field for the second line
+prop: items | text | First item\nSecond item | Fixed lines when no collection
+prop: link_to | page |  | Detail page (gets the record's id as :id)
+events: select
+targets: site
+
+%%% list_item
+title: List item
+group: Data
+about: One row of a hand-made list: icon, title, subtitle, optional link.
+container: no
+prop: title | string | Item | Main line
+prop: subtitle | string |  | Second line
+prop: icon | icon | info | Icon
+prop: link_to | page |  | Page it opens
+events: click
+targets: web
+
+%%% card_grid
+title: Card grid
+group: Data
+about: Records as cards in a responsive grid.
+container: no
+prop: collection | collection |  | Collection to show
+prop: rows | records |  | Bind to a list variable instead
+prop: title_field | field |  | Card title field
+prop: text_field | field |  | Card text field
+prop: image_field | field |  | Image URL field
+prop: columns | int(1..6) | 3 | Columns on wide screens
+prop: link_to | page |  | Detail page (gets :id)
+events: select
+targets: site
+
+%%% data_table
+title: Data table
+group: Data
+about: Records in a table with sorting, a filter box and pages.
+container: no
+prop: collection | collection |  | Collection to show
+prop: rows | records |  | Bind to a list variable instead
+prop: columns | fields |  | Fields to show (empty = all)
+prop: page_size | int(5..200) | 10 | Rows per page
+prop: searchable | bool | true | Show the filter box
+prop: link_to | page |  | Detail page (gets :id)
+events: select
+targets: site
+a11y: Sortable headers are buttons with aria-sort.
+
+%%% kanban_column
+title: Kanban column
+group: Data
+about: A column of cards: records of a collection whose field equals a value (e.g. status = todo).
+container: no
+prop: title | string | To do | Column title
+prop: collection | collection |  | Collection
+prop: field | field |  | Field to match (e.g. status)
+prop: equals | string | todo | Value it must have
+prop: title_field | field |  | Card title field
+events: select
+targets: app
+
+%%% collection_form
+title: Record form
+group: Data
+about: A form for one record of a collection, with inputs and validation from its field rules. Saves through the collection's create/update.
+container: no
+prop: collection | collection |  | Collection
+prop: fields | fields |  | Fields to edit (empty = all)
+prop: mode | enum(create,edit) | create | New record, or edit the one in the route's :id
+prop: value | record |  | Bind to a record variable (optional)
+prop: submit_label | string | Save | Button text
+prop: then | page |  | Page to open after saving
+value: value
+events: submit
+targets: app
+
+%%% record_detail
+title: Record detail
+group: Data
+about: Shows one record: from the route's :id, or a bound record variable.
+container: no
+prop: collection | collection |  | Collection
+prop: record | record |  | Bind to a record variable instead
+prop: fields | fields |  | Fields to show (empty = all)
+targets: app
+
+%%% login_form
+title: Login form
+group: Data
+about: Email + password with a submit button; connect submit to an auth_login handler.
+container: no
+prop: title | string | Sign in | Title
+prop: submit_label | string | Sign in | Button text
+prop: signup | bool | false | Sign-up form (adds a name field)
+events: submit
+targets: app

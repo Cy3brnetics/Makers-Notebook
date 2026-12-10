@@ -1,8 +1,9 @@
 <script lang="ts">
   // Static import: a lazy chunk named "pdf-*.js" is served as application/pdf by the asset protocol.
   import { imagePdf, toBase64 } from "../pdfwriter";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { api, type FileView, type OutlineNode, type OutlineOp } from "../api";
+  import { resolveRelative } from "../markdown";
   import { contains, layout, ROW_H, type LaidOut } from "../mindmap";
   import { app, editorIsDirty, errorText, openFile, toast, type Column , closeColumn } from "../state.svelte";
 
@@ -23,11 +24,46 @@
   const name = $derived(column.path.split("/").pop() ?? column.path);
   const laid = $derived(tree ? layout(tree, folded, name.replace(/\.md$/i, "")) : null);
 
+  let thumbnails = $state<Record<string, string>>({});
+  let loadId = 0;
+  let pendingThumbnails = Promise.resolve();
+
+  async function loadThumbnails(root: OutlineNode, id: number) {
+    const paths = new Set(layout(root, new Set()).nodes.flatMap(n =>
+      n.badges.filter(b => b.kind === "image").map(b => b.target)));
+    const next: Record<string, string> = Object.create(null);
+    for (const path of paths) {
+      if (id !== loadId) return;
+      try {
+        const bytes = await api.readBytes(resolveRelative(column.path, path));
+        const bitmap = await createImageBitmap(new Blob([bytes]));
+        try {
+          const scale = Math.min(1, 96 / Math.max(bitmap.width, bitmap.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          next[path] = canvas.toDataURL();
+        } finally {
+          bitmap.close();
+        }
+      } catch {
+        // Keep the image badge and its description when the attachment is missing.
+      }
+    }
+    if (id === loadId) thumbnails = next;
+  }
+
   async function load(): Promise<void> {
     try {
-      file = await api.readFile(column.path);
-      if (file.text === null) throw new Error("Not a text file.");
-      tree = await api.mdOutline(file.text);
+      const id = ++loadId;
+      const loaded = await api.readFile(column.path);
+      if (loaded.text === null) throw new Error("Not a text file.");
+      const outline = await api.mdOutline(loaded.text);
+      if (id !== loadId) return;
+      file = loaded;
+      tree = outline;
+      pendingThumbnails = loadThumbnails(outline, id);
     } catch (e) {
       toast(errorText(e), "error", 6000);
     }
@@ -159,6 +195,9 @@
   }
 
   async function exportAs(kind: "svg" | "png" | "pdf"): Promise<void> {
+    await pendingThumbnails;
+    await tick();
+    if (!svg) return;
     const text = svgText();
     const base = column.path.replace(/\.md$/i, "");
     try {
@@ -203,7 +242,10 @@
     window.addEventListener("mn:file-changed", onChanged);
     void load();
   });
-  onDestroy(() => window.removeEventListener("mn:file-changed", onChanged));
+  onDestroy(() => {
+    ++loadId;
+    window.removeEventListener("mn:file-changed", onChanged);
+  });
 </script>
 
 <section class="col" class:focused={app.columns[app.focused]?.id === column.id} onfocusin={() => (app.focused = index)} style="--col-w: 760px">
@@ -253,9 +295,18 @@
               onpointerup={() => dropTarget === n.key && drop(n)}
             >
               <rect class:dragging={dragging === n.node.line && dropTarget !== null} width={n.width} height={ROW_H - 8} rx="6" />
-              <text x="10" y={(ROW_H - 8) / 2 + 4}>
-                {#if n.node.checked !== null}{n.node.checked ? "☑ " : "☐ "}{/if}{n.depth === 0 && n.node.line === null ? name.replace(/\.md$/i, "") : n.node.text}
-              </text>
+              <text x="10" y={(ROW_H - 8) / 2 + 4} textLength={n.label.length * 7.2} lengthAdjust="spacingAndGlyphs">{n.label}</text>
+              {#each n.badges as badge}
+                <g transform="translate({badge.x},3)">
+                  <title>{badge.kind} · {badge.target}</title>
+                  <rect width={badge.width} height="20" rx="4" style:fill={badge.kind === "part" ? "#583c1e" : badge.kind === "tag" ? "#483357" : "#234452"} />
+                  {#if badge.kind === "image" && thumbnails[badge.target]}
+                    <image href={thumbnails[badge.target]} width={badge.width} height="20" />
+                  {:else}
+                    <text x="5" y="14" style="fill:#fff" textLength={badge.width - 10} lengthAdjust="spacingAndGlyphs">{badge.kind === "image" ? "▧" : badge.label}</text>
+                  {/if}
+                </g>
+              {/each}
               {#if n.node.children.length && n.node.line !== null}
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <g class="fold" role="button" tabindex="-1" transform="translate({n.width + 4},{(ROW_H - 8) / 2})" onclick={(e) => { e.stopPropagation(); toggleFold(n.node.line!); }}>

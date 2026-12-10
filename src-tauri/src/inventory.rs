@@ -43,7 +43,7 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 /// Where the open project's stockroom lives.
-fn db_path(state: &AppState) -> (PathBuf, &'static str) {
+pub(crate) fn db_path(state: &AppState) -> (PathBuf, &'static str) {
     let per_project = state
         .config()
         .ok()
@@ -58,6 +58,10 @@ fn db_path(state: &AppState) -> (PathBuf, &'static str) {
 /// Run `f` on the stockroom, then forward any events it produced.
 pub(crate) fn with<R>(state: &AppState, inv: &InventoryState, f: impl FnOnce(&mut Inventory) -> mn_inventory::Result<R>) -> CmdResult<R> {
     let (path, _) = db_path(state);
+    with_path(state, inv, path, f)
+}
+
+pub(crate) fn with_path<R>(state: &AppState, inv: &InventoryState, path: PathBuf, f: impl FnOnce(&mut Inventory) -> mn_inventory::Result<R>) -> CmdResult<R> {
     let mut g = inv.db.lock().unwrap();
     if g.as_ref().is_none_or(|(p, _)| *p != path) {
         *g = Some((path.clone(), Inventory::open(&path).map_err(err)?));
@@ -538,16 +542,25 @@ pub fn inventory_export(path: String, state: State<'_, AppState>, inv: State<'_,
     Ok(path)
 }
 
-/// Used by the print telemetry listener (Phase 4) when it lands: deduct from the spool in `slot`.
-#[allow(dead_code)]
+/// Called by the printer telemetry listener (`transfer.rs`) when a print
+/// finishes: deduct the filament used from the spool in `slot`.
 pub fn on_print_finish(app: &AppHandle, slot: &str, grams: f64) -> CmdResult<()> {
     let state = app.state::<AppState>();
     let inv = app.state::<InventoryState>();
-    with(&state, &inv, |db| {
-        if let Some(s) = db.spools()?.into_iter().find(|s| s.slot.as_deref() == Some(slot)) {
-            db.deduct_spool(s.id, grams, "on_print_finish")?;
-            super::invio::spoolman_used(app, s.external_id.as_deref(), grams);
+    let after = with(&state, &inv, |db| {
+        let Some(s) = db.spools()?.into_iter().find(|s| s.slot.as_deref() == Some(slot)) else { return Ok(None) };
+        let after = db.deduct_spool(s.id, grams, "on_print_finish")?;
+        super::invio::spoolman_used(app, s.external_id.as_deref(), grams);
+        Ok(Some((s.remaining_g, after)))
+    })?;
+    // An ordinary deduction raises no inventory event (only running the spool
+    // empty does, and that one is already published): announce it so open
+    // views reload.
+    if let Some((before, s)) = after {
+        let depleted = s.remaining_g < mn_inventory::spool::DEPLETED_G && before >= mn_inventory::spool::DEPLETED_G;
+        if !depleted {
+            state.publish(Topic::InventorySpoolDeduct, "inventory", json!({ "event_type": "spool_deduct", "sku": format!("spool:{}", s.id), "new_quantity": s.remaining_g, "delta": s.remaining_g - before, "source": "on_print_finish" }));
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }

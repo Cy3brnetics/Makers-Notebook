@@ -1,0 +1,181 @@
+# Svelte 5 markup per component. {{x}} is escaped for Svelte markup,
+# {{{x}}} is generated. Per prop p the generator provides:
+#   t_p  text:       {ui.var} or escaped text
+#   a_p  attribute:  {ui.var} or "text" / {42} / {true}
+#   j_p  expression: ui.var or a JSON literal
+# Writable props (input values) also have commit_p / local_p statements
+# that store `v`; events have on_e (handler id) and run_e (`run("id", v);`).
+%%% page
+---
+{{^kit}}{#if nav.page === "{{page_id}}"}
+{{/kit}}<section id="{{id}}" class="mn-page {{cls}}" aria-label={{{a_title}}}{{{attrs}}}>
+{{{children}}}</section>
+{{^kit}}{/if}
+{{/kit}}
+%%% stack
+---
+<div id="{{id}}" class="mn-stack mn-{{direction}}{{#wrap}} mn-wrap{{/wrap}} {{cls}}"{{{attrs}}}>
+{{{children}}}</div>
+%%% grid
+---
+<div id="{{id}}" class="mn-grid mn-cols-{{columns}} {{cls}}"{{{attrs}}}>
+{{{children}}}</div>
+%%% card
+---
+<section id="{{id}}" class="mn-card {{cls}}"{{{attrs}}}>
+{{#has_title}}<h3 class="mn-card-title">{{{t_title}}}</h3>
+{{/has_title}}{{{children}}}</section>
+%%% tabs
+---
+<div id="{{id}}" class="mn-tabs {{cls}}"{{{attrs}}}>
+<div role="tablist">{{{tab_buttons}}}</div>
+{{{panels}}}</div>
+%%% tabs.tab
+---
+<button type="button" role="tab" id="{{id}}_tab{{i}}" aria-selected={(tabsel.{{id}} ?? 0) === {{i}}} onclick={() => (tabsel.{{id}} = {{i}})}>{{label}}</button>
+%%% tabs.panel
+---
+{#if (tabsel.{{id}} ?? 0) === {{i}}}
+<div role="tabpanel" aria-labelledby="{{id}}_tab{{i}}">
+{{{child}}}</div>
+{/if}
+%%% modal
+---
+{#if {{{j_open}}}}
+<div id="{{id}}" class="mn-modal {{cls}}" role="dialog" aria-modal="true" aria-labelledby="{{id}}_title" tabindex="-1" onkeydown={(e) => { if (e.key === "Escape") { const v = false; {{{commit_open}}}{{{run_close}}} } }}{{{attrs}}}>
+<div class="mn-modal-box">
+<header><h3 id="{{id}}_title">{{{t_title}}}</h3><button type="button" class="mn-modal-x" aria-label="Close" onclick={() => { const v = false; {{{commit_open}}}{{{run_close}}} }}>&times;</button></header>
+{{{children}}}</div>
+</div>
+{/if}
+%%% form
+---
+<form id="{{id}}" class="mn-form {{cls}}" novalidate onsubmit={(e) => { e.preventDefault(); const v = undefined; {{{run_submit}}} }}{{{attrs}}}>
+{{{children}}}<div class="mn-form-actions"><button type="submit" class="mn-button mn-primary">{{{t_submit_label}}}</button></div>
+</form>
+%%% heading
+---
+<h{{level}} id="{{id}}" class="mn-heading {{cls}}"{{{attrs}}}>{{{t_text}}}</h{{level}}>
+%%% text
+---
+<p id="{{id}}" class="mn-text{{#muted}} mn-muted{{/muted}} {{cls}}"{{{attrs}}}>{{{t_text}}}</p>
+%%% image
+---
+<img id="{{id}}" class="mn-image mn-fit-{{fit}} {{cls}}" src={{{a_src}}} alt={{{a_alt}}}{{{attrs}}} />
+%%% icon
+---
+<span id="{{id}}" class="mn-icon {{cls}}"{{#label}} role="img" aria-label={{{a_label}}}{{/label}}{{^label}} aria-hidden="true"{{/label}}{{{attrs}}}><svg viewBox="0 0 24 24">{{{svg}}}</svg></span>
+%%% divider
+---
+<hr id="{{id}}" class="mn-divider {{cls}}"{{{attrs}}} />
+%%% spacer
+---
+<div id="{{id}}" class="mn-spacer mn-space-{{size}} {{cls}}" aria-hidden="true"{{{attrs}}}></div>
+%%% button
+---
+<button type="button" id="{{id}}" class="mn-button mn-{{variant}} {{cls}}" disabled={{{a_disabled}}} onclick={() => { const v = undefined; {{{run_click}}} }}{{{attrs}}}>{{{t_label}}}</button>
+%%% toggle
+---
+<label id="{{id}}" class="mn-toggle {{cls}}"{{{attrs}}}><input type="checkbox" role="switch" checked={{{a_value}}} onchange={(e) => { const v = e.currentTarget.checked; {{{commit_value}}}{{{run_change}}} }} /><span class="mn-switch" aria-hidden="true"></span><span>{{{t_label}}}</span></label>
+%%% checkbox
+---
+<label id="{{id}}" class="mn-check {{cls}}"{{{attrs}}}><input type="checkbox" checked={{{a_value}}} onchange={(e) => { const v = e.currentTarget.checked; {{{commit_value}}}{{{run_change}}} }} /><span>{{{t_label}}}</span></label>
+%%% slider
+---
+<div id="{{id}}" class="mn-field mn-slider {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in"><span>{{{t_label}}}</span> <output>{ {{{j_value}}} }</output> <span>{{{t_unit}}}</span></label>
+<input id="{{id}}_in" type="range" min={{{a_min}}} max={{{a_max}}} step={{{a_step}}} value={{{a_value}}} oninput={(e) => { const v = +e.currentTarget.value; {{{local_value}}} }} onchange={(e) => { const v = +e.currentTarget.value; {{{commit_value}}}{{{run_change}}} }} />
+</div>
+%%% number_input
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in">{{{t_label}}}</label>
+<div class="mn-number"><button type="button" aria-label="Decrease" onclick={() => { const v = Math.max({{{j_min}}}, ({{{j_value}}}) - {{{j_step}}}); {{{commit_value}}}{{{run_change}}} }}>&minus;</button><input id="{{id}}_in" type="number" inputmode="decimal" min={{{a_min}}} max={{{a_max}}} step={{{a_step}}} value={{{a_value}}} onchange={(e) => { const v = Math.min({{{j_max}}}, Math.max({{{j_min}}}, +e.currentTarget.value)); {{{commit_value}}}{{{run_change}}} }} /><button type="button" aria-label="Increase" onclick={() => { const v = Math.min({{{j_max}}}, ({{{j_value}}}) + {{{j_step}}}); {{{commit_value}}}{{{run_change}}} }}>+</button><span class="mn-unit">{{{t_unit}}}</span></div>
+</div>
+%%% text_input
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in">{{{t_label}}}</label>
+<input id="{{id}}_in" type="{{kind}}" value={{{a_value}}} placeholder={{{a_placeholder}}} autocomplete="off" onchange={(e) => { const v = e.currentTarget.value; {{{commit_value}}}{{{run_change}}} }} onkeydown={(e) => { if (e.key === "Enter") { const v = e.currentTarget.value; {{{commit_value}}}{{{run_submit}}} } }} />
+</div>
+%%% select
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in">{{{t_label}}}</label>
+<select id="{{id}}_in" value={{{a_value}}} onchange={(e) => { const v = e.currentTarget.value; {{{commit_value}}}{{{run_change}}} }}>{#each {{{j_options}}} as o}<option value={o}>{o}</option>{/each}</select>
+</div>
+%%% radio
+---
+<fieldset id="{{id}}" class="mn-radio {{cls}}"{{{attrs}}}>
+<legend>{{{t_label}}}</legend>
+{#each {{{j_options}}} as o}<label><input type="radio" name="{{id}}" value={o} checked={({{{j_value}}}) === o} onchange={() => { const v = o; {{{commit_value}}}{{{run_change}}} }} /> <span>{o}</span></label>{/each}
+</fieldset>
+%%% color_picker
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in">{{{t_label}}}</label>
+<input id="{{id}}_in" type="color" value={{{a_value}}} onchange={(e) => { const v = e.currentTarget.value; {{{commit_value}}}{{{run_change}}} }} />
+</div>
+%%% joystick
+---
+<Joystick id="{{id}}" cls="{{cls}}" label={{{a_label}}} mode={{{a_mode}}} x={{{a_x}}} y={{{a_y}}}{{{attrs}}} onmove={(x, y, final) => { if (final) { let v = x; {{{commit_x}}} v = y; {{{commit_y}}} v = x + "," + y; {{{run_change}}} } else { let v = x; {{{local_x}}} v = y; {{{local_y}}} } }} onrelease={() => { let v = 0; {{{commit_x}}}{{{commit_y}}} v = "0,0"; {{{run_release}}} }} />
+%%% file_upload
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in">{{{t_label}}}</label>
+<input id="{{id}}_in" type="file" accept={{{a_accept}}} onchange={(e) => { const f = e.currentTarget.files?.[0]; if (f) f.slice(0, 262144).text().then((text) => { let v = text; {{{commit_value}}} v = f.name; {{{run_change}}} }); }} />
+</div>
+%%% gauge
+---
+<Gauge id="{{id}}" cls="{{cls}}" label={{{a_label}}} value={{{a_value}}} min={{{a_min}}} max={{{a_max}}} unit={{{a_unit}}} decimals={{{a_decimals}}}{{{attrs}}} />
+%%% progress
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<div class="mn-label"><span>{{{t_label}}}</span> <span>{Math.round((({{{j_value}}}) / (({{{j_max}}}) || 1)) * 100)}%</span></div>
+<progress max={{{a_max}}} value={{{a_value}}} aria-label={{{a_label}}}></progress>
+</div>
+%%% led
+---
+<div id="{{id}}" class="mn-led mn-led-{{color}} {{cls}}" class:mn-on={{{a_value}}}{{{attrs}}}><span class="mn-dot" aria-hidden="true"></span><span>{{{t_label}}}</span><span class="mn-sr">{({{{j_value}}}) ? "on" : "off"}</span></div>
+%%% readout
+---
+<div id="{{id}}" class="mn-readout {{cls}}"{{{attrs}}}>
+<div class="mn-label">{{{t_label}}}</div>
+<div class="mn-big" aria-live="polite"><span>{fmt({{{j_value}}}, {{{j_decimals}}})}</span><span class="mn-unit">{{{t_unit}}}</span></div>
+</div>
+%%% chart
+---
+<Chart id="{{id}}" cls="{{cls}}" label={{{a_label}}} value={{{a_value}}} points={{{a_points}}} min={{{a_min}}} max={{{a_max}}} unit={{{a_unit}}}{{{attrs}}} />
+%%% table
+---
+<div id="{{id}}" class="mn-table-wrap {{cls}}"{{{attrs}}}>
+<table class="mn-table"><thead><tr>{#each {{{j_columns}}} as c}<th scope="col">{c}</th>{/each}</tr></thead><tbody>{#each rows({{{j_value}}}) as row}<tr>{#each row as cell}<td>{cell}</td>{/each}</tr>{/each}</tbody></table>
+</div>
+%%% log
+---
+<Log id="{{id}}" cls="{{cls}}" label={{{a_label}}} value={{{a_value}}} lines={{{a_lines}}}{{{attrs}}} />
+%%% nav.button
+---
+<button type="button" aria-current={nav.page === "{{page}}" ? "page" : "false"} onclick={() => show("{{page}}")}>{{title}}</button>
+%%% unsupported
+---
+<!-- {{type}} {{id}} is not available for this target -->
+%%% slot
+---
+<div id="{{id}}" class="mn-slot {{cls}}"{{{attrs}}}>
+{{{children}}}</div>
+%%% section
+---
+<section id="{{id}}" class="mn-section {{cls}}"{{{attrs}}}>
+{{#title}}<h2 class="mn-section-title">{{{t_title}}}</h2>
+{{/title}}{{#subtitle}}<p class="mn-section-sub">{{{t_subtitle}}}</p>
+{{/subtitle}}{{{children}}}</section>
+%%% accordion
+---
+<div id="{{id}}" class="mn-accordion {{cls}}"{{{attrs}}}>
+{{{panels}}}</div>
+%%% accordion.item
+---
+<div class="mn-acc-item"><h3 class="mn-acc-h"><button type="button" aria-expanded={(tabsel.{{id}} ?? 0) === {{i}}} onclick={() => (tabsel.{{id}} = (tabsel.{{id}} ?? 0) === {{i}} ? -1 : {{i}})}>{{label}}</button></h3>
+{#if (tabsel.{{id}} ?? 0) === {{i}}}<div class="mn-acc-panel" role="region">
+{{{child}}}</div>{/if}</div>

@@ -58,7 +58,10 @@ pub struct RigStatus {
 pub fn status(c: &mut Ctl) -> Result<RigStatus, String> {
     let freq = c.ask("f", 1)?.first().and_then(|x| x.parse().ok()).ok_or("bad frequency reply")?;
     let m = c.ask("m", 2)?;
-    let ptt = c.ask("t", 1)?.first().is_some_and(|x| x == "1");
+    // Not every rig can report PTT (Hamlib -11, "feature not available";
+    // the dummy rig is one): treat that as "not transmitting" rather than
+    // failing the whole status read. Found by the integration tier.
+    let ptt = c.ask("t", 1).ok().and_then(|v| v.first().cloned()).is_some_and(|x| x == "1");
     let strength = c.ask("l STRENGTH", 1).ok().and_then(|v| v.first().and_then(|x| x.parse().ok()));
     Ok(RigStatus { freq, mode: m.first().cloned().unwrap_or_default(), passband: m.get(1).and_then(|x| x.parse().ok()).unwrap_or(0), ptt, strength })
 }

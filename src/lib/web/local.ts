@@ -369,13 +369,15 @@ export async function localInvoke(cmd: string, a: Record<string, unknown>): Prom
       if (searchBroken) return { status: "ready", hits: await fallbackSearch(q) };
       return { status: "ready", hits: await call({ op: "query", q }) };
     }
-    case "reindex":
-      indexing = reindex().then(() => undefined);
-      await indexing;
-      return { indexed: 0, skipped: 0 };
+    case "reindex": {
+      const job = reindex();
+      indexing = job.then(() => undefined);
+      const r = await job;
+      if (searchBroken) throw "The search index could not be built in this browser; search falls back to a slower full scan.";
+      return r;
+    }
     case "emit_ui_event":
     case "secure_touch":
-    case "secure_set_idle":
     case "secure_lock":
       return null;
     case "git_status":

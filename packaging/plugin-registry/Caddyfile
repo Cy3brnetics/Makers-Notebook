@@ -1,0 +1,7 @@
+{$REGISTRY_HOST} {
+    root * {$REGISTRY_ROOT}
+    basic_auth {
+        {$REGISTRY_USER} {$REGISTRY_PASSWORD_HASH}
+    }
+    file_server
+}

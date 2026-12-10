@@ -128,13 +128,21 @@ pub fn parse_obj(text: &str) -> Result<Mesh> {
     Ok(Mesh { positions })
 }
 
+/// Largest uncompressed `.model` part accepted.
+pub const MAX_3MF_MODEL: u64 = 512 << 20;
+
 pub fn parse_3mf(bytes: &[u8]) -> Result<Mesh> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| CadError::Parse(format!("3MF: {e}")))?;
     let names: Vec<String> = (0..z.len()).filter_map(|i| z.by_index(i).ok().map(|f| f.name().to_string())).collect();
     let mut positions = Vec::new();
     for name in names.iter().filter(|n| n.to_lowercase().ends_with(".model")) {
+        // Capped: a small 3MF can inflate to gigabytes (a zip bomb).
         let mut xml = String::new();
-        z.by_name(name).map_err(|e| CadError::Parse(e.to_string()))?.read_to_string(&mut xml)?;
+        let entry = z.by_name(name).map_err(|e| CadError::Parse(e.to_string()))?;
+        entry.take(MAX_3MF_MODEL + 1).read_to_string(&mut xml)?;
+        if xml.len() as u64 > MAX_3MF_MODEL {
+            return Err(CadError::Parse(format!("3MF model {name} is larger than {} MiB uncompressed", MAX_3MF_MODEL >> 20)));
+        }
         positions.extend(model_triangles(&xml)?);
     }
     if positions.is_empty() {
@@ -153,17 +161,17 @@ fn model_triangles(xml: &str) -> Result<Vec<f32>> {
         match r.read_event().map_err(|e| CadError::Parse(format!("3MF XML: {e}")))? {
             Event::Start(e) | Event::Empty(e) => {
                 let local = e.local_name();
-                let attr = |k: &[u8]| -> Option<String> {
-                    e.attributes().flatten().find(|a| a.key.local_name().as_ref() == k).and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
+                let attr = |k: &str| -> Option<String> {
+                    e.attributes().flatten().find(|a| a.key.local_name().as_ref() == k).and_then(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
                 };
                 match local.as_ref() {
-                    b"mesh" => verts.clear(),
-                    b"vertex" => {
+                    "mesh" => verts.clear(),
+                    "vertex" => {
                         let p = |k| attr(k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
-                        verts.push([p(b"x"), p(b"y"), p(b"z")]);
+                        verts.push([p("x"), p("y"), p("z")]);
                     }
-                    b"triangle" => {
-                        for k in [b"v1", b"v2", b"v3"] {
+                    "triangle" => {
+                        for k in ["v1", "v2", "v3"] {
                             let i: usize = attr(k).and_then(|v| v.parse().ok()).ok_or_else(|| CadError::Parse("3MF triangle without index".into()))?;
                             let v = verts.get(i).ok_or_else(|| CadError::Parse(format!("3MF vertex index {i} out of range")))?;
                             out.extend_from_slice(v);

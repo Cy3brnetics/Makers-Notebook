@@ -154,6 +154,7 @@ async function startIdp() {
 // ------------------------------------------------------------------ helpers in the page
 
 const INIT = () => {
+  if (window !== top) return;
   localStorage.setItem("mn.md.default", "edit");
   localStorage.setItem("mn.gfx.tested", "1");
 };
@@ -373,6 +374,61 @@ async function oidcFlows(browser) {
   idp.close();
 }
 
+// Integration tier: the same sign-in against a real Keycloak 26 (realm
+// "makers" from tests/integration/keycloak-realm.json). Needs
+// `docker compose -f tests/integration/compose.yaml -p mn-it up -d` and
+// MN_IT=1; MN_WEB_ONLY=keycloak runs just this.
+async function keycloakFlows(browser) {
+  const issuer = process.env.MN_IT_KEYCLOAK ?? "http://localhost:18180/realms/makers";
+  const srv = await startServer({ MN_OIDC_ISSUER: issuer, MN_OIDC_CLIENT_ID: "notebook", MN_OIDC_CLIENT_SECRET: "notebook-secret", MN_OIDC_ROLE: "guest" });
+  await fetch(`${srv.url}/api/setup`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: srv.code, name: "ada", password: "correct horse" }) });
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(INIT);
+  const page = await ctx.newPage();
+  await watch(page, "keycloak");
+  await check("Keycloak: a wrong password stays on Keycloak and signs nobody in", async () => {
+    await page.goto(srv.url);
+    await page.click("text=Sign in with single sign-on");
+    await page.waitForSelector("#username", { timeout: 15000 });
+    assert(page.url().startsWith(issuer), `not on Keycloak: ${page.url()}`);
+    await page.fill("#username", "robin");
+    await page.fill("#password", "wrong-password");
+    await page.click("#kc-login");
+    await page.waitForSelector("text=Invalid username or password", { timeout: 10000 });
+    assert(page.url().startsWith(issuer), `left Keycloak: ${page.url()}`);
+    const users = JSON.parse(readFileSync(join(srv.data, "users.json"), "utf8"));
+    assert(!users.users.some((u) => u.name === "robin"), "robin was created");
+  });
+  await check("Keycloak: real sign-in (authorization code + PKCE, RS256 ID token) creates a Guest", async () => {
+    await page.fill("#username", "robin");
+    await page.fill("#password", "robin-pass");
+    await page.click("#kc-login");
+    await page.waitForSelector("[data-account]", { timeout: 15000 });
+    assert(page.url().startsWith(srv.url), page.url());
+    assert((await page.textContent("[data-account]")).includes("robin (guest)"), await page.textContent("[data-account]"));
+    const users = JSON.parse(readFileSync(join(srv.data, "users.json"), "utf8"));
+    const robin = users.users.find((u) => u.name === "robin");
+    assert(robin?.oidc?.startsWith(`${issuer}|`) && robin.oidc.length > issuer.length + 10, `stored: ${robin?.oidc}`);
+    assert(robin.role === "guest" || robin.role === "Guest", `role ${robin.role}`);
+  });
+  await check("Keycloak: a second sign-in reuses the same account", async () => {
+    const ctx2 = await browser.newContext();
+    await ctx2.addInitScript(INIT);
+    const p2 = await ctx2.newPage();
+    await p2.goto(srv.url);
+    await p2.click("text=Sign in with single sign-on");
+    await p2.waitForSelector("#username", { timeout: 15000 });
+    await p2.fill("#username", "robin");
+    await p2.fill("#password", "robin-pass");
+    await p2.click("#kc-login");
+    await p2.waitForSelector("[data-account]", { timeout: 15000 });
+    const users = JSON.parse(readFileSync(join(srv.data, "users.json"), "utf8"));
+    assert(users.users.filter((u) => u.name.startsWith("robin")).length === 1, JSON.stringify(users.users.map((u) => u.name)));
+    await ctx2.close();
+  });
+  await ctx.close();
+}
+
 // ------------------------------------------------------------------ local (static host) mode
 
 const MOCKS = () => {
@@ -501,6 +557,61 @@ async function localFlows(browser) {
     await ctx.setOffline(false);
   });
 
+  await check("PWA notebook: offline Python and TypeScript, dependency inputs, diagnostics and worker limits", async () => {
+    await ctx.setOffline(true);
+    const editor = page.locator("section.col.focused .cm-content");
+    async function run(source) {
+      await editor.click();
+      await page.keyboard.press("Control+a");
+      await page.keyboard.insertText(source);
+      await page.keyboard.press("Control+End");
+      await page.keyboard.press("Shift+Enter");
+    }
+    const python = "```python {run id=calc}\nimport math\nmath.factorial(8)\n```";
+    try {
+      await run(python);
+      await until(async () => (await editor.innerText()).includes("40320"), 30000, "Python result");
+      await saveNow(page);
+      await until(() => page.evaluate(async () => {
+        const projects = await (await navigator.storage.getDirectory()).getDirectoryHandle("projects");
+        const project = await projects.getDirectoryHandle("offline-lab");
+        const file = await (await project.getFileHandle("README.md")).getFile();
+        return (await file.text()).includes("40320");
+      }), 5000, "saved output");
+      await run("```@slider {run id=level}\n{\"value\":7}\n```\n\n```output {of=level ok=true ms=1}\n7\n```\n\n```typescript {run deps=level}\nconst level: number = inputs.level; level * 13\n```");
+      await until(async () => (await editor.innerText()).includes("91"), 10000, "offline TypeScript dependency");
+      await run("```ts {run id=broken}\nconst value: = 1;\n```");
+      await until(async () => /of=broken ok=false[\s\S]*cell\.ts:1:14 TS1110/.test(await editor.innerText()), 5000, "TypeScript syntax diagnostic");
+      await run("```ts {run}\nconst size: number = 1048576; 'x'.repeat(size)\n```");
+      await until(async () => (await editor.innerText()).includes("Cell output limit exceeded"), 5000, "TypeScript output limit");
+      await run("```ts {run timeout=1}\nwhile (true) {}\n```");
+      await until(async () => (await toasts(page)).includes("timed out"), 5000, "TypeScript timeout");
+      await run("---\ncaps: [fs]\n---\n```ts {run}\n1\n```");
+      await until(async () => (await toasts(page)).includes("declared capability fs"), 5000, "TypeScript capability refusal");
+      await ctx.setOffline(false);
+      await run("```js {run}\nPromise.allSettled([fetch(" + JSON.stringify(st.url + "/index.html") + "), Promise.resolve().then(() => navigator.storage.getDirectory())]).then(results => results.map(r => r.status).join(','))\n```");
+      await until(async () => (await editor.innerText()).includes("rejected,rejected"), 5000, "worker network and OPFS isolation");
+      await run("---\ncaps: [net]\n---\n" + python);
+      await until(async () => (await toasts(page)).includes("declared capability net"), 5000, "capability refusal");
+      await run("```js {run timeout=1}\nwhile (true) {}\n```");
+      const frame = page.locator('iframe[sandbox="allow-scripts"]');
+      await frame.waitFor({ state: "attached" });
+      await frame.waitFor({ state: "detached", timeout: 5000 });
+      await until(async () => (await toasts(page)).includes("timed out"), 5000, "worker timeout");
+      await run("```js {run timeout=60}\nwhile (true) {}\n```");
+      await page.waitForSelector('iframe[sandbox="allow-scripts"]', {state: "attached"});
+      await editor.click({button: "right"});
+      await page.getByText("Restart kernels", {exact: true}).click();
+      await page.waitForSelector('iframe[sandbox="allow-scripts"]', {state: "detached", timeout: 3000});
+      await run("```@slider {run id=level}\n{\"value\":7}\n```\n\n```output {of=level ok=true ms=1}\n7\n```\n\n```python {run deps=level}\ninputs['level'] * 11\n```");
+      await until(async () => (await editor.innerText()).includes("77"), 5000, "Python dependency input");
+      await run("```js {run}\n6 * 7\n```");
+      await until(async () => (await editor.innerText()).includes("42"), 5000, "run after cancellation");
+    } finally {
+      await ctx.setOffline(false);
+    }
+  });
+
   await check("Web Serial: grant, connect, stream lines with the plotter parser, send, DTR reset", async () => {
     await page.click("text=+ device");
     await until(() => page.evaluate(() => document.body.innerText.includes("USB serial port (Web Serial)")), 3000, "device menu");
@@ -569,6 +680,7 @@ const browser = await chromium.launch();
 try {
   if (want("server")) await serverFlows(browser);
   if (want("oidc")) await oidcFlows(browser);
+  if (process.env.MN_IT === "1" && (ONLY.includes("keycloak") || !ONLY.length)) await keycloakFlows(browser);
   if (want("local")) await localFlows(browser);
 } finally {
   await browser.close();

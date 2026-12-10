@@ -1,0 +1,185 @@
+# Node backend: Express + better-sqlite3. {{x}} is a JS string escape,
+# {{{x}}} is generated code.
+%%% server.js
+---
+{{{header}}}
+//
+// {{{title_comment}}}: REST API for the collections, SQLite in app.db (seeded from seed.json when empty).
+//   npm install && npm start      → http://127.0.0.1:{{{port}}}/api/…
+//   GET /api/<c>?q=&sort=&desc=1   GET /api/<c>/:id   POST /api/<c>   PUT /api/<c>/:id   DELETE /api/<c>/:id
+//   invalid records → 422 {"errors": {field: message}}
+import express from "express";
+import Database from "better-sqlite3";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+// <user-code id=imports>
+// </user-code>
+
+const here = dirname(fileURLToPath(import.meta.url));
+const SCHEMA = {{{schema}}};
+const SQL_TYPES = { int: "INTEGER", ref: "INTEGER", bool: "INTEGER", number: "REAL" };
+const db = new Database(process.env.DB_PATH || join(here, "app.db"));
+
+const fieldNames = (name) => SCHEMA[name].fields.map((f) => f.name);
+const q = (id) => '"' + id + '"';
+
+function insert(name, rec) {
+  const fs = fieldNames(name);
+  const info = db.prepare("INSERT INTO " + q(name) + " (" + fs.map(q).join(", ") + ") VALUES (" + fs.map(() => "?").join(", ") + ")").run(...fs.map((f) => toDb(name, f, rec[f])));
+  return Number(info.lastInsertRowid);
+}
+
+function initDb() {
+  const seed = existsSync(join(here, "seed.json")) ? JSON.parse(readFileSync(join(here, "seed.json"), "utf8")) : {};
+  for (const [name, c] of Object.entries(SCHEMA)) {
+    db.exec("CREATE TABLE IF NOT EXISTS " + q(name) + " (id INTEGER PRIMARY KEY AUTOINCREMENT, " + c.fields.map((f) => q(f.name) + " " + (SQL_TYPES[f.type] || "TEXT")).join(", ") + ")");
+    if (db.prepare("SELECT COUNT(*) AS n FROM " + q(name)).get().n === 0) for (const rec of seed[name] || []) insert(name, rec);
+  }
+}
+
+function toDb(name, field, v) {
+  const f = SCHEMA[name].fields.find((x) => x.name === field);
+  if (v === undefined || v === "") return null;
+  if (f && f.type === "bool") return v ? 1 : 0;
+  return v;
+}
+
+function toJson(name, row) {
+  if (!row) return row;
+  for (const f of SCHEMA[name].fields) if (f.type === "bool" && row[f.name] !== null) row[f.name] = !!row[f.name];
+  return row;
+}
+
+/** The message for a non-empty value that breaks the field's rule (same words as the UI). */
+function fieldError(f, v) {
+  if (f.type === "int" || f.type === "number" || f.type === "ref") {
+    if (typeof v !== "number" || !Number.isFinite(v)) return "must be a number";
+    if ((f.type === "int" || f.type === "ref") && !Number.isInteger(v)) return "must be a whole number";
+    if (f.min !== undefined && v < f.min) return "must be at least " + f.min;
+    if (f.max !== undefined && v > f.max) return "must be at most " + f.max;
+    return null;
+  }
+  if (f.type === "bool") return typeof v === "boolean" ? null : "must be true or false";
+  if (typeof v !== "string") return "must be text";
+  if (f.min !== undefined && v.length < f.min) return "must be at least " + f.min + " characters";
+  if (f.max !== undefined && v.length > f.max) return "must be at most " + f.max + " characters";
+  if (f.type === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return "must be an email address";
+  if (f.type === "url" && !/^https?:\/\//.test(v)) return "must be a URL (http:// or https://)";
+  if (f.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return "must be a date (YYYY-MM-DD)";
+  if (f.type === "datetime" && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return "must be a date and time (YYYY-MM-DDTHH:MM)";
+  if (f.type === "enum" && !(f.options || []).includes(v)) return "must be one of: " + (f.options || []).join(", ");
+  return null;
+}
+
+function validate(name, rec) {
+  const errors = {};
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) return { _: "must be a JSON object" };
+  for (const k of Object.keys(rec)) if (k !== "id" && !fieldNames(name).includes(k)) errors[k] = "is not a field";
+  for (const f of SCHEMA[name].fields) {
+    const v = rec[f.name];
+    if (v === undefined || v === null || v === "") {
+      if (f.required) errors[f.name] = "is required";
+      continue;
+    }
+    const e = fieldError(f, v);
+    if (e) errors[f.name] = e;
+  }
+  return errors;
+}
+
+function list(name, query) {
+  const texts = SCHEMA[name].fields.filter((f) => ["text", "longtext", "email", "url", "enum"].includes(f.type)).map((f) => f.name);
+  let sql = "SELECT * FROM " + q(name);
+  let args = [];
+  if (query.q && texts.length) {
+    sql += " WHERE " + texts.map((t) => q(t) + " LIKE ?").join(" OR ");
+    args = texts.map(() => "%" + query.q + "%");
+  }
+  if (query.sort && (query.sort === "id" || fieldNames(name).includes(query.sort))) sql += " ORDER BY " + q(query.sort) + (query.desc === "1" || query.desc === "true" ? " DESC" : " ASC");
+  return db.prepare(sql).all(...args).map((r) => toJson(name, r));
+}
+const getOne = (name, id) => toJson(name, db.prepare("SELECT * FROM " + q(name) + " WHERE id = ?").get(Number(id)));
+
+function one(res, name, id) {
+  const row = getOne(name, id);
+  return row ? res.json(row) : res.status(404).json({ error: "not found" });
+}
+function create(res, name, rec) {
+  const errors = validate(name, rec);
+  if (Object.keys(errors).length) return res.status(422).json({ errors });
+  return res.status(201).json(getOne(name, insert(name, rec)));
+}
+function update(res, name, id, rec) {
+  if (!getOne(name, id)) return res.status(404).json({ error: "not found" });
+  const errors = validate(name, rec);
+  if (Object.keys(errors).length) return res.status(422).json({ errors });
+  const fs = fieldNames(name);
+  db.prepare("UPDATE " + q(name) + " SET " + fs.map((f) => q(f) + " = ?").join(", ") + " WHERE id = ?").run(...fs.map((f) => toDb(name, f, rec[f])), Number(id));
+  return res.json(getOne(name, id));
+}
+function remove(res, name, id) {
+  if (!getOne(name, id)) return res.status(404).json({ error: "not found" });
+  db.prepare("DELETE FROM " + q(name) + " WHERE id = ?").run(Number(id));
+  return res.status(204).end();
+}
+
+initDb();
+const app = express();
+app.use(express.json({ limit: "1mb" }));
+app.use((req, res, next) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Headers", "Content-Type");
+  res.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  if (req.method === "OPTIONS") return res.status(204).end();
+  next();
+});
+
+{{{routes}}}
+// <user-code id=routes>
+// </user-code>
+
+// Serve the built frontend (../web/dist) when it exists.
+const dist = join(here, "..", "web", "dist");
+if (existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get(/^(?!\/api\/).*/, (req, res) => res.sendFile(join(dist, "index.html")));
+}
+
+const port = Number(process.env.PORT || {{{port}}});
+// HOST: 127.0.0.1 for local development; containers set 0.0.0.0 so -p reaches the server.
+const host = process.env.HOST || "127.0.0.1";
+app.listen(port, host, () => console.log("API on http://" + host + ":" + port + "/api/"));
+%%% routes
+---
+app.get("/api/{{{name}}}", (req, res) => res.json(list("{{{name}}}", req.query)));
+app.get("/api/{{{name}}}/:id", (req, res) => one(res, "{{{name}}}", req.params.id));
+app.post("/api/{{{name}}}", (req, res) => create(res, "{{{name}}}", req.body));
+app.put("/api/{{{name}}}/:id", (req, res) => update(res, "{{{name}}}", req.params.id, req.body));
+app.delete("/api/{{{name}}}/:id", (req, res) => remove(res, "{{{name}}}", req.params.id));
+%%% package.json
+---
+{
+  "name": "{{{slug}}}-server",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Generated by Maker's Notebook UI builder from {{{design_path}}}",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "express": "^4.21.0"
+  },
+  "allowScripts": {
+    "better-sqlite3": true
+  }
+}
+%%% pnpm-workspace.yaml
+---
+{{{header}}}
+# pnpm 11 runs dependency build scripts only for packages listed here;
+# better-sqlite3 compiles its native SQLite binding when it is installed.
+allowBuilds:
+  better-sqlite3: true

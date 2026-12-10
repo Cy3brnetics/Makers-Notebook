@@ -4,9 +4,7 @@
 //! Protocol code is in `mn-inventory-io`.
 //!
 //! Keys, tokens and URLs are per user (`<app data>/inventory-integrations.json`,
-//! mode 0600), never in the project. Every network call and device access
-//! starts from a user action; nothing here is reachable from flows,
-//! schedules or the AI.
+//! mode 0600), never in the project. Saved sites can opt into periodic inbound refreshes for a stockroom.
 
 use super::inventory::{with, InventoryState};
 use super::transfer::write_private;
@@ -26,11 +24,18 @@ fn err(e: impl std::fmt::Display) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub erp_url: Option<String>,
+    pub erp_sites: std::collections::BTreeMap<String, ErpConfig>,
     pub mouser_key: Option<String>,
     pub nexar_client_id: Option<String>,
     pub nexar_client_secret: Option<String>,
     pub spoolman_url: Option<String>,
     pub inventree_url: Option<String>,
+    pub inventree_sites: std::collections::BTreeMap<String, Option<String>>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub hourly_sites: std::collections::BTreeMap<PathBuf, std::collections::BTreeSet<String>>,
+    pub refresh_minutes: std::collections::BTreeMap<PathBuf, std::collections::BTreeMap<String, u64>>,
+    pub inventree_legacy_site: Option<String>,
     pub inventree_token: Option<String>,
     pub wled_host: Option<String>,
     pub api_enabled: bool,
@@ -39,12 +44,30 @@ pub struct Settings {
     pub api_token: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ErpConfig {
+    mapping: mn_inventory_io::erp::Mapping,
+    token: Option<String>,
+}
+
 fn file(app: &AppHandle) -> PathBuf {
     app.state::<AppState>().data_dir.join("inventory-integrations.json")
 }
 
 pub fn load(app: &AppHandle) -> Settings {
-    std::fs::read_to_string(file(app)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let mut s: Settings = std::fs::read_to_string(file(app)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    for (path, sites) in std::mem::take(&mut s.hourly_sites) {
+        let intervals = s.refresh_minutes.entry(path).or_default();
+        for site in sites { intervals.entry(site).or_insert(60); }
+    }
+    if s.inventree_sites.is_empty() {
+        if let Some(url) = s.inventree_url.as_deref().and_then(|v| site_url(v).ok()) {
+            s.inventree_sites.insert(url.clone(), s.inventree_token.take());
+            s.inventree_legacy_site = Some(url.clone());
+            s.inventree_url = Some(url);
+        }
+    }
+    s
 }
 
 fn store(app: &AppHandle, s: &Settings) -> CmdResult<()> {
@@ -61,8 +84,11 @@ pub fn inventory_integrations(app: AppHandle) -> Value {
     let s = load(&app);
     let has = |o: &Option<String>| o.as_deref().is_some_and(set);
     json!({
+        "refresh_minutes": s.refresh_minutes.get(&super::inventory::db_path(&app.state::<AppState>()).0).cloned().unwrap_or_default(),
+        "erp_url": s.erp_url, "erp_sites": s.erp_sites.iter().map(|(url,c)| (url,json!({"mapping": c.mapping, "authenticated": has(&c.token)}))).collect::<std::collections::BTreeMap<_,_>>(),
         "mouser": has(&s.mouser_key), "nexar": has(&s.nexar_client_id) && has(&s.nexar_client_secret),
-        "spoolman_url": s.spoolman_url, "inventree_url": s.inventree_url, "inventree_token": has(&s.inventree_token),
+        "spoolman_url": s.spoolman_url, "inventree_url": s.inventree_url, "inventree_sites": s.inventree_sites.keys().collect::<Vec<_>>(),
+        "inventree_authenticated_sites": s.inventree_sites.iter().filter(|(_, token)| has(token)).map(|(site, _)| site).collect::<Vec<_>>(), "inventree_token": s.inventree_url.as_ref().and_then(|url| s.inventree_sites.get(url)).is_some_and(has),
         "wled_host": s.wled_host, "api_enabled": s.api_enabled, "api_port": s.api_port.unwrap_or(7319), "api_lan": s.api_lan,
         "api_token": s.api_token, "api_running": super::invapi::running(),
     })
@@ -73,14 +99,46 @@ pub fn inventory_integrations(app: AppHandle) -> Value {
 pub fn inventory_integrations_set(patch: serde_json::Map<String, Value>, app: AppHandle) -> CmdResult<Value> {
     let mut s = load(&app);
     let txt = |v: &Value| v.as_str().map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
+    if let Some(url) = patch.get("erp_url") {
+        let url = mn_inventory_io::erp::endpoint(url.as_str().unwrap_or(""))?;
+        let mapping: mn_inventory_io::erp::Mapping = serde_json::from_value(patch.get("erp_mapping").cloned().ok_or("Enter an ERP mapping")?)
+            .map_err(|e| format!("Invalid ERP mapping: {e}"))?;
+        let config = s.erp_sites.entry(url.clone()).or_insert_with(|| ErpConfig { mapping: mapping.clone(), token: None });
+        config.mapping = mapping;
+        if let Some(value) = patch.get("erp_token") { config.token = txt(value); }
+        s.erp_url = Some(url);
+    }
+    if let Some(v) = patch.get("inventree_url") {
+        s.inventree_url = txt(v).map(|url| site_url(&url)).transpose()?;
+    }
+    if let Some(url) = &s.inventree_url {
+        let stored = s.inventree_sites.entry(url.clone()).or_default();
+        if let Some(v) = patch.get("inventree_token") {
+            *stored = txt(v);
+        }
+        if let Some(value) = patch.get("refresh_minutes") {
+            let minutes = value.as_u64().filter(|m| *m <= 1440).ok_or("use 0 to disable or 1–1440 minutes")?;
+            let sites = s.refresh_minutes.entry(super::inventory::db_path(&app.state::<AppState>()).0).or_default();
+            if minutes == 0 {
+                sites.remove(url);
+            } else {
+                if stored.is_none() { return Err("save a site token first".into()); }
+                sites.insert(url.clone(), minutes);
+            }
+        }
+        if stored.is_none() {
+            for sites in s.refresh_minutes.values_mut() { sites.remove(url); }
+        }
+    } else if patch.contains_key("inventree_token") || patch.contains_key("refresh_minutes") {
+        return Err("select an InvenTree site first".into());
+    }
     for (k, v) in &patch {
         match k.as_str() {
             "mouser_key" => s.mouser_key = txt(v),
             "nexar_client_id" => s.nexar_client_id = txt(v),
             "nexar_client_secret" => s.nexar_client_secret = txt(v),
             "spoolman_url" => s.spoolman_url = txt(v),
-            "inventree_url" => s.inventree_url = txt(v),
-            "inventree_token" => s.inventree_token = txt(v),
+            "inventree_url" | "inventree_token" | "refresh_minutes" => {},
             "wled_host" => s.wled_host = txt(v),
             "api_port" => s.api_port = v.as_u64().map(|p| p as u16).filter(|p| *p >= 1024),
             "api_lan" => s.api_lan = v.as_bool().unwrap_or(false),
@@ -232,41 +290,74 @@ pub fn spoolman_used(app: &AppHandle, external_id: Option<&str>, grams: f64) {
 
 // ---------------------------------------------------------------- InvenTree
 
-fn inventree_cfg(app: &AppHandle) -> CmdResult<(String, String)> {
+fn site_url(value: &str) -> CmdResult<String> {
+    let u = reqwest::Url::parse(value.trim()).map_err(|_| "invalid InvenTree address")?;
+    if !matches!(u.scheme(), "https" | "http") || !u.has_host() || !u.username().is_empty() || u.password().is_some() || u.query().is_some() || u.fragment().is_some() {
+        return Err("use an HTTP(S) site address without credentials, query or fragment".into());
+    }
+    Ok(u.as_str().trim_end_matches('/').to_string())
+}
+
+fn inventree_cfg(app: &AppHandle, site: Option<String>) -> CmdResult<(String, String, bool)> {
     let s = load(app);
-    Ok((s.inventree_url.ok_or("set the InvenTree address first")?, s.inventree_token.ok_or("set the InvenTree API token first")?))
+    let url = site.map(|v| site_url(&v)).transpose()?.or(s.inventree_url).ok_or("select an InvenTree site")?;
+    let token = s.inventree_sites.get(&url).cloned().flatten().ok_or("set the token for this InvenTree site")?;
+    let legacy = s.inventree_legacy_site.as_ref() == Some(&url);
+    Ok((url, token, legacy))
+}
+
+fn inventree_client() -> CmdResult<reqwest::Client> {
+    reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().map_err(err)
 }
 
 /// Import InvenTree parts. New parts get a lot with InvenTree's stock;
 /// already linked parts are left alone (their counts are reported).
 #[tauri::command]
-pub async fn inventory_inventree_pull(search: Option<String>, app: AppHandle, state: State<'_, AppState>, inv: State<'_, InventoryState>) -> CmdResult<Value> {
-    let (url, token) = inventree_cfg(&app)?;
-    let parts = inventree::parts(&client(), &url, &token, search.as_deref().unwrap_or(""), 2000).await?;
-    with(&state, &inv, |db| {
+pub async fn inventory_inventree_pull(site: Option<String>, search: Option<String>, app: AppHandle, state: State<'_, AppState>, inv: State<'_, InventoryState>) -> CmdResult<Value> {
+    let (url, token, legacy) = inventree_cfg(&app, site)?;
+    let path = super::inventory::db_path(&state).0;
+    pull_into(&state, &inv, path, url, token, legacy, search).await
+}
+
+pub fn start_refresh(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        use std::time::{Duration, Instant};
+        let mut attempts = std::collections::HashMap::<_, (Instant, tokio::task::JoinHandle<()>)>::new();
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let settings = load(&app);
+            let path = super::inventory::db_path(&app.state::<AppState>()).0;
+            attempts.retain(|(room, site), (_, task)| !task.is_finished() ||
+                settings.refresh_minutes.get(room).is_some_and(|sites| sites.contains_key(site)));
+            for (site, minutes) in settings.refresh_minutes.get(&path).into_iter().flatten() {
+                let key = (path.clone(), site.clone());
+                if attempts.get(&key).is_some_and(|(last, task)| !task.is_finished() ||
+                    last.elapsed() < Duration::from_secs(minutes.saturating_mul(60))) { continue; }
+                let Some(Some(token)) = settings.inventree_sites.get(site) else { continue; };
+                let (app, path, site, token) = (app.clone(), path.clone(), site.clone(), token.clone());
+                let legacy = settings.inventree_legacy_site.as_ref() == Some(&site);
+                let task = tokio::spawn(async move {
+                    if pull_into(&app.state::<AppState>(), &app.state::<InventoryState>(), path, site.clone(), token, legacy, None).await.is_err() {
+                        eprintln!("Scheduled InvenTree pull failed for {site}");
+                    }
+                });
+                attempts.insert(key, (Instant::now(), task));
+            }
+        }
+    });
+}
+
+async fn pull_into(state: &AppState, inv: &InventoryState, path: PathBuf, url: String, token: String, legacy: bool, search: Option<String>) -> CmdResult<Value> {
+    let parts = inventree::parts(&inventree_client()?, &url, &token, search.as_deref().unwrap_or(""), usize::MAX).await?;
+    super::inventory::with_path(state, inv, path, |db| {
         let (mut added, mut linked, mut differ) = (0, 0, Vec::new());
-        for p in &parts {
-            let sku = p.sku();
-            if let Some(ours) = db.find_part(&sku)? {
-                linked += 1;
-                let on = db.on_hand(ours.id)?;
-                if (on - p.in_stock).abs() > 1e-6 {
-                    differ.push(json!({ "sku": sku, "here": on, "inventree": p.in_stock }));
-                }
-                if ours.params.get("inventree_pk").is_none() {
-                    let mut input = part_input(&ours);
-                    let mut params = ours.params.clone();
-                    params["inventree_pk"] = json!(p.pk);
-                    input.params = Some(params);
-                    db.upsert_part(&input)?;
-                }
-                continue;
+        let rows = parts.iter().map(|p| (p.pk, PartInput { sku: p.sku(), name: p.name.clone(), category: p.category.clone().map(|c| c.to_lowercase()).unwrap_or_else(|| "misc".into()), description: p.description.clone(), params: Some(json!({ "inventree_pk": p.pk })), ..Default::default() }, p.in_stock));
+        let imported = db.import_inventree_batch(&url, rows, legacy)?;
+        for (p, (sku, new, on)) in parts.iter().zip(imported) {
+            if new { added += 1; } else { linked += 1; }
+            if (on - p.in_stock).abs() > 1e-6 {
+                differ.push(json!({ "sku": sku, "here": on, "inventree": p.in_stock }));
             }
-            db.upsert_part(&PartInput { sku: sku.clone(), name: p.name.clone(), category: p.category.clone().map(|c| c.to_lowercase()).unwrap_or_else(|| "misc".into()), description: p.description.clone(), params: Some(json!({ "inventree_pk": p.pk })), ..Default::default() })?;
-            if p.in_stock > 0.0 {
-                db.receive(&LotInput { sku: sku.clone(), quantity: p.in_stock, location: Some("InvenTree".into()), ..Default::default() }, "inventree import")?;
-            }
-            added += 1;
         }
         Ok(json!({ "added": added, "linked": linked, "differences": differ }))
     })
@@ -275,18 +366,10 @@ pub async fn inventory_inventree_pull(search: Option<String>, app: AppHandle, st
 /// Push this stockroom's on-hand counts to InvenTree for linked parts that
 /// have exactly one stock item there (others are listed, not guessed).
 #[tauri::command]
-pub async fn inventory_inventree_push(app: AppHandle, state: State<'_, AppState>, inv: State<'_, InventoryState>) -> CmdResult<Value> {
-    let (url, token) = inventree_cfg(&app)?;
-    let linked: Vec<(String, i64, f64)> = with(&state, &inv, |db| {
-        let mut v = Vec::new();
-        for row in db.search(&Default::default(), 100_000)? {
-            if let Some(pk) = row.part.params.get("inventree_pk").and_then(Value::as_i64) {
-                v.push((row.part.sku.clone(), pk, row.on_hand));
-            }
-        }
-        Ok(v)
-    })?;
-    let c = client();
+pub async fn inventory_inventree_push(site: Option<String>, app: AppHandle, state: State<'_, AppState>, inv: State<'_, InventoryState>) -> CmdResult<Value> {
+    let (url, token, _) = inventree_cfg(&app, site)?;
+    let linked = with(&state, &inv, |db| db.inventree_counts(&url))?;
+    let c = inventree_client()?;
     let (mut pushed, mut skipped) = (0, Vec::new());
     for (sku, pk, qty) in linked {
         let items = inventree::stock_items(&c, &url, &token, pk).await?;
@@ -402,4 +485,115 @@ pub fn inventory_label_3d(sku: String, units: Option<u32>, state: State<'_, AppS
     std::fs::create_dir_all(full.parent().unwrap()).map_err(err)?;
     std::fs::write(&full, text).map_err(err)?;
     Ok(rel)
+}
+
+#[tauri::command]
+pub fn inventory_purchase_list(
+    state: State<'_, AppState>,
+    inv: State<'_, InventoryState>,
+) -> CmdResult<Vec<mn_inventory::purchase::Draft>> {
+    with(&state, &inv, |db| db.purchase_drafts())
+}
+
+#[tauri::command]
+pub async fn inventory_purchase_generate(
+    site: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<String>> {
+    let (site, token, _) = inventree_cfg(&app, Some(site))?;
+    let path = super::inventory::db_path(&state).0;
+    let (low, links) = {
+        let db = mn_inventory::Inventory::open(&path).map_err(err)?;
+        (
+            db.low_stock().map_err(err)?,
+            db.inventree_counts(&site).map_err(err)?,
+        )
+    };
+    let client = inventree_client()?;
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    let mut skipped = Vec::new();
+    for row in low {
+        let sku = row.part.sku;
+        if let Some((_, part, _)) = links.iter().find(|(s, _, _)| s == &sku) {
+            if let Some((supplier, supplier_part)) =
+                inventree::purchase_supplier(&client, &site, &token, *part).await?
+            {
+                groups
+                    .entry(supplier)
+                    .or_default()
+                    .push(mn_inventory::purchase::Line {
+                        sku,
+                        supplier_part,
+                        quantity: row.part.min_stock - row.on_hand,
+                    });
+                continue;
+            }
+        }
+        skipped.push(sku);
+    }
+    mn_inventory::Inventory::open(&path)
+        .map_err(err)?
+        .save_purchase_batch(&site, groups)
+        .map_err(err)?;
+    Ok(skipped)
+}
+
+#[tauri::command]
+pub fn inventory_purchase_discard(
+    id: String,
+    state: State<'_, AppState>,
+    inv: State<'_, InventoryState>,
+) -> CmdResult<()> {
+    with(&state, &inv, |db| {
+        db.purchase_transition(&id, "draft", "discarded", "")
+    })
+}
+
+#[tauri::command]
+pub async fn inventory_purchase_submit(
+    id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<()> {
+    let path = super::inventory::db_path(&state).0;
+    let open_db = || mn_inventory::Inventory::open(&path).map_err(err);
+    let draft = open_db()?
+        .purchase_drafts()
+        .map_err(err)?
+        .into_iter()
+        .find(|d| d.id == id)
+        .ok_or("Unknown order")?;
+    let (_, token, _) = inventree_cfg(&app, Some(draft.site.clone()))?;
+    let client = inventree_client()?;
+    open_db()?
+        .purchase_transition(
+            &id,
+            "draft",
+            "sending",
+            "Check the remote site before creating another order.",
+        )
+        .map_err(err)?;
+    let (status, detail) = match inventree::create_purchase(&client, &draft, &token).await {
+        Ok(pk) => ("created", format!("Remote PO {pk}")),
+        Err(e) => ("check remote", e),
+    };
+    open_db()?
+        .purchase_transition(&id, "sending", status, &detail)
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn inventory_erp_preview(site: String, app: AppHandle) -> CmdResult<Vec<mn_inventory::db::ErpRow>> {
+    let site = mn_inventory_io::erp::endpoint(&site)?;
+    let settings = load(&app);
+    let config = settings.erp_sites.get(&site).ok_or("Save the ERP mapping first")?;
+    let token = config.token.as_deref().ok_or("Enter a bearer token for this ERP endpoint")?;
+    mn_inventory_io::erp::preview(&site, token, &config.mapping).await
+}
+
+#[tauri::command]
+pub fn inventory_erp_import(site: String, rows: Vec<mn_inventory::db::ErpRow>, state: State<'_, AppState>, inv: State<'_, InventoryState>) -> CmdResult<usize> {
+    let site = mn_inventory_io::erp::endpoint(&site)?;
+    with(&state, &inv, |db| db.import_erp(&site, &rows))
 }

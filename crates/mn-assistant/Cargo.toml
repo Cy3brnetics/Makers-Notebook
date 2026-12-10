@@ -1,0 +1,16 @@
+[package]
+name = "mn-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The workshop assistant: constitution, ambient awareness, proactive suggestions, consented memory, persona, briefings, quick-command grammar and a hash-chained audit log. Pure; effects behind traits."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+mn-sqlite = { path = "../mn-sqlite" }
+sha2 = "0.10"
+mn-events = { path = "../mn-events" }

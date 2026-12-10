@@ -1,0 +1,8 @@
+arduino-cli compile --fqbn esp32:esp32:esp32 sketch/broken
+sketch/broken/broken.ino: In function 'void loop()':
+sketch/broken/broken.ino:11:3: error: 'ledSate' was not declared in this scope; did you mean 'ledState'?
+   11 |   ledSate = !ledState;
+      |   ^~~~~~~
+      |   ledState
+exit status 1
+Compilation error: 'ledSate' was not declared in this scope; did you mean 'ledState'?

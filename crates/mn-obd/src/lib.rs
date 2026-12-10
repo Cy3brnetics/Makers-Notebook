@@ -39,7 +39,8 @@ pub type Result<T> = std::result::Result<T, ObdError>;
 /// Hex digits to bytes, ignoring spaces. `None` if anything else is in the way.
 pub fn hex_bytes(s: &str) -> Option<Vec<u8>> {
     let h: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    if h.is_empty() || !h.len().is_multiple_of(2) {
+    // ASCII only, or byte-pair slicing splits a character (found by fuzzing).
+    if h.is_empty() || !h.is_ascii() || !h.len().is_multiple_of(2) {
         return None;
     }
     (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok()).collect()

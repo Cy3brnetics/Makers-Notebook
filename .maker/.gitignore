@@ -1,0 +1,18 @@
+# Written by Maker's Notebook: machine-local state that must never be committed.
+# (Copies of project files, sync state, secrets.) Safe to extend; these lines are kept.
+/cache/
+/snapshots/
+/history/
+/sync/
+/trash/
+/secrets/
+/vault/
+/config.local.json
+/workspace.json
+/ai_budget.json
+# Added for this repository: AI run logs, the account pool and local eval
+# scores are per-machine. Shareable AI config (ai/tools.json, ai/roles.json,
+# ai/manager.json) stays trackable.
+/ai/*.jsonl
+/ai/pool.json
+/ai/skills.json

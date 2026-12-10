@@ -21,4 +21,5 @@ parquet = { version = "60", default-features = false, features = ["snap", "zstd"
 mn-file-engine = { path = "../mn-file-engine" }
 
 [dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }
 tempfile = "3"

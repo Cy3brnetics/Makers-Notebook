@@ -20,6 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 mod ai;
+mod aitools;
 mod backups;
 mod ble;
 mod scpi;
@@ -47,16 +48,53 @@ mod invio;
 mod code;
 mod inventory;
 mod mcp;
+mod checks;
+mod claude;
+mod cluster;
+mod engine;
+mod format;
+mod plugins;
+mod plugin_evolve;
 mod pty;
 mod remote;
 mod secure;
 mod sim;
+mod notebook;
 mod projvault;
 mod workspace;
 mod sync;
 mod tools;
 mod transfer;
+mod upgrade;
 mod vcs;
+mod web;
+mod tooldest;
+mod plans;
+mod symindex;
+mod wiki;
+mod imgtools;
+mod uib;
+mod keys;
+mod library;
+mod watch;
+mod airuns;
+mod assistant;
+mod voice;
+mod voice_conv;
+mod voice_bus;
+mod circuit;
+mod squirrel;
+mod agents;
+mod delegate;
+mod provenance;
+mod containers;
+mod flows;
+mod daemon;
+mod channels;
+mod eval;
+mod manager;
+
+pub use keys::ssh_keygen_shim;
 
 type CmdResult<T> = Result<T, String>;
 type SharedCsv = Arc<Mutex<Option<CsvLogger<BufWriter<fs::File>>>>>;
@@ -154,12 +192,13 @@ struct AppInfo {
     version: &'static str,
     milestone: &'static str,
     arduino_cli: Option<String>,
-    /// L3 stub: the `AiProvider` trait arrives in Phase 3 and is filled in Phase 8.
-    ai: &'static str,
+    /// The running engine model and the open project's AI providers and
+    /// default model (`ai::info_line`).
+    ai: String,
 }
 
 #[tauri::command]
-async fn app_info() -> AppInfo {
+async fn app_info(app: AppHandle) -> AppInfo {
     let arduino_cli = tauri::async_runtime::spawn_blocking(|| {
         arduino().ok().and_then(|c| c.version().ok())
     })
@@ -170,7 +209,7 @@ async fn app_info() -> AppInfo {
         version: env!("CARGO_PKG_VERSION"),
         milestone: "v0.3 Assistant (in progress)",
         arduino_cli,
-        ai: "no provider configured",
+        ai: ai::info_line(&app),
     }
 }
 
@@ -192,12 +231,23 @@ fn project_view(root: &Path, loaded: LoadedConfig) -> ProjectView {
 }
 
 #[tauri::command]
-async fn open_project(path: String, state: State<'_, AppState>, mcp: State<'_, mcp::McpState>) -> CmdResult<ProjectView> {
+async fn open_project(path: String, app: tauri::AppHandle, state: State<'_, AppState>, mcp: State<'_, mcp::McpState>) -> CmdResult<ProjectView> {
     let root = PathBuf::from(&path).canonicalize().map_err(err)?;
     if !root.is_dir() {
         return Err(format!("{path} is not a directory"));
     }
     let loaded = mn_config::load(&root).map_err(err)?;
+    // The app keeps copies of project files under .maker/cache (search
+    // index, run baselines): make sure no `git add -A` ever stages them.
+    // In a workspace, snapshots and file history live in the workspace's
+    // .maker (full copies of project files): cover that one too.
+    for dir in std::iter::once(root.clone()).chain(workspace::inside(&root)) {
+        if let Err(e) = mn_privacy::ensure_maker_gitignore(&dir, true) {
+            eprintln!("cannot write {}/.maker/.gitignore: {e}", dir.display());
+        }
+    }
+    // Kernels belong to the project they started in.
+    notebook::stop_all();
     *state.project.lock().unwrap() = Some(Project {
         root: root.clone(),
         config: loaded.config.clone(),
@@ -219,7 +269,30 @@ async fn open_project(path: String, state: State<'_, AppState>, mcp: State<'_, m
             Err(e) => eprintln!("cannot open search index: {e}"),
         }
     });
+    keys::refresh_git_program(&app);
+    // Changes made outside the app reach open editors and the tree.
+    watch::watch_project(&app, &root);
+    // Symbol index for the AI tools: incremental, in the background.
+    symindex::start(&app);
+    // Provenance: open the ledger (a damaged one is announced with a quarantine action).
+    let (app2, root2) = (app.clone(), root.clone());
+    tauri::async_runtime::spawn_blocking(move || provenance::on_project_open(&app2, &root2));
     Ok(project_view(&root, loaded))
+}
+
+/// Close the open project: the window goes back to the start screen with no
+/// project. Kernels and language servers stop, the watcher, search index and
+/// symbol index are dropped, and the AI gateway forgets the project root (so
+/// no tool can reach its files).
+#[tauri::command]
+fn close_project(app: tauri::AppHandle, state: State<'_, AppState>, mcp: State<'_, mcp::McpState>) {
+    notebook::stop_all();
+    watch::unwatch(&app);
+    code::lsp_stop_all(&app);
+    symindex::stop(&app);
+    *state.search.lock().unwrap() = None;
+    *state.project.lock().unwrap() = None;
+    mcp.on_project_close();
 }
 
 #[tauri::command]
@@ -260,7 +333,7 @@ fn read_file(path: String, encoding: Option<String>, state: State<'_, AppState>)
     let size = fs::metadata(&full).map_err(err)?.len();
     if size > mn_project::MAX_EDIT_BYTES {
         return Err(format!(
-            "{path} is {} MiB; files over 16 MiB open in the hex viewer, which ships later",
+            "{path} is {} MiB; files over 16 MiB are not opened as text: use the hex view (Inspect)",
             size / (1024 * 1024)
         ));
     }
@@ -312,9 +385,23 @@ fn write_file(
     text: String,
     encoding: String,
     line_ending: String,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<()> {
-    write_file_impl(&state, &path, &text, &encoding, &line_ending)
+    let before = read_for_record(&state, &path);
+    write_file_impl(&state, &path, &text, &encoding, &line_ending)?;
+    // Provenance: an editor save is the human's edit (so human tweaks inside
+    // agent work verify against the commit).
+    let after = read_for_record(&state, &path);
+    provenance::sign_human_edit(&app, "editor", &path, before.as_deref(), after.as_deref());
+    Ok(())
+}
+
+/// A project file's bytes for a provenance record (`None`: missing or over 16 MiB).
+pub(crate) fn read_for_record(state: &AppState, rel: &str) -> Option<Vec<u8>> {
+    let full = resolve(&state.root().ok()?, rel).ok()?;
+    let md = fs::metadata(&full).ok()?;
+    (md.is_file() && md.len() <= mn_project::MAX_EDIT_BYTES).then(|| fs::read(&full).ok()).flatten()
 }
 
 fn write_file_impl(state: &AppState, path: &str, text: &str, encoding: &str, line_ending: &str) -> CmdResult<()> {
@@ -361,12 +448,13 @@ fn create_file(path: String, state: State<'_, AppState>) -> CmdResult<()> {
     Ok(())
 }
 
-/// UI-originated events (column focus, file close). Only these topics are
-/// accepted from the webview, so it cannot spoof hardware or build events.
+/// UI-originated events (column focus, file close, desktop switch, a CAD
+/// render finished in the WASM worker). Only these topics are accepted from
+/// the webview, so it cannot spoof hardware or build events.
 #[tauri::command]
 fn emit_ui_event(topic: String, payload: Value, state: State<'_, AppState>) -> CmdResult<()> {
     let t = Topic::from_name(&topic).ok_or_else(|| format!("unknown topic {topic}"))?;
-    if !matches!(t, Topic::ColumnFocus | Topic::FileClose | Topic::FileEdit) {
+    if !matches!(t, Topic::ColumnFocus | Topic::FileClose | Topic::FileEdit | Topic::DesktopSwitch | Topic::CadRecompile) {
         return Err(format!("{topic} cannot be emitted from the UI"));
     }
     state.bus.publish(t, "ui", payload).map(|_| ()).map_err(err)
@@ -536,15 +624,13 @@ async fn arduino_compile(state: State<'_, AppState>) -> CmdResult<mn_arduino::Bu
 }
 
 /// Upload with the smart serial handoff: release the monitor if it holds
-/// the upload port, upload, then reconnect once the board re-enumerates.
+/// the upload port (or refuse when `serial.auto_handoff` is off), upload,
+/// then reconnect once the board re-enumerates.
 #[tauri::command]
 async fn arduino_upload(port: String, app: AppHandle) -> CmdResult<mn_arduino::BuildResult> {
     let state = app.state::<AppState>();
     let (sketch, fqbn) = sketch_and_fqbn(&state)?;
-    let resume = state.serial.release_for_upload(&port);
-    if resume.is_some() {
-        state.publish(Topic::SerialDisconnect, "serial", json!({ "port": port, "parsed_json": { "reason": "upload handoff" } }));
-    }
+    let resume = code::upload_handoff(&state, Some(&port))?;
     state.publish(Topic::CompileStart, "arduino", json!({ "file": sketch.to_string_lossy(), "port": port }));
     let up_port = port.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
@@ -552,18 +638,7 @@ async fn arduino_upload(port: String, app: AppHandle) -> CmdResult<mn_arduino::B
     })
     .await
     .map_err(err)?;
-    if let Some(params) = resume {
-        let app2 = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let st = app2.state::<AppState>();
-            match st.serial.resume(params.clone(), Duration::from_secs(8)) {
-                Ok(()) => st.publish(Topic::SerialConnect, "serial", json!({ "port": params.port, "baud": params.baud })),
-                Err(e) => {
-                    let _ = app2.emit("serial://event", json!({ "type": "disconnected", "reason": e.to_string() }));
-                }
-            }
-        });
-    }
+    code::resume_after_upload(&app, resume);
     let res = res?;
     state.publish(
         if res.success { Topic::FlashSuccess } else { Topic::FlashFail },
@@ -683,9 +758,13 @@ pub(crate) fn release_project_under(app: &AppHandle, dir: &Path) {
 // -------------------------------------------------------------------- run
 
 pub fn run() {
+    // First: remembers the executable and why this instance was started (self-test, handoff, live).
+    upgrade::boot_init();
     graphics::remember(graphics::apply_at_startup());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // Plugin UIs (ADR 0026 §5): only approved plugins' own files, plus the bridge shim.
+        .register_uri_scheme_protocol("mnplugin", |ctx, request| plugins::serve(ctx.app_handle(), request.uri().path()))
         .setup(|app| {
             let handle = app.handle().clone();
             let bus = EventBus::default();
@@ -704,7 +783,7 @@ pub fn run() {
                         let _ = log.log(plot);
                     }
                     sink_tap.publish(text);
-                    let _ = sink_bus.publish(Topic::SerialData, "serial", json!({ "parsed_json": { "line": text } }));
+                    let _ = sink_bus.publish(Topic::SerialData, "serial", flows::serial_data_payload(text));
                 }
                 let _ = sink_handle.emit("serial://event", &ev);
             });
@@ -715,10 +794,21 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 loop {
                     match rx.recv().await {
-                        Ok(ev) if ev.topic != Topic::SerialData => {
-                            let _ = fwd.emit("bus://event", ev.to_json());
+                        Ok(ev) => {
+                            flows::observe_bus(&fwd, ev.topic, &ev.payload);
+                            match flows::route(ev.topic) {
+                                // Serial lines: only to flows that listen (cheap when none do).
+                                flows::Route::SerialLine => flows::on_serial_line(&fwd, &ev.payload),
+                                r => {
+                                    if r == flows::Route::UiAndFlows {
+                                        let _ = fwd.emit("bus://event", ev.to_json());
+                                    }
+                                    // Flow triggers (file, build, event topics).
+                                    let (fa, topic, payload) = (fwd.clone(), ev.topic.name().to_string(), ev.payload.clone());
+                                    tauri::async_runtime::spawn_blocking(move || flows::on_event(&fa, &topic, &payload));
+                                }
+                            }
                         }
-                        Ok(_) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                         Err(_) => break,
                     }
@@ -726,10 +816,61 @@ pub fn run() {
             });
 
             app.manage(remote::RemoteState::new(&handle));
+            app.manage(squirrel::SquirrelState::new(&handle));
             app.manage(pty::PtyState::default());
+            app.manage(circuit::CircuitState::default());
+            app.manage(claude::ClaudeState::default());
             app.manage(ai::AiManager::new(handle.clone()));
             app.manage(inventory::InventoryState::new(handle.clone()));
             let data_dir = handle.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("makers-notebook"));
+            app.manage(engine::EngineManager::new(&data_dir));
+            app.manage(cluster::ClusterState::new(&data_dir));
+            app.manage(web::WebState::new(&data_dir));
+            app.manage(keys::KeysState::new(&data_dir));
+            app.manage(library::LibraryState::default());
+            app.manage(watch::WatchState::default());
+            app.manage(symindex::IndexState::default());
+            app.manage(plans::PlansState::default());
+            app.manage(airuns::RunsState::default());
+            app.manage(assistant::AssistantState::open(&data_dir));
+            app.manage(voice::VoiceState::new(&data_dir));
+            app.manage(voice_conv::VoiceConvState::new(&data_dir));
+            app.manage(voice_bus::VoiceBusState::new(&data_dir));
+            app.manage(agents::AgentsState::default());
+            app.manage(delegate::DelegateState::default());
+            app.manage(provenance::ProvenanceState::new(&data_dir, Arc::new(provenance::KeychainSecret)));
+            app.manage(containers::ContainersState::default());
+            app.manage(flows::FlowsState::new(&data_dir));
+            app.manage(eval::EvalState::default());
+            app.manage(manager::ManagerState::default());
+            manager::spawn_ticker(handle.clone());
+            flows::spawn_scheduler(handle.clone());
+            // blade-daemon: attach when it runs (docs/integration.md §33).
+            app.manage(daemon::DaemonState::default());
+            daemon::spawn(handle.clone());
+            // Sandbox containers a crash left behind (past their deadline).
+            containers::cleanup_at_start(&handle);
+            // The assistant sees enabled sources only; the bus feeds it.
+            {
+                let mut arx = bus.subscribe();
+                let ah = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        match arx.recv().await {
+                            // Only events the assistant maps (and only enabled sources keep them).
+                            Ok(ev) if mn_assistant::ambient::from_event(&ev).is_some() => {
+                                let ah = ah.clone();
+                                let _ = tauri::async_runtime::spawn_blocking(move || assistant::ingest_event(&ah, &ev)).await;
+                            }
+                            Ok(_) => {}
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                            Err(_) => break,
+                        }
+                    }
+                });
+            }
+            assistant::spawn_scheduler(handle.clone());
+            app.manage(Arc::new(mn_wiki::service::WikiService::new(&data_dir)));
             ai::sandbox_cleanup(&data_dir);
             transfer::init(&data_dir);
             cad::install_box_library(&handle);
@@ -750,7 +891,31 @@ pub fn run() {
             app.manage(mesh::MeshState::default());
             app.manage(code::LspState::new(handle.clone()));
             transfer::spawn_poller(handle.clone());
+            app.manage(plugins::PluginManager::new(&data_dir));
             app.manage(mcp::McpState::new(&handle, tap, data_dir));
+            // Project checks and (debug builds, or MN_UI_TOOLS=1) the UI tools; needs McpState.
+            app.manage(checks::ChecksState::default());
+            // Self-upgrade (source checkouts only). Never registered as a tool.
+            app.manage(upgrade::UpgradeState::default());
+            checks::register_tools(&handle);
+            // Web search tools (ADR 0027 §7), only when the user turned them on.
+            web::register_tools(&handle);
+            // Project tools for AI models (files, notes, CAD, inventory, VCS); handlers read AppState when called.
+            aitools::register(&handle, &handle.state::<mcp::McpState>().gateway);
+            {
+                let gw = handle.state::<mcp::McpState>().gateway.clone();
+                // Symbol index, plans, images and wikis for AI models; handlers read state when called.
+                symindex::register_tools(&handle, &gw);
+                plans::register_tools(&handle, &gw);
+                imgtools::register_tools(&handle, &gw);
+                wiki::register_tools(&handle, &gw);
+                // The hardened container sandbox for AI-written code (group `code`).
+                containers::register_tools(&handle, &gw);
+            }
+            web::WebState::autostart(&handle);
+            // Commit signing for git (ADR 0028 §3): the shim talks to this socket.
+            #[cfg(unix)]
+            keys::start_sign_socket(&handle);
             app.manage(AppState {
                 bus,
                 project: Mutex::new(None),
@@ -766,12 +931,20 @@ pub fn run() {
                 data_dir: handle.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("makers-notebook")),
             });
             // Needs AppState (above).
+            invio::start_refresh(handle.clone());
             planner::spawn_scheduler(handle.clone());
-            invapi::autostart(handle.clone());
+            // Plugins (ADR 0026): hot reload, event forwarding and the agent tools; needs AppState and McpState.
+            plugins::start(&handle);
+            // The API's fixed port is free only once an old instance handing over has exited.
+            upgrade::after_handoff(handle.clone(), invapi::autostart);
+            upgrade::after_handoff(handle.clone(), engine::autostart);
             sync::spawn_loop(handle.clone());
             Ok(())
         })
         .on_window_event(|window, event| {
+            upgrade::on_window_event(window, event);
+            engine::on_window_event(window, event);
+            cluster::on_window_event(window, event);
             if let tauri::WindowEvent::Focused(focused) = event {
                 let st = window.state::<AppState>();
                 st.publish(
@@ -784,7 +957,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             sync::sync_status,
+            radio::bf17pro_read,
             sim::sim_info,
+            notebook::nb_info,
+            notebook::nb_run,
+            notebook::nb_approve,
+            notebook::nb_revoke,
+            notebook::nb_restart,
+            notebook::nb_clear,
             sim::sim_set_token,
             sim::sim_start,
             sim::sim_stop,
@@ -824,7 +1004,6 @@ pub fn run() {
             sync::sync_hold,
             sync::sync_dismiss_conflicts,
             sync::sync_device_default,
-            ai::privacy_preview,
             ai::privacy_check_path,
             ai::ai_status,
             ai::ai_presets,
@@ -841,6 +1020,268 @@ pub fn run() {
             ai::ai_privacy_set,
             ai::ai_preview,
             ai::ai_chat_send,
+            ai::ai_guard_settings_get,
+            ai::ai_guard_settings_set,
+            ai::ai_guard_log,
+            ai::ai_local_settings_get,
+            airuns::ai_run_start,
+            airuns::ai_run_get,
+            airuns::ai_run_list,
+            airuns::ai_run_stop,
+            airuns::ai_run_resume,
+            airuns::ai_run_answer,
+            airuns::ai_run_transcript,
+            airuns::ai_run_recipes,
+            delegate::ai_delegate_policy_get,
+            delegate::ai_delegate_policy_set,
+            delegate::ai_delegate_ledger,
+            engine::engine_embedding_models,
+            engine::engine_embed_status,
+            engine::engine_embed_stop,
+            assistant::assistant_constitution,
+            assistant::assistant_settings_get,
+            assistant::assistant_settings_set,
+            assistant::assistant_prefs_set,
+            assistant::assistant_sources_get,
+            assistant::assistant_sources_set,
+            assistant::assistant_activity,
+            assistant::assistant_feedback,
+            assistant::assistant_inbox,
+            assistant::assistant_action,
+            assistant::assistant_command,
+            assistant::assistant_stand_down,
+            assistant::assistant_memory_list,
+            assistant::assistant_memory_pending,
+            assistant::assistant_memory_add,
+            assistant::assistant_memory_edit,
+            assistant::assistant_memory_pin,
+            assistant::assistant_memory_delete,
+            assistant::assistant_memory_forget_about,
+            assistant::assistant_memory_forget_session,
+            assistant::assistant_memory_export,
+            assistant::assistant_memory_confirm,
+            assistant::assistant_memory_reject,
+            assistant::assistant_briefing,
+            assistant::assistant_audit,
+            assistant::assistant_audit_verify,
+            assistant::assistant_persona_get,
+            assistant::assistant_persona_set,
+            assistant::assistant_status,
+            voice::voice_status,
+            voice::voice_voices,
+            voice::voice_speak,
+            voice::voice_download_plan,
+            voice::voice_download,
+            voice::voice_cache_clear,
+            voice::voice_ptt_start,
+            voice::voice_ptt_level,
+            voice::voice_ptt_stop,
+            voice::voice_ptt_cancel,
+            voice_conv::voice_turn_begin,
+            voice_conv::voice_turn_end,
+            voice_conv::voice_turn_parse,
+            voice_conv::voice_transcript_append,
+            voice_conv::voice_spoken_reply,
+            voice_conv::voice_conv_start,
+            voice_conv::voice_conv_stop,
+            voice_conv::voice_conv_speaking,
+            voice_conv::voice_conv_active,
+            voice_conv::voice_whisper_models,
+            voice_conv::voice_whisper_select,
+            voice_conv::voice_whisper_bench,
+            voice_conv::voice_whisper_build_info,
+            voice_conv::voice_whisper_build,
+            voice_bus::voice_catalog,
+            voice_bus::voice_catalog_plan,
+            voice_bus::voice_catalog_install,
+            voice_bus::voice_catalog_remove,
+            voice_bus::voice_engines,
+            voice_bus::voice_kitten_plan,
+            voice_bus::voice_kitten_install,
+            voice_bus::voice_cloud_quote,
+            voice_bus::voice_cloud_get,
+            voice_bus::voice_cloud_set,
+            voice_bus::voice_cloud_forget_key,
+            agents::agents_roster,
+            agents::agents_detect,
+            agents::agents_picker,
+            agents::agents_catalog,
+            agents::agents_presets,
+            agents::agents_preset,
+            agents::agents_roles_get,
+            agents::agents_roles_set,
+            agents::agents_roles_clear_project,
+            agents::agents_resolve,
+            agents::agents_mentions,
+            agents::agents_start,
+            agents::agents_cancel,
+            agents::agents_runs,
+            agents::agents_fallback,
+            agents::agents_antigravity_add_bridge,
+            agents::providers_config_get,
+            agents::providers_config_set,
+            agents::providers_config_reset,
+            provenance::provenance_status,
+            provenance::provenance_quarantine,
+            provenance::provenance_agents,
+            provenance::provenance_who_changed,
+            provenance::provenance_context,
+            provenance::provenance_verify_commit,
+            provenance::provenance_store_blobs_get,
+            provenance::provenance_store_blobs_set,
+            provenance::provenance_export_signed,
+            provenance::provenance_verify_range,
+            provenance::engine_integrity,
+            provenance::engine_integrity_verify,
+            provenance::engine_integrity_reapprove,
+            provenance::provenance_origins,
+            provenance::provenance_summary,
+            containers::containers_runtime_status,
+            containers::containers_detect,
+            containers::containers_templates,
+            containers::containers_template_defaults,
+            containers::containers_render,
+            containers::containers_render_declarative,
+            containers::containers_lint,
+            containers::containers_lint_rules,
+            containers::containers_lint_project,
+            containers::containers_pin,
+            containers::containers_pin_text,
+            containers::containers_build,
+            containers::containers_add_plan,
+            containers::containers_add_apply,
+            containers::sandbox_profiles,
+            containers::sandbox_prepare,
+            containers::sandbox_run,
+            containers::sandbox_cleanup,
+            containers::sandbox_reset_caches,
+            containers::sandbox_remove_images,
+            flows::flow_list,
+            daemon::daemon_status,
+            daemon::daemon_pending,
+            daemon::daemon_decide,
+            daemon::daemon_workers_set,
+            daemon::daemon_settings,
+            channels::channels_status,
+            channels::channels_set_token,
+            channels::channels_start,
+            channels::channels_stop,
+            channels::channels_forget_token,
+            channels::channels_pair_code,
+            channels::channels_unpair,
+            channels::channels_test,
+            channels::channels_settings_set,
+            channels::channels_matrix_set,
+            channels::channels_signal_set,
+            channels::channels_email_set,
+            channels::channels_email_send_now,
+            channels::channels_channel_off,
+            eval::eval_info,
+            eval::eval_run,
+            eval::eval_cancel,
+            manager::manager_get,
+            manager::manager_set_enabled,
+            manager::manager_set_rules,
+            manager::manager_tick,
+            manager::manager_approve,
+            manager::manager_release,
+            manager::manager_standup,
+            flows::flow_load,
+            flows::flow_save,
+            flows::flow_create,
+            flows::flow_delete,
+            flows::flow_import,
+            flows::flow_export,
+            flows::flow_validate,
+            flows::flow_grant,
+            flows::flow_revoke,
+            flows::flow_webhook_token,
+            flows::flow_run,
+            flows::flow_stop,
+            flows::flow_pause,
+            flows::flow_step,
+            flows::flow_continue,
+            flows::flow_breakpoints,
+            flows::flow_answer,
+            flows::flow_waiting,
+            flows::flow_runs,
+            flows::flow_run_record,
+            flows::flow_replay,
+            flows::flow_rerun,
+            flows::flow_apply_ops,
+            flows::flow_ai_nodes,
+            flows::flow_ops_schema,
+            flows::flow_summary,
+            flows::flow_activity,
+            ai::ai_local_settings_set,
+            ai::ai_context_preview,
+            symindex::index_status,
+            symindex::index_rebuild,
+            plans::plans_list,
+            plans::plans_create,
+            plans::plans_get,
+            plans::plans_apply,
+            plans::plans_undo,
+            plans::plans_history,
+            plans::plans_kanban,
+            plans::plans_kanban_move,
+            plans::plans_mindmap,
+            plans::plans_mindmap_edit,
+            plans::plans_whiteboard,
+            plans::plans_canvas_edit,
+            plans::plans_handoff,
+            plans::plans_export_md,
+            plans::plans_import_md,
+            plans::plans_delete,
+            plans::plans_mirror_status,
+            plans::plans_mirror_set,
+            plans::plans_mirror_import,
+            wiki::wiki_sources,
+            wiki::wiki_discover,
+            wiki::wiki_add_source,
+            wiki::wiki_remove_source,
+            wiki::wiki_update_source,
+            wiki::wiki_refresh,
+            wiki::wiki_include,
+            wiki::wiki_exclude,
+            wiki::wiki_includes,
+            wiki::wiki_tree,
+            wiki::wiki_page,
+            wiki::wiki_resolve_link,
+            wiki::wiki_search,
+            wiki::wiki_related,
+            wiki::wiki_context_preview,
+            wiki::wiki_checks,
+            wiki::wiki_graph,
+            wiki::wiki_templates,
+            wiki::wiki_create_page,
+            wiki::wiki_rename_preview,
+            wiki::wiki_rename_apply,
+            wiki::wiki_promote_preview,
+            wiki::wiki_promote_apply,
+            wiki::wiki_index_page,
+            wiki::wiki_insert_toc,
+            wiki::wiki_export_site,
+            wiki::wiki_git_status,
+            wiki::wiki_git_connect,
+            wiki::wiki_git_pull,
+            wiki::wiki_git_push,
+            wiki::zim_info,
+            wiki::zim_search,
+            wiki::zim_article,
+            wiki::zim_markdown,
+            uib::uib_catalog,
+            uib::uib_starters,
+            uib::uib_new_design,
+            uib::uib_load,
+            uib::uib_save,
+            uib::uib_apply,
+            uib::uib_validate,
+            uib::uib_preview,
+            uib::uib_generate,
+            uib::uib_write,
+            uib::uib_ops_schema,
+            uib::uib_summary,
             ai::ai_chat_cancel,
             ai::ai_threads_list,
             ai::ai_thread_get,
@@ -861,6 +1302,7 @@ pub fn run() {
             ai::ai_sandbox_drop,
             ai::ai_sandbox_discard,
             open_project,
+            close_project,
             remote::vault_open_keychain,
             planner::task_edit,
             planner::caldav_status,
@@ -938,8 +1380,14 @@ pub fn run() {
             invio::inventory_sourcing,
             invio::inventory_sourcing_apply,
             invio::inventory_spoolman_import,
+            invio::inventory_erp_preview,
+            invio::inventory_erp_import,
             invio::inventory_inventree_pull,
             invio::inventory_inventree_push,
+            invio::inventory_purchase_list,
+            invio::inventory_purchase_generate,
+            invio::inventory_purchase_submit,
+            invio::inventory_purchase_discard,
             invio::inventory_partkeepr_import,
             invio::inventory_light,
             invio::inventory_light_clear,
@@ -1028,6 +1476,187 @@ pub fn run() {
             mcp::mcp_server_connect,
             mcp::mcp_server_disconnect,
             mcp::mcp_connection_info,
+            aitools::ai_tools_list,
+            aitools::ai_tools_set_mode,
+            aitools::ai_tools_controls_get,
+            aitools::ai_tools_controls_set,
+            aitools::ai_tools_audit,
+            checks::checks_suggest,
+            checks::checks_state,
+            checks::checks_run,
+            checks::checks_cancel,
+            checks::ui_reply,
+            checks::ui_tools_status,
+            engine::engine_status,
+            engine::engine_hardware,
+            engine::engine_catalog,
+            engine::engine_models,
+            engine::engine_pull,
+            engine::engine_pull_cancel,
+            engine::engine_import_scan,
+            engine::engine_import,
+            engine::engine_delete,
+            engine::engine_runtime_status,
+            engine::engine_runtime_install,
+            engine::engine_start,
+            engine::engine_stop,
+            engine::engine_log,
+            engine::engine_settings_get,
+            engine::engine_settings_set,
+            engine::engine_libraries,
+            engine::engine_library_add,
+            engine::engine_library_remove,
+            engine::engine_library_update,
+            engine::engine_library_scan,
+            engine::engine_library_bench,
+            engine::engine_model_transfer,
+            engine::engine_model_pin_fast,
+            engine::engine_model_archive,
+            engine::engine_model_transfer_cancel,
+            engine::engine_run_plan,
+            engine::engine_run_overrides_set,
+            cluster::cluster_nodes,
+            cluster::cluster_add,
+            cluster::cluster_probe,
+            cluster::cluster_plan,
+            cluster::cluster_install,
+            cluster::cluster_start_model,
+            cluster::cluster_stop,
+            cluster::cluster_sync_model,
+            cluster::cluster_vpn_enable,
+            cluster::cluster_lease_set,
+            cluster::cluster_rpc_set,
+            cluster::cluster_uninstall,
+            cluster::cluster_remove,
+            cluster::cluster_reconnect,
+            cluster::fleet_glue::cluster_gate_plan,
+            cluster::fleet_glue::cluster_gate_install,
+            cluster::fleet_glue::cluster_gate_remove,
+            cluster::fleet_glue::cluster_spawn,
+            cluster::fleet_glue::cluster_spawn_stop,
+            cluster::fleet_glue::cluster_spawn_policy_get,
+            cluster::fleet_glue::cluster_spawn_policy_set,
+            cluster::fleet_glue::fleet_view,
+            cluster::fleet_glue::fleet_cmd,
+            cluster::fleet_glue::fleet_cancel,
+            cluster::fleet_glue::fleet_presets,
+            cluster::fleet_glue::fleet_apply_preset,
+            library::library_scad_parts,
+            circuit::circuit_catalog,
+            circuit::circuit_create,
+            circuit::circuit_load,
+            circuit::circuit_apply,
+            circuit::circuit_restore,
+            circuit::circuit_autoroute,
+            circuit::circuit_cancel_route,
+            circuit::circuit_export,
+            circuit::circuit_import_netlist,
+            circuit::circuit_ops_schema,
+            circuit::circuit_summary,
+            squirrel::squirrel_call,
+            library::library_scad_featured,
+            library::library_scad_preview,
+            library::library_new_scad,
+            library::library_missing_includes,
+            library::library_snippets,
+            library::library_pio_search,
+            library::library_pio_envs,
+            library::library_pio_add,
+            library::project_templates,
+            library::notes_templates,
+            library::notes_template_preview,
+            library::notes_create,
+            library::notes_daily,
+            library::notes_frameworks,
+            library::notes_framework_apply,
+            library::notes_tags,
+            keys::keys_overview,
+            keys::keys_project_set,
+            keys::keys_signing_unlock,
+            keys::keys_signing_lock,
+            keys::keys_sign_release,
+            keys::keys_verify,
+            keys::keys_snapshot_sign,
+            keys::keys_snapshot_verify,
+            keys::keys_git_log,
+            keys::contacts_add,
+            keys::contacts_remove,
+            keys::contacts_verify,
+            keys::keys_trust,
+            keys::keys_encrypt,
+            keys::keys_decrypt,
+            keys::keys_status,
+            keys::share_send,
+            keys::share_receive,
+            keys::share_answer,
+            keys::share_cancel,
+            keys::keys_audit,
+            web::web_settings_get,
+            web::web_settings_set,
+            web::web_status,
+            web::web_search,
+            web::web_fetch,
+            web::web_save_page,
+            web::web_leak_check,
+            web::web_tor_install,
+            web::web_tor_start,
+            web::web_tor_stop,
+            web::web_rqbit_install,
+            web::web_searx_local_start,
+            web::web_searx_local_stop,
+            web::web_jobs,
+            web::web_job_cancel,
+            web::web_jobs_clear,
+            web::web_download,
+            web::web_magnet_info,
+            web::web_torrent_start,
+            web::web_open_external,
+            format::format_tools,
+            format::format_external,
+            plugins::plugins_list,
+            plugins::plugin_get,
+            plugins::plugin_approve,
+            plugins::plugin_dev_mode,
+            plugins::plugin_reject,
+            plugins::plugin_call,
+            plugins::plugin_logs,
+            plugins::plugin_ui_request,
+            plugins::plugins_kill_switch,
+            plugins::plugin_skill_install,
+            plugin_evolve::plugin_evolve_info,
+            plugin_evolve::plugin_run_tests,
+            plugin_evolve::plugin_proposal_apply,
+            plugin_evolve::plugin_proposal_reject,
+            plugin_evolve::plugin_rollback,
+            plugin_evolve::plugin_feedback,
+            plugin_evolve::plugin_suggest_now,
+            plugin_evolve::plugin_schedule,
+            upgrade::upgrade_status,
+            upgrade::upgrade_start,
+            upgrade::upgrade_switch,
+            upgrade::upgrade_cancel,
+            upgrade::upgrade_rollback,
+            upgrade::upgrade_boot,
+            upgrade::upgrade_boot_report,
+            upgrade::upgrade_live_start,
+            upgrade::upgrade_live_stop,
+            upgrade::upgrade_live_restore,
+            claude::claude_status,
+            claude::claude_settings,
+            claude::claude_set_settings,
+            claude::claude_runs,
+            claude::claude_start,
+            claude::claude_cancel,
+            claude::claude_run_diff,
+            claude::claude_run_file,
+            claude::claude_run_reject,
+            claude::claude_run_reject_all,
+            claude::claude_run_accept,
+            claude::claude_firewall,
+            claude::claude_audit,
+            claude::claude_verification,
+            claude::claude_checks_begin,
+            claude::claude_checks_record,
             save_config,
             save_local_config,
             list_dir,
@@ -1236,6 +1865,7 @@ pub fn run() {
             remote::vault_import,
             remote::vault_remove,
             remote::vault_associate,
+            remote::vault_export_private,
             remote::hosts_list,
             remote::hosts_save,
             remote::hosts_remove,
@@ -1283,8 +1913,24 @@ pub fn run() {
             backups::snapshot_restore_all,
             backups::snapshot_restore_file,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Maker's Notebook");
+        .build(tauri::generate_context!())
+        .expect("error while running Maker's Notebook")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(em) = app.try_state::<engine::EngineManager>() {
+                    em.stop();
+                }
+                if let Some(cs) = app.try_state::<cluster::ClusterState>() {
+                    cs.on_app_exit(app);
+                }
+                airuns::stop_all(app);
+                if let Some(ws) = app.try_state::<web::WebState>() {
+                    ws.on_exit();
+                }
+                keys::on_exit(app);
+                daemon::detach(app);
+            }
+        });
 }
 
 #[cfg(test)]

@@ -12,6 +12,22 @@ export function passphraseProblem(pass: string, confirm: string): string | null 
   return null;
 }
 
+/** Reason a passphrase change can't go ahead, or null. */
+export function changePassphraseProblem(old: string, next: string, confirm: string): string | null {
+  if (!old) return "Enter the current passphrase.";
+  const p = passphraseProblem(next, confirm);
+  if (p) return p;
+  if (old === next) return "The new passphrase must be different.";
+  return null;
+}
+
+/** Reason a retention period (days) is not acceptable, or null. */
+export function purgeDaysProblem(days: number): string | null {
+  if (!Number.isInteger(days)) return "Use a whole number of days.";
+  if (days < 1) return "Keep at least 1 day.";
+  return null;
+}
+
 /** Recovery keys are shown as XXXX-XXXX-...; accept any spacing or case when typed back. */
 export function normalizeRecoveryKey(s: string): string {
   return s.replace(/[\s-]/g, "").toUpperCase();

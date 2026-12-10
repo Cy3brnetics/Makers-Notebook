@@ -166,8 +166,11 @@ pub async fn calendar_month(year: i32, month: u32, state: State<'_, AppState>) -
     let today = today();
     let mut entries = mn_planner::entries_from_tasks(&tasks);
     entries.extend(schedule.entries(today));
+    let mut import_warnings = Vec::new();
     if let Ok(t) = fs::read_to_string(root.join("calendar-import.ics")) {
-        entries.extend(mn_planner::ics::import(&t));
+        let imported = mn_planner::ics::import(&t);
+        entries.extend(imported.entries);
+        import_warnings = imported.warnings;
     }
     let overdue: Vec<_> = mn_planner::overdue(&entries, today).into_iter().cloned().collect();
     let (first, last) = (weeks[0][0], weeks[weeks.len() - 1][6]);
@@ -178,6 +181,7 @@ pub async fn calendar_month(year: i32, month: u32, state: State<'_, AppState>) -
         "entries": entries,
         "overdue": overdue,
         "maintenance": schedule.due(today),
+        "import_warnings": import_warnings,
         "agenda": mn_planner::agenda(&mn_planner::entries_from_tasks(&tasks), today, 14)
             .into_iter()
             .map(|(d, es)| json!({ "date": d, "entries": es }))
@@ -249,18 +253,26 @@ pub async fn tpl_render(
     state: State<'_, AppState>,
     ai: State<'_, crate::ai::AiManager>,
 ) -> CmdResult<Result<tpl::Rendered, tpl::TemplateError>> {
-    let root = state.root()?;
-    // `ai.prompt` goes through the pool, Local destination class (templates embed project files).
-    // A dry run never gets a provider, so it can never call AI.
+    let (root, cfg) = {
+        let project = state.project.lock().unwrap();
+        let project = project.as_ref().ok_or_else(|| "no project is open".to_string())?;
+        (project.root.clone(), project.config.clone())
+    };
     let provider = if dry_run { None } else { ai.template_provider(&state, tokio::runtime::Handle::current()) };
-    let cfg = state.config()?;
     let name = if cfg.project_name.trim().is_empty() {
         root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     } else {
         cfg.project_name.clone()
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let mut o = tpl::Options::new(root);
+        let mut o = tpl::Options::new(&root);
+        o.context.insert("date".into(), json!({"iso": chrono::Utc::now().date_naive().to_string()}));
+        if let Ok(repo) = git2::Repository::open(&root) {
+            if let Ok(head) = repo.head().and_then(|head| head.peel_to_commit()) {
+                o.context.insert("git".into(), json!({"sha": head.id().to_string()}));
+                o.context.insert("author".into(), json!({"email": head.author().email().unwrap_or("")}));
+            }
+        }
         o.inputs = inputs;
         o.dry_run = dry_run;
         if let Some(p) = provider {
@@ -278,7 +290,9 @@ pub async fn tpl_render(
             }),
         );
         // Template errors are data for the playground, not command failures.
-        tpl::render(&source, o)
+        let policy = mn_privacy::Policy::from_ai_config(cfg.extra.get("ai"))
+            .map_err(|e| tpl::TemplateError { message: e.to_string(), line: None })?;
+        tpl::render_with_policy(&source, o, policy)
     })
     .await
     .map_err(err)

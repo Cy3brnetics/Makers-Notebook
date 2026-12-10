@@ -1,0 +1,369 @@
+# Rust backend: Axum + rusqlite. {{x}} is a Rust string escape, {{{x}}} is generated code.
+%%% main.rs
+---
+{{{header}}}
+//
+// {{{title_comment}}}: REST API for the collections, SQLite in app.db (seeded from seed.json when empty).
+//   cargo run                     → http://127.0.0.1:{{{port}}}/api/…
+//   GET /api/<c>?q=&sort=&desc=1   GET /api/<c>/{id}   POST /api/<c>   PUT /api/<c>/{id}   DELETE /api/<c>/{id}
+//   invalid records → 422 {"errors": {field: message}}
+
+use axum::extract::{Path, Query, State};
+use axum::http::{header, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use rusqlite::Connection;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+// <user-code id=imports>
+// </user-code>
+
+mod data;
+use data::{coll, get_one, insert, validate};
+
+type Db = Arc<Mutex<Connection>>;
+
+fn fail(e: impl std::fmt::Display) -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response()
+}
+
+#[derive(Deserialize, Default)]
+struct ListQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    sort: String,
+    #[serde(default)]
+    desc: String,
+}
+
+async fn list(db: Db, name: &'static str, q: ListQuery) -> Response {
+    let con = db.lock().expect("db");
+    match data::list_rows(&con, coll(name), &q.q, &q.sort, q.desc == "1" || q.desc == "true") {
+        Ok(v) => Json(Value::Array(v)).into_response(),
+        Err(e) => fail(e),
+    }
+}
+
+async fn one(db: Db, name: &'static str, id: i64) -> Response {
+    let con = db.lock().expect("db");
+    match get_one(&con, coll(name), id) {
+        Ok(Some(v)) => Json(v).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response(),
+        Err(e) => fail(e),
+    }
+}
+
+async fn create(db: Db, name: &'static str, rec: Value) -> Response {
+    let c = coll(name);
+    let Some(rec) = rec.as_object() else { return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "errors": { "_": "must be a JSON object" } }))).into_response() };
+    let errors = validate(c, rec);
+    if !errors.is_empty() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "errors": errors }))).into_response();
+    }
+    let con = db.lock().expect("db");
+    match insert(&con, c, rec).and_then(|id| get_one(&con, c, id)) {
+        Ok(v) => (StatusCode::CREATED, Json(v.unwrap_or(Value::Null))).into_response(),
+        Err(e) => fail(e),
+    }
+}
+
+async fn update(db: Db, name: &'static str, id: i64, rec: Value) -> Response {
+    let c = coll(name);
+    let Some(rec) = rec.as_object() else { return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "errors": { "_": "must be a JSON object" } }))).into_response() };
+    let con = db.lock().expect("db");
+    match get_one(&con, c, id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response(),
+        Err(e) => return fail(e),
+    }
+    let errors = validate(c, rec);
+    if !errors.is_empty() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "errors": errors }))).into_response();
+    }
+    match data::update_row(&con, c, id, rec).and_then(|_| get_one(&con, c, id)) {
+        Ok(v) => Json(v.unwrap_or(Value::Null)).into_response(),
+        Err(e) => fail(e),
+    }
+}
+
+async fn remove(db: Db, name: &'static str, id: i64) -> Response {
+    let con = db.lock().expect("db");
+    match con.execute(&format!("DELETE FROM \"{}\" WHERE id = ?", coll(name).name), [id]) {
+        Ok(0) => (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response(),
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => fail(e),
+    }
+}
+
+/// CORS for a frontend served from another port during development.
+async fn cors(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let preflight = req.method() == Method::OPTIONS;
+    let mut res = if preflight { StatusCode::NO_CONTENT.into_response() } else { next.run(req).await };
+    let h = res.headers_mut();
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().expect("header"));
+    h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, "content-type".parse().expect("header"));
+    h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, PUT, DELETE, OPTIONS".parse().expect("header"));
+    res
+}
+
+#[tokio::main]
+async fn main() {
+    let con = Connection::open(std::env::var("DB_PATH").unwrap_or_else(|_| "app.db".into())).expect("open app.db");
+    data::init_db(&con).expect("create tables");
+    let db: Db = Arc::new(Mutex::new(con));
+    #[allow(unused_mut)]
+    let mut app = Router::new()
+{{{routes}}};
+    // <user-code id=routes>
+    // </user-code>
+    let app = app.layer(axum::middleware::from_fn(cors)).with_state(db);
+    // HOST: 127.0.0.1 for local development; containers set 0.0.0.0 so -p reaches the server.
+    let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let addr = format!("{host}:{}", std::env::var("PORT").unwrap_or_else(|_| "{{{port}}}".into()));
+    let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
+    println!("API on http://{addr}/api/");
+    axum::serve(listener, app).await.expect("serve");
+}
+%%% data.rs
+---
+{{{header}}}
+// The collections: schema from the design, validation with the same rules and
+// messages as the UI, and SQLite helpers.
+
+use rusqlite::types::Value as Sql;
+use rusqlite::{params_from_iter, Connection};
+use serde_json::{json, Map, Value};
+
+pub struct Field {
+    pub name: &'static str,
+    pub ty: &'static str,
+    pub required: bool,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub options: &'static [&'static str],
+}
+
+pub struct Coll {
+    pub name: &'static str,
+    pub fields: &'static [Field],
+}
+
+/// The collections, from the design.
+pub const SCHEMA: &[Coll] = &[
+{{{schema}}}];
+
+/// A collection by name (names come from the generated routes or are checked with `find`).
+pub fn coll(name: &str) -> &'static Coll {
+    SCHEMA.iter().find(|c| c.name == name).expect("collection in SCHEMA")
+}
+
+fn sql_type(ty: &str) -> &'static str {
+    match ty {
+        "int" | "ref" | "bool" => "INTEGER",
+        "number" => "REAL",
+        _ => "TEXT",
+    }
+}
+
+fn num(f: f64) -> String {
+    if f.fract() == 0.0 {
+        format!("{}", f as i64)
+    } else {
+        format!("{f}")
+    }
+}
+
+/// The message for a non-empty value that breaks the field's rule (same words as the UI).
+fn field_error(f: &Field, v: &Value) -> Option<String> {
+    match f.ty {
+        "int" | "number" | "ref" => {
+            let Some(n) = v.as_f64() else { return Some("must be a number".into()) };
+            if f.ty != "number" && n.fract() != 0.0 {
+                return Some("must be a whole number".into());
+            }
+            if let Some(m) = f.min.filter(|m| n < *m) {
+                return Some(format!("must be at least {}", num(m)));
+            }
+            if let Some(m) = f.max.filter(|m| n > *m) {
+                return Some(format!("must be at most {}", num(m)));
+            }
+            None
+        }
+        "bool" => (!v.is_boolean()).then(|| "must be true or false".into()),
+        _ => {
+            let Some(s) = v.as_str() else { return Some("must be text".into()) };
+            let len = s.chars().count() as f64;
+            if let Some(m) = f.min.filter(|m| len < *m) {
+                return Some(format!("must be at least {} characters", num(m)));
+            }
+            if let Some(m) = f.max.filter(|m| len > *m) {
+                return Some(format!("must be at most {} characters", num(m)));
+            }
+            let date = |s: &str| s.len() >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' && s[..10].chars().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+            match f.ty {
+                "email" if !(s.contains('@') && s.rsplit('@').next().is_some_and(|d| d.contains('.')) && !s.contains(' ')) => Some("must be an email address".into()),
+                "url" if !(s.starts_with("http://") || s.starts_with("https://")) => Some("must be a URL (http:// or https://)".into()),
+                "date" if !(s.len() == 10 && date(s)) => Some("must be a date (YYYY-MM-DD)".into()),
+                "datetime" if !(s.len() >= 16 && date(s) && s.as_bytes()[10] == b'T') => Some("must be a date and time (YYYY-MM-DDTHH:MM)".into()),
+                "enum" if !f.options.contains(&s) => Some(format!("must be one of: {}", f.options.join(", "))),
+                _ => None,
+            }
+        }
+    }
+}
+
+pub fn validate(c: &Coll, rec: &Map<String, Value>) -> Map<String, Value> {
+    let mut errors = Map::new();
+    for k in rec.keys() {
+        if k != "id" && !c.fields.iter().any(|f| f.name == k) {
+            errors.insert(k.clone(), json!("is not a field"));
+        }
+    }
+    for f in c.fields {
+        match rec.get(f.name).filter(|v| !v.is_null() && v.as_str() != Some("")) {
+            None if f.required => {
+                errors.insert(f.name.into(), json!("is required"));
+            }
+            Some(v) => {
+                if let Some(e) = field_error(f, v) {
+                    errors.insert(f.name.into(), json!(e));
+                }
+            }
+            None => {}
+        }
+    }
+    errors
+}
+
+pub fn to_sql(f: &Field, v: Option<&Value>) -> Sql {
+    match v {
+        None | Some(Value::Null) => Sql::Null,
+        Some(Value::Bool(b)) => Sql::Integer(*b as i64),
+        Some(Value::Number(n)) if f.ty == "number" => Sql::Real(n.as_f64().unwrap_or(0.0)),
+        Some(Value::Number(n)) => n.as_i64().map(Sql::Integer).unwrap_or_else(|| Sql::Real(n.as_f64().unwrap_or(0.0))),
+        Some(Value::String(s)) if s.is_empty() => Sql::Null,
+        Some(Value::String(s)) => Sql::Text(s.clone()),
+        Some(other) => Sql::Text(other.to_string()),
+    }
+}
+
+pub fn row_json(c: &Coll, row: &rusqlite::Row) -> rusqlite::Result<Value> {
+    let mut o = Map::new();
+    o.insert("id".into(), json!(row.get::<_, i64>("id")?));
+    for f in c.fields {
+        let v: Sql = row.get(f.name)?;
+        o.insert(
+            f.name.into(),
+            match v {
+                Sql::Null => Value::Null,
+                Sql::Integer(i) if f.ty == "bool" => json!(i != 0),
+                Sql::Integer(i) => json!(i),
+                Sql::Real(r) => json!(r),
+                Sql::Text(t) => json!(t),
+                Sql::Blob(_) => Value::Null,
+            },
+        );
+    }
+    Ok(Value::Object(o))
+}
+
+pub fn insert(con: &Connection, c: &Coll, rec: &Map<String, Value>) -> rusqlite::Result<i64> {
+    let cols: Vec<String> = c.fields.iter().map(|f| format!("\"{}\"", f.name)).collect();
+    let qs: Vec<&str> = c.fields.iter().map(|_| "?").collect();
+    con.execute(&format!("INSERT INTO \"{}\" ({}) VALUES ({})", c.name, cols.join(", "), qs.join(", ")), params_from_iter(c.fields.iter().map(|f| to_sql(f, rec.get(f.name)))))?;
+    Ok(con.last_insert_rowid())
+}
+
+pub fn init_db(con: &Connection) -> rusqlite::Result<()> {
+    let seed: Value = std::fs::read_to_string("seed.json").ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    for c in SCHEMA {
+        let cols: Vec<String> = c.fields.iter().map(|f| format!("\"{}\" {}", f.name, sql_type(f.ty))).collect();
+        con.execute(&format!("CREATE TABLE IF NOT EXISTS \"{}\" (id INTEGER PRIMARY KEY AUTOINCREMENT, {})", c.name, cols.join(", ")), [])?;
+        let n: i64 = con.query_row(&format!("SELECT COUNT(*) FROM \"{}\"", c.name), [], |r| r.get(0))?;
+        if n == 0 {
+            for rec in seed.get(c.name).and_then(Value::as_array).into_iter().flatten() {
+                if let Some(o) = rec.as_object() {
+                    insert(con, c, o)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A collection by a name from outside (the desktop app's commands).
+#[allow(dead_code)]
+pub fn find(name: &str) -> Option<&'static Coll> {
+    SCHEMA.iter().find(|c| c.name == name)
+}
+
+pub fn get_one(con: &Connection, c: &Coll, id: i64) -> rusqlite::Result<Option<Value>> {
+    let mut st = con.prepare(&format!("SELECT * FROM \"{}\" WHERE id = ?", c.name))?;
+    let mut rows = st.query([id])?;
+    match rows.next()? {
+        Some(r) => Ok(Some(row_json(c, r)?)),
+        None => Ok(None),
+    }
+}
+
+/// Every record, optionally filtered by text (q) and sorted.
+pub fn list_rows(con: &Connection, c: &Coll, q: &str, sort: &str, desc: bool) -> rusqlite::Result<Vec<Value>> {
+    let texts: Vec<&str> = c.fields.iter().filter(|f| matches!(f.ty, "text" | "longtext" | "email" | "url" | "enum")).map(|f| f.name).collect();
+    let mut sql = format!("SELECT * FROM \"{}\"", c.name);
+    let mut args: Vec<Sql> = Vec::new();
+    if !q.is_empty() && !texts.is_empty() {
+        sql += &format!(" WHERE {}", texts.iter().map(|t| format!("\"{t}\" LIKE ?")).collect::<Vec<_>>().join(" OR "));
+        args = texts.iter().map(|_| Sql::Text(format!("%{q}%"))).collect();
+    }
+    if sort == "id" || c.fields.iter().any(|f| f.name == sort) {
+        sql += &format!(" ORDER BY \"{sort}\" {}", if desc { "DESC" } else { "ASC" });
+    }
+    let mut st = con.prepare(&sql)?;
+    let rows = st.query_map(params_from_iter(args.iter()), |r| row_json(c, r))?;
+    rows.collect()
+}
+
+/// Update a record's fields.
+pub fn update_row(con: &Connection, c: &Coll, id: i64, rec: &Map<String, Value>) -> rusqlite::Result<()> {
+    let sets: Vec<String> = c.fields.iter().map(|f| format!("\"{}\" = ?", f.name)).collect();
+    let mut args: Vec<Sql> = c.fields.iter().map(|f| to_sql(f, rec.get(f.name))).collect();
+    args.push(Sql::Integer(id));
+    con.execute(&format!("UPDATE \"{}\" SET {} WHERE id = ?", c.name, sets.join(", ")), params_from_iter(args.iter()))?;
+    Ok(())
+}
+%%% routes
+---
+        .route(
+            "/api/{{{name}}}",
+            get(|State(db): State<Db>, Query(q): Query<ListQuery>| async move { list(db, "{{{name}}}", q).await }).post(|State(db): State<Db>, Json(rec): Json<Value>| async move { create(db, "{{{name}}}", rec).await }),
+        )
+        .route(
+            "/api/{{{name}}}/{id}",
+            get(|State(db): State<Db>, Path(id): Path<i64>| async move { one(db, "{{{name}}}", id).await })
+                .put(|State(db): State<Db>, Path(id): Path<i64>, Json(rec): Json<Value>| async move { update(db, "{{{name}}}", id, rec).await })
+                .delete(|State(db): State<Db>, Path(id): Path<i64>| async move { remove(db, "{{{name}}}", id).await }),
+        )
+%%% Cargo.toml
+---
+{{{header}}}
+[package]
+name = "{{{crate_name}}}"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# A standalone project, even when generated inside another Cargo workspace.
+[workspace]
+
+[dependencies]
+axum = "0.8"
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+
+# <user-code id=deps>
+# </user-code>

@@ -1,5 +1,9 @@
 // Global UI state (Svelte 5 runes).
 import { loadAutosave } from "./autosave";
+import { bootMode } from "./bootmode";
+import { pickDesktop } from "./appevents";
+import { plugins } from "./plugins.svelte";
+import { pluginForFile } from "./pluginFiles";
 import type { WorkspaceLayout } from "./api";
 import { api, type AppInfo, type BuildResult, type PortInfo, type ProjectView, type RepoStatus } from "./api";
 
@@ -21,6 +25,13 @@ export type Column = (
   | { id: number; kind: "remote" }
   | { id: number; kind: "backups" }
   | { id: number; kind: "chat" }
+  | { id: number; kind: "engine" }
+  | { id: number; kind: "plugins" }
+  | { id: number; kind: "web" }
+  | { id: number; kind: "keys" }
+  | { id: number; kind: "library" }
+  | { id: number; kind: "plugin"; path: string; file?: string }
+  | { id: number; kind: "claude" }
   | { id: number; kind: "inventory" }
   | { id: number; kind: "transfers" }
   | { id: number; kind: "ble" }
@@ -29,8 +40,26 @@ export type Column = (
   | { id: number; kind: "boards" }
   | { id: number; kind: "binary"; path: string }
   | { id: number; kind: "boxstudio"; path: string }
+  /** BLADE design workspace (`*.design.json`, compiles to the .scad beside it); docs/cad-design.md. */
+  | { id: number; kind: "design"; path: string }
   | { id: number; kind: "build" }
+  | { id: number; kind: "checks" }
+  | { id: number; kind: "terminal" }
   | { id: number; kind: "settings" }
+  | { id: number; kind: "wiki"; tab?: string; source?: string; page?: string; action?: string; zim?: string; zimPath?: string }
+  | { id: number; kind: "uibuilder"; path: string }
+  | { id: number; kind: "plans"; plan?: string; view?: PlanView }
+  | { id: number; kind: "aicontrols"; tab?: AiControlsTab }
+  | { id: number; kind: "runs" }
+  /** A visual automation flow (`flows/<name>.flow.json`); no path: the flow list. */
+  | { id: number; kind: "flow"; path?: string }
+  | { id: number; kind: "assistant" }
+  /** Circuit editor: breadboard, schematic, PCB (`circuits/<name>.circuit.json`); docs/circuits.md. */
+  | { id: number; kind: "circuit"; path: string; tab?: "breadboard" | "schematic" | "pcb" | "bom" | "checks" }
+  /** Squirrel: the non-AI container manager (docs/squirrel.md). */
+  | { id: number; kind: "squirrel"; tab?: string }
+  /** An agent CLI column; `mode` is the agent kind (kept across restarts). */
+  | { id: number; kind: "agent"; mode?: "antigravity" | "codex" | "claude_code" }
 ) & {
   /** A column stacked under this one (vertical split). */
   below?: Column;
@@ -39,6 +68,13 @@ export type Column = (
   /** Width in px chosen by dragging the divider to the right; unset uses the kind's default. */
   width?: number;
 };
+
+/** The three views of the plan board. */
+export type PlanView = "kanban" | "mindmap" | "whiteboard";
+/** Tabs of the AI controls column. */
+export type AiControlsTab = "tools" | "guard" | "context" | "models" | "agents" | "providers" | "provenance";
+/** How the Wiki column opens (see src/lib/wiki/commands.ts). */
+export type WikiSeed = { tab?: string; source?: string; page?: string; action?: string; zim?: string; zimPath?: string };
 
 /** Bounds for a dragged column width. */
 export const COL_MIN_W = 320;
@@ -122,6 +158,8 @@ export function saveDock(): void {
 export const app = $state({
   info: null as AppInfo | null,
   project: null as ProjectView | null,
+  /** True while start-up reopens the last project, so the start screen does not flash first. */
+  booting: false,
   git: null as RepoStatus | null,
   columns: [] as Column[],
   focused: 0,
@@ -209,8 +247,11 @@ export async function dockColumn(i = app.focused): Promise<void> {
     toast("Save the file before moving it to the dock.", "error");
     return;
   }
+  if (col.below) unstack(i);
   app.columns.splice(i, 1);
-  const t: DockTab = { id: nextId++, kind: "column", column: col };
+  const t: DockTab = col.kind === "terminal"
+    ? { id: col.id, kind: "terminal" }
+    : { id: nextId++, kind: "column", column: col };
   app.dock.tabs.push(t);
   dockShow(t.id);
   focusIndex(Math.min(i, app.columns.length - 1));
@@ -219,9 +260,10 @@ export async function dockColumn(i = app.focused): Promise<void> {
 /** Send a docked column back to the strip, right of the focused column. */
 export async function undockColumn(id: number): Promise<void> {
   const t = app.dock.tabs.find((x) => x.id === id);
-  if (!t || t.kind !== "column") return;
-  if (app.dirty[t.column.id] && app.autosave.enabled) await savers.get(t.column.id)?.(true);
-  if (app.dirty[t.column.id]) {
+  if (!t || (t.kind !== "column" && t.kind !== "terminal")) return;
+  const col: Column = t.kind === "column" ? t.column : { id: t.id, kind: "terminal" };
+  if (app.dirty[col.id] && app.autosave.enabled) await savers.get(col.id)?.(true);
+  if (app.dirty[col.id]) {
     toast("Save the file before moving it back to the strip.", "error");
     return;
   }
@@ -229,7 +271,7 @@ export async function undockColumn(id: number): Promise<void> {
   if (app.dock.active === id) app.dock.active = app.dock.tabs[app.dock.tabs.length - 1]?.id ?? 0;
   if (!app.dock.tabs.length) app.dock.mode = "hidden";
   const at = app.columns.length ? app.focused + 1 : 0;
-  app.columns.splice(at, 0, t.column);
+  app.columns.splice(at, 0, col);
   focusIndex(at);
   saveDock();
 }
@@ -277,16 +319,24 @@ export function moveColumnTo(from: number, to: number): void {
 
 export function columnLabel(c: Column): string {
   const base = (p?: string) => (typeof p === "string" ? (p.split("/").pop() ?? p) : "");
-  if (c.kind === "cad") return `${base(c.path)} · 3D`;
+  if (c.kind === "cad") return `${base(c.path).replace(/\.scad$/i, "")} · CAD`;
   if (c.kind === "kanban") return `${base(c.path)} · board`;
   if (c.kind === "mindmap") return `${base(c.path)} · map`;
   if (c.kind === "gcode") return `${base(c.path)} · toolpath`;
   if (c.kind === "binary") return c.path ? base(c.path) : "last build";
   if (c.kind === "boxstudio") return `${base(c.path)} · box studio`;
+  if (c.kind === "design") return `${base(c.path).replace(/\.design\.json$/i, "")} · CAD`;
+  if (c.kind === "uibuilder") return `${base(c.path).replace(/\.ui\.json$/i, "")} · UI builder`;
+  if (c.kind === "circuit") return `${base(c.path).replace(/\.circuit\.json$/i, "")} · circuit`;
+  if (c.kind === "flow") return c.path ? `${base(c.path).replace(/\.flow\.json$/i, "")} · flow` : "Flows";
+  if (c.kind === "plugin") return pluginColumnTitles.get(c.path) ?? c.path.split("/")[0];
+  if (c.kind === "agent") return { antigravity: "Antigravity", codex: "Codex", claude_code: "Claude Code (agent)" }[c.mode ?? "antigravity"];
   if ("path" in c && typeof c.path === "string") return base(c.path);
   const names: Record<string, string> = {
     tasks: "All tasks",
+    terminal: "Terminal",
     build: "Build",
+    checks: "Checks",
     settings: "Settings",
     calendar: "Calendar",
     workbench: "Workbench",
@@ -295,12 +345,24 @@ export function columnLabel(c: Column): string {
     remote: "Remote lab",
     backups: "Snapshots",
     chat: "AI chat",
+    engine: "Models",
+    plugins: "Plugins",
+    web: "Web",
+    keys: "Keys",
+    library: "Library",
+    claude: "Claude Code",
     inventory: "Inventory",
     transfers: "Transfers",
     ble: "Bench devices",
     lab: "Lab tools",
     projvault: "Project vault",
     boards: "Boards & libraries",
+    wiki: "Wiki",
+    plans: "Plans",
+    aicontrols: "AI controls",
+    runs: "Runs",
+    assistant: "Assistant",
+    squirrel: "Squirrel",
   };
   return names[c.kind] ?? c.kind;
 }
@@ -368,8 +430,15 @@ function noteRecentFile(path: string): void {
 
 export function openFile(path: string, reveal?: { line: number; column: number }): void {
   noteRecentFile(path);
+  // An active plugin that declares this file type shows it in its column.
+  const handler = reveal ? null : pluginForFile(path, plugins.list);
+  if (handler) return openPluginColumn(handler.plugin, handler.column, path);
   if (!reveal && /\.(elf|axf|hex|ihex)$/i.test(path)) return openPathColumn("binary", path);
   if (!reveal && /\.pdf$/i.test(path)) return openPathColumn("pdf", path);
+  if (!reveal && UI_DESIGN.test(path)) return openPathColumn("uibuilder", path);
+  if (!reveal && DESIGN_FILE.test(path)) return openPathColumn("design", path);
+  if (!reveal && FLOW_FILE.test(path)) return openFlow(path);
+  if (!reveal && CIRCUIT_FILE.test(path)) return openCircuit(path);
   if (!reveal && opensInInspector(path)) return openInspector(path);
   if (!reveal && MESH_EXT.test(path)) return openPathColumn("mesh", path);
   if (!reveal && KICAD_EXT.test(path)) return openPathColumn("kicad", path);
@@ -439,7 +508,7 @@ export function dropColumnsFor(path: string): void {
   focusIndex(Math.min(app.focused, app.columns.length - 1));
 }
 
-function openPathColumn(kind: "kanban" | "mindmap" | "inspect" | "cad" | "mesh" | "gcode" | "kicad" | "binary" | "boxstudio" | "pdf", path: string, extra: Record<string, unknown> = {}): void {
+function openPathColumn(kind: "design" | "circuit" | "kanban" | "mindmap" | "inspect" | "cad" | "mesh" | "gcode" | "kicad" | "binary" | "boxstudio" | "pdf" | "uibuilder", path: string, extra: Record<string, unknown> = {}): void {
   const i = app.columns.findIndex((c) => c.kind === kind && "path" in c && c.path === path);
   if (i >= 0) {
     Object.assign(app.columns[i], extra);
@@ -454,7 +523,37 @@ function openPathColumn(kind: "kanban" | "mindmap" | "inspect" | "cad" | "mesh" 
 export const openBinary = (path = ""): void => openPathColumn("binary", path);
 /** Box studio for a new or existing mn_box file. */
 export const openBoxStudio = (path = "models/box.scad"): void => openPathColumn("boxstudio", path);
+/** BLADE design workspaces (`*.design.json`); docs/cad-design.md. */
+const DESIGN_FILE = /\.design\.json$/i;
+export const isDesignFile = (path: string): boolean => DESIGN_FILE.test(path);
+export const openDesign = (path = "cad/assembly.design.json"): void => openPathColumn("design", path);
+/** The CAD column's two views, swapped in place: Assembly (`design`) and Part (the OpenSCAD render, `cad`). */
+export function cadSwitch(index: number, kind: "design" | "cad", path: string): void {
+  if (!app.columns[index]) return;
+  const dup = app.columns.findIndex((c, i) => i !== index && c.kind === kind && "path" in c && c.path === path);
+  if (dup >= 0) return focusIndex(dup);
+  app.columns[index] = { id: nextId++, kind, path } as Column;
+  focusIndex(index);
+}
 export const openKanban = (path: string): void => openPathColumn("kanban", path);
+/** UI builder designs (`ui/<name>.ui.json`); docs/ui-builder.md. */
+const UI_DESIGN = /\.ui\.json$/i;
+export const isUiDesign = (path: string): boolean => UI_DESIGN.test(path);
+export const openUiBuilder = (path = "ui/dashboard.ui.json"): void => openPathColumn("uibuilder", path);
+/** Flows (`flows/<name>.flow.json`); docs/flows.md. No path: the flow list. */
+const FLOW_FILE = /\.flow\.json$/i;
+export const isFlowFile = (path: string): boolean => FLOW_FILE.test(path);
+export function openFlow(path?: string): void {
+  const i = app.columns.findIndex((c) => c.kind === "flow" && (c.path ?? "") === (path ?? ""));
+  if (i >= 0) return focusIndex(i);
+  const at = app.columns.length ? app.focused + 1 : 0;
+  app.columns.splice(at, 0, path ? { id: nextId++, kind: "flow", path } : { id: nextId++, kind: "flow" });
+  focusIndex(at);
+}
+/** Circuits (`circuits/<name>.circuit.json`); docs/circuits.md. */
+const CIRCUIT_FILE = /\.circuit\.json$/i;
+export const isCircuit = (path: string): boolean => CIRCUIT_FILE.test(path);
+export const openCircuit = (path = "circuits/main.circuit.json"): void => openPathColumn("circuit", path);
 export const openMindmap = (path: string): void => openPathColumn("mindmap", path);
 export const openInspector = (path: string, mode: "auto" | "hex" | "grid" = "auto"): void =>
   openPathColumn("inspect", path, { mode });
@@ -496,11 +595,72 @@ export function editorIsDirty(path: string): boolean {
   return allColumns().some((c) => c.kind === "editor" && c.path === path && app.dirty[c.id]);
 }
 
-export function openSingleton(kind: "build" | "settings" | "tasks" | "calendar" | "templates" | "vcs" | "remote" | "backups" | "chat" | "inventory" | "transfers" | "boards" | "ble" | "lab" | "projvault"): void {
+export type SingletonKind = "build" | "checks" | "engine" | "plugins" | "web" | "keys" | "library" | "settings" | "tasks" | "calendar" | "templates" | "vcs" | "remote" | "backups" | "chat" | "claude" | "inventory" | "transfers" | "boards" | "ble" | "lab" | "projvault" | "wiki" | "plans" | "aicontrols" | "runs" | "assistant" | "squirrel";
+
+export function openSingleton(kind: SingletonKind): void {
   const i = app.columns.findIndex((c) => c.kind === kind);
   if (i >= 0) return focusIndex(i);
   const at = app.columns.length ? app.focused + 1 : 0;
   app.columns.splice(at, 0, { id: nextId++, kind } as Column);
+  focusIndex(at);
+}
+
+/**
+ * Open a singleton column with a seed (initial tab, page, …). These columns
+ * read the seed once when they mount, so an open column asked for a view is
+ * replaced in place (same position, width and stack) to show it. Without a
+ * seed an open column is only focused.
+ */
+function openSeeded(kind: "wiki" | "plans" | "aicontrols", seed: Record<string, unknown>): void {
+  const clean = Object.fromEntries(Object.entries(seed).filter(([, v]) => v !== undefined));
+  const i = app.columns.findIndex((c) => c.kind === kind);
+  if (i >= 0) {
+    if (!Object.keys(clean).length) return focusIndex(i);
+    const next = { id: nextId++, kind, ...clean } as Column;
+    if (app.columns[i].width) next.width = app.columns[i].width;
+    if (app.columns[i].below) {
+      next.below = app.columns[i].below;
+      next.split = app.columns[i].split;
+    }
+    if (app.maximized === app.columns[i].id) app.maximized = next.id;
+    app.columns.splice(i, 1, next);
+    return focusIndex(i);
+  }
+  const at = app.columns.length ? app.focused + 1 : 0;
+  app.columns.splice(at, 0, { id: nextId++, kind, ...clean } as Column);
+  focusIndex(at);
+}
+
+/** Wiki column on a tab, page or action (docs/wiki-manager.md). */
+export const openWiki = (seed: WikiSeed = {}): void => openSeeded("wiki", seed);
+/** Plan board, optionally on a plan and view. */
+export const openPlans = (seed: { plan?: string; view?: PlanView } = {}): void => openSeeded("plans", seed);
+/** AI controls column on a tab. */
+export const openAiControls = (tab?: AiControlsTab): void => openSeeded("aicontrols", { tab });
+
+/** An agent CLI's column (Antigravity, Codex, Claude Code as an agent); one per kind. */
+export function openAgentColumn(kind: "antigravity" | "codex" | "claude_code" = "antigravity"): void {
+  const i = app.columns.findIndex((c) => c.kind === "agent" && (c.mode ?? "antigravity") === kind);
+  if (i >= 0) return focusIndex(i);
+  const at = app.columns.length ? app.focused + 1 : 0;
+  app.columns.splice(at, 0, { id: nextId++, kind: "agent", mode: kind });
+  focusIndex(at);
+}
+
+/** Titles for plugin columns, keyed by "<plugin>/<column>" (filled from the plugin list). */
+export const pluginColumnTitles = new Map<string, string>();
+
+/** Open (or focus) a plugin's column; `file` is handed to it (file associations). */
+export function openPluginColumn(plugin: string, column: string, file?: string): void {
+  const path = `${plugin}/${column}`;
+  const i = app.columns.findIndex((c) => c.kind === "plugin" && c.path === path);
+  if (i >= 0) {
+    const c = app.columns[i];
+    if (file && c.kind === "plugin") c.file = file;
+    return focusIndex(i);
+  }
+  const at = app.columns.length ? app.focused + 1 : 0;
+  app.columns.splice(at, 0, file ? { id: nextId++, kind: "plugin", path, file } : { id: nextId++, kind: "plugin", path });
   focusIndex(at);
 }
 
@@ -603,8 +763,8 @@ export function layoutOf(): WorkspaceLayout {
   };
 }
 
-const RESTORABLE = new Set(["editor", "kanban", "mindmap", "inspect", "cad", "mesh", "gcode", "kicad", "pdf", "tasks", "build", "settings", "calendar", "workbench", "templates", "vcs", "remote", "backups", "inventory", "transfers", "ble", "lab", "projvault", "boards", "binary", "boxstudio"]);
-const NEEDS_PATH = new Set(["editor", "kanban", "mindmap", "inspect", "cad", "mesh", "gcode", "kicad", "pdf"]);
+const RESTORABLE = new Set(["terminal", "flow", "runs", "assistant", "agent", "wiki", "uibuilder", "plans", "aicontrols", "checks", "engine", "plugins", "web", "keys", "library", "plugin", "editor", "kanban", "mindmap", "inspect", "cad", "mesh", "gcode", "kicad", "pdf", "tasks", "build", "settings", "calendar", "workbench", "templates", "vcs", "remote", "backups", "inventory", "transfers", "ble", "lab", "projvault", "boards", "binary", "boxstudio", "design", "claude"]);
+const NEEDS_PATH = new Set(["uibuilder", "plugin", "editor", "kanban", "mindmap", "inspect", "cad", "mesh", "gcode", "kicad", "pdf"]);
 
 export function columnsFrom(l: WorkspaceLayout | null): Column[] {
   if (!l || !Array.isArray(l.columns)) return [];
@@ -635,6 +795,8 @@ const layouts = new Map<string, WorkspaceLayout>();
 
 export async function saveWorkspace(): Promise<void> {
   if (!app.project) return;
+  // A self-test or live-reload instance shows the main window's project: it never rewrites its layout.
+  if (!bootMode.persistLayout) return;
   const l = layoutOf();
   layouts.set(app.project.root, l);
   await api.workspaceSave(l).catch(() => undefined);
@@ -649,6 +811,7 @@ export async function switchDesktop(n: number): Promise<void> {
   if (n === app.desktop && app.project) return;
   if (app.autosave.enabled) await flushAll();
   await saveWorkspace();
+  const from = app.desktop;
   app.desktop = n;
   const root = app.desktops[n];
   if (root) await openProject(root);
@@ -656,6 +819,8 @@ export async function switchDesktop(n: number): Promise<void> {
     app.project = null;
     app.columns = [];
   }
+  // Flows (`on_desktop_switch`): runs against the project now open, if any.
+  if (from !== app.desktop) void import("./flow/topics").then((t) => api.emitUiEvent("on_desktop_switch", t.desktopSwitchPayload(from, app.desktop, app.project?.root ?? null)));
 }
 
 export async function openProject(path: string): Promise<void> {
@@ -663,15 +828,18 @@ export async function openProject(path: string): Promise<void> {
     if (app.autosave.enabled) await flushAll();
     for (const id of Object.keys(app.dirty)) if (app.dirty[+id]) throw "Save or close modified files first.";
     if (app.project && app.project.root !== path) await saveWorkspace();
-    app.project = await api.openProject(path);
-    const root = app.project.root;
+    // Load the saved layout before showing the project, so the shell does not
+    // paint an empty column strip first and then jump to the restored one.
+    const opened = await api.openProject(path);
+    const root = opened.root;
     const restored = columnsFrom(layouts.get(root) ?? (await api.workspaceLoad().catch(() => null)));
+    app.project = opened;
     app.columns = restored;
     app.focused = Math.min(layouts.get(root)?.focused ?? 0, Math.max(0, restored.length - 1));
-    // Bind this desktop to the project, unless another desktop already has it.
-    const other = app.desktops.findIndex((d) => d === root);
-    if (other >= 0) app.desktop = other;
-    else app.desktops[app.desktop] = root;
+    // Bind a desktop: the one that already has it, else its configured
+    // `virtual_desktop` when free, else this one.
+    app.desktop = pickDesktop(app.desktops, app.desktop, root, app.project.loaded.config.virtual_desktop);
+    app.desktops[app.desktop] = root;
     remember("mn.desktops.v1", app.desktops);
     app.recent = [root, ...app.recent.filter((r) => r !== root)].slice(0, 10);
     remember("mn.recent.v1", app.recent);
@@ -685,6 +853,40 @@ export async function openProject(path: string): Promise<void> {
   } catch (e) {
     toast(errorText(e), "error", 8000);
   }
+}
+
+/** Close the project on this desktop: save the layout, free the desktop, back to the start screen. */
+export async function closeProject(): Promise<void> {
+  if (!app.project) return;
+  try {
+    if (app.autosave.enabled) await flushAll();
+    for (const id of Object.keys(app.dirty)) if (app.dirty[+id]) throw "Save or close modified files first.";
+    await saveWorkspace();
+    const root = app.project.root;
+    await api.closeProject();
+    app.desktops[app.desktop] = null;
+    remember("mn.desktops.v1", app.desktops);
+    app.project = null;
+    app.columns = [];
+    app.focused = 0;
+    app.dock.tabs = app.dock.tabs.filter((t) => t.kind !== "column");
+    if (!app.dock.tabs.some((t) => t.id === app.dock.active)) app.dock.active = app.dock.tabs[0]?.id ?? 0;
+    app.port = "";
+    try {
+      if (localStorage.getItem("mn.lastProject") === root) localStorage.removeItem("mn.lastProject");
+    } catch {
+      // nothing remembered
+    }
+    toast(`Closed ${root.split("/").pop() ?? root}`, "info", 3000);
+  } catch (e) {
+    toast(errorText(e), "error", 8000);
+  }
+}
+
+/** Drop a folder from the recent-projects list (the folder itself is untouched). */
+export function forgetRecent(root: string): void {
+  app.recent = app.recent.filter((r) => r !== root);
+  remember("mn.recent.v1", app.recent);
 }
 
 export async function runBuild(action: "verify" | "upload"): Promise<void> {

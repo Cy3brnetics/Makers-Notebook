@@ -54,10 +54,9 @@
 
 ## Not done in Phase 11
 
-- **Android APK: not built.** This machine has no Android SDK or NDK, and Rust comes from the system package without `rustup`, so the Android targets can't be installed. Nothing Android-specific was written:
-  - no USB-OTG host driver (`android.hardware.usb`);
-  - no CameraX or ML Kit scanner;
-  - no `tauri android init` scaffold.
+- **Android APK: not built.** This machine has no Android SDK or NDK, and Rust comes from the system package without `rustup`, so the Android targets can't be installed.
+  - *Update 2026-12-09:* a scaffold now exists in `android/`: a Tauri 2 mobile project (`android/src-tauri`, identifier `dev.makersnotebook.mobile`) that loads the browser build (`npm run android:build:web`, Vite config `android/vite.config.ts`), with `tauri-plugin-serialplugin` for USB-OTG serial and `tauri-plugin-barcode-scanner` for the camera, wired into the page by `android/devices.ts`. `android/devices.smoke.mjs` (`npm run android:smoke`) checks that bundle in Chromium against mocked plugin IPC.
+  - Still missing: `tauri android init` has never been run (no generated Gradle project), so no APK has been built or run on a device; the plugins themselves are untested on hardware.
 
   The WebGL2 baseline and the browser version (installable on Android Chrome, with the WebUSB CDC driver) cover part of the mobile need. The APK stays open on the roadmap.
 - **Image size target missed.** The image is 48 MB against the 35 MB target, because the bundled CAD WebAssembly modules come to about 30 MB. The binary is 10 MB and idle memory is about 13 MB (target about 20 MB).

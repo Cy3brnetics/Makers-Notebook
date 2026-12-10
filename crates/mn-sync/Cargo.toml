@@ -21,4 +21,6 @@ default = []
 http = ["dep:ureq"]
 
 [dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+mn-fuzz = { path = "../mn-fuzz" }
 tempfile = "3"

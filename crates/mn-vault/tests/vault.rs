@@ -162,12 +162,30 @@ fn retention_deletes_old_records_even_when_locked() {
     let edge = v.put_at(b"edge", now - 29 * day).unwrap();
     let new = v.put_at(b"new", now).unwrap();
     v.lock();
-    assert_eq!(v.purge_older_than(30, now).unwrap(), 1);
+    assert_eq!(v.purge_older_than(30, now, &[]).unwrap(), 1);
     let ids: Vec<_> = v.list().unwrap().into_iter().map(|m| m.id).collect();
     assert_eq!(ids, vec![edge.clone(), new.clone()]);
     assert!(!d.path().join("records").join(format!("{old}.mnr")).exists());
     v.unlock(PASS).unwrap();
     assert!(matches!(v.get(&old), Err(VaultError::NotFound)));
+}
+
+#[test]
+fn retention_never_deletes_protected_records() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut v, _) = new_vault(d.path());
+    let day = 86_400_000u64;
+    let now = 100 * day;
+    // An old credential record (e.g. the AI API key) and an old response.
+    let cred = v.put_at(b"api-key", now - 90 * day).unwrap();
+    let old = v.put_at(b"old", now - 90 * day).unwrap();
+    v.lock();
+    assert_eq!(v.purge_older_than(30, now, std::slice::from_ref(&cred)).unwrap(), 1);
+    let ids: Vec<_> = v.list().unwrap().into_iter().map(|m| m.id).collect();
+    assert_eq!(ids, vec![cred.clone()]);
+    assert!(!ids.contains(&old));
+    v.unlock(PASS).unwrap();
+    assert_eq!(v.get(&cred).unwrap().as_bytes(), b"api-key");
 }
 
 #[test]

@@ -14,6 +14,7 @@
 //! that the scanner does not recognise (the scanner is heuristic).
 
 pub mod context;
+pub mod local;
 pub mod payload;
 pub mod policy;
 pub mod scan;
@@ -22,6 +23,7 @@ pub use context::{context_slice, Radius, Slice};
 pub use payload::{
     BlockKind, BlockReason, Destination, ItemKind, ItemRequest, Payload, PayloadItem, PrivacyError,
 };
+pub use local::{ensure_maker_gitignore, has_private_key, is_secret_path, MAKER_GITIGNORE};
 pub use policy::{has_encrypted_tag, Boundary, PathVerdict, Policy, PolicyError, Refusal, HARD_DENY};
 pub use scan::{scan_text, Finding, Redactor, ScanResult};
 

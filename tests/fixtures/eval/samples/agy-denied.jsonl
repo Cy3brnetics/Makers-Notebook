@@ -1,0 +1,2 @@
+{"event":"step_update","step_update":{"conversation_id":"c2","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"python3 x.py"}}}}
+{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"","duration_seconds":1.79,"num_turns":1,"usage":{"input_tokens":9991,"output_tokens":47},"denied_actions":[{"action":"command","display_name":"Bash"}]}}

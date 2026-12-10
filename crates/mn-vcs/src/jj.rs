@@ -246,6 +246,11 @@ impl Vcs for Jj {
             .collect())
     }
 
+    fn redo(&self) -> Result<()> {
+        self.run(&["redo"])?;
+        Ok(())
+    }
+
     fn undo(&self) -> Result<()> {
         self.run(&["undo"])?;
         Ok(())
@@ -308,6 +313,9 @@ mod tests {
         let ops_before = j.operations(50).unwrap().len();
         j.undo().unwrap();
         assert!(j.operations(50).unwrap().len() > ops_before, "undo is itself an operation");
+
+        j.redo().unwrap();
+        assert_eq!(j.changes().unwrap()[0].kind, ChangeKind::Modified);
 
         j.switch_branch("main").unwrap();
         assert!(j.log(5).unwrap()[0].parents.contains(&id2));

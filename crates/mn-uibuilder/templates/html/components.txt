@@ -1,0 +1,350 @@
+# HTML markup per component. {{x}} is HTML-escaped, {{{x}}} is raw (built by
+# the generator). Every node has id, cls (token classes), attrs (width style)
+# and its props; containers have children. Behaviour lives in runtime.js,
+# keyed by the element id: no inline event handlers.
+%%% page
+---
+<section id="{{id}}" class="mn-page {{cls}}" data-page="{{page_id}}" aria-label="{{title}}"{{{attrs}}}{{^first}} hidden{{/first}}>
+{{{children}}}</section>
+%%% stack
+---
+<div id="{{id}}" class="mn-stack mn-{{direction}}{{#wrap}} mn-wrap{{/wrap}} {{cls}}"{{{attrs}}}>
+{{{children}}}</div>
+%%% grid
+---
+<div id="{{id}}" class="mn-grid mn-cols-{{columns}} {{cls}}"{{{attrs}}}>
+{{{children}}}</div>
+%%% card
+---
+<section id="{{id}}" class="mn-card {{cls}}"{{{attrs}}}>
+{{#has_title}}<h3 class="mn-card-title" data-part="title">{{title}}</h3>
+{{/has_title}}{{{children}}}</section>
+%%% tabs
+---
+<div id="{{id}}" class="mn-tabs {{cls}}"{{{attrs}}}>
+<div role="tablist">{{{tab_buttons}}}</div>
+{{{panels}}}</div>
+%%% tabs.tab
+---
+<button type="button" role="tab" id="{{id}}_tab{{i}}" aria-controls="{{id}}_panel{{i}}" aria-selected="{{selected}}" tabindex="{{tabindex}}">{{label}}</button>
+%%% tabs.panel
+---
+<div role="tabpanel" id="{{id}}_panel{{i}}" aria-labelledby="{{id}}_tab{{i}}"{{^first}} hidden{{/first}}>
+{{{child}}}</div>
+%%% modal
+---
+<div id="{{id}}" class="mn-modal {{cls}}" role="dialog" aria-modal="true" aria-labelledby="{{id}}_title"{{{attrs}}}{{^open}} hidden{{/open}}>
+<div class="mn-modal-box">
+<header><h3 id="{{id}}_title" data-part="title">{{title}}</h3><button type="button" class="mn-modal-x" aria-label="Close" data-close>&times;</button></header>
+{{{children}}}</div>
+</div>
+%%% form
+---
+<form id="{{id}}" class="mn-form {{cls}}" novalidate{{{attrs}}}>
+{{{children}}}<div class="mn-form-actions"><button type="submit" class="mn-button mn-primary" data-part="submit_label">{{submit_label}}</button></div>
+</form>
+%%% heading
+---
+<h{{level}} id="{{id}}" class="mn-heading {{cls}}" data-part="text"{{{attrs}}}>{{text}}</h{{level}}>
+%%% text
+---
+<p id="{{id}}" class="mn-text{{#muted}} mn-muted{{/muted}} {{cls}}" data-part="text"{{{attrs}}}>{{text}}</p>
+%%% image
+---
+<img id="{{id}}" class="mn-image mn-fit-{{fit}} {{cls}}" src="{{src}}" alt="{{alt}}"{{{attrs}}}>
+%%% icon
+---
+<span id="{{id}}" class="mn-icon {{cls}}"{{#label}} role="img" aria-label="{{label}}"{{/label}}{{^label}} aria-hidden="true"{{/label}}{{{attrs}}}><svg viewBox="0 0 24 24">{{{svg}}}</svg></span>
+%%% divider
+---
+<hr id="{{id}}" class="mn-divider {{cls}}"{{{attrs}}}>
+%%% spacer
+---
+<div id="{{id}}" class="mn-spacer mn-space-{{size}} {{cls}}" aria-hidden="true"{{{attrs}}}></div>
+%%% button
+---
+<button type="button" id="{{id}}" class="mn-button mn-{{variant}} {{cls}}" data-part="label"{{{attrs}}}{{#disabled}} disabled{{/disabled}}>{{label}}</button>
+%%% toggle
+---
+<label id="{{id}}" class="mn-toggle {{cls}}"{{{attrs}}}><input type="checkbox" role="switch" aria-checked="{{checked}}"{{#value}} checked{{/value}}><span class="mn-switch" aria-hidden="true"></span><span data-part="label">{{label}}</span></label>
+%%% checkbox
+---
+<label id="{{id}}" class="mn-check {{cls}}"{{{attrs}}}><input type="checkbox"{{#value}} checked{{/value}}><span data-part="label">{{label}}</span></label>
+%%% slider
+---
+<div id="{{id}}" class="mn-field mn-slider {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in"><span data-part="label">{{label}}</span> <output data-part="value-text">{{value}}</output> <span data-part="unit">{{unit}}</span></label>
+<input id="{{id}}_in" type="range" min="{{min}}" max="{{max}}" step="{{step}}" value="{{value}}">
+</div>
+%%% number_input
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in" data-part="label">{{label}}</label>
+<div class="mn-number"><button type="button" data-step="-1" aria-label="Decrease">&minus;</button><input id="{{id}}_in" type="number" inputmode="decimal" min="{{min}}" max="{{max}}" step="{{step}}" value="{{value}}"><button type="button" data-step="1" aria-label="Increase">+</button><span class="mn-unit" data-part="unit">{{unit}}</span></div>
+</div>
+%%% text_input
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in" data-part="label">{{label}}</label>
+<input id="{{id}}_in" type="{{kind}}" value="{{value}}" placeholder="{{placeholder}}" autocomplete="off">
+</div>
+%%% select
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in" data-part="label">{{label}}</label>
+<select id="{{id}}_in">{{{options_html}}}</select>
+</div>
+%%% select.option
+---
+<option value="{{value}}"{{#selected}} selected{{/selected}}>{{value}}</option>
+%%% radio
+---
+<fieldset id="{{id}}" class="mn-radio {{cls}}"{{{attrs}}}>
+<legend data-part="label">{{label}}</legend>
+{{{options_html}}}</fieldset>
+%%% radio.option
+---
+<label><input type="radio" name="{{id}}" value="{{value}}"{{#selected}} checked{{/selected}}> <span>{{value}}</span></label>
+%%% color_picker
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in" data-part="label">{{label}}</label>
+<input id="{{id}}_in" type="color" value="{{value}}">
+</div>
+%%% joystick
+---
+<div id="{{id}}" class="mn-field mn-joystick-wrap {{cls}}"{{{attrs}}}>
+<span class="mn-label" data-part="label">{{label}}</span>
+{{#is_stick}}<div class="mn-joystick mn-stick" tabindex="0" role="application" aria-label="{{label}}: arrow keys move, space recentres"><div class="mn-knob"></div></div>
+{{/is_stick}}{{^is_stick}}<div class="mn-joystick mn-dpad" role="group" aria-label="{{label}}"><button type="button" data-dir="0,100" aria-label="Up">&#9650;</button><button type="button" data-dir="-100,0" aria-label="Left">&#9664;</button><button type="button" data-dir="100,0" aria-label="Right">&#9654;</button><button type="button" data-dir="0,-100" aria-label="Down">&#9660;</button></div>
+{{/is_stick}}<output data-part="xy">{{xy}}</output>
+</div>
+%%% file_upload
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in" data-part="label">{{label}}</label>
+<input id="{{id}}_in" type="file" accept="{{accept}}">
+</div>
+%%% gauge
+---
+<div id="{{id}}" class="mn-gauge {{cls}}" role="meter" aria-label="{{label}}" aria-valuemin="{{min}}" aria-valuemax="{{max}}" aria-valuenow="{{value}}"{{{attrs}}}>
+<svg viewBox="0 0 120 70" aria-hidden="true"><path class="mn-gauge-track" d="M10 64 A50 50 0 0 1 110 64"/><path class="mn-gauge-fill" d="M10 64 A50 50 0 0 1 110 64" pathLength="100" stroke-dasharray="{{pct}} 100"/></svg>
+<div class="mn-gauge-val"><span data-part="value-text">{{value_text}}</span><span class="mn-unit" data-part="unit">{{unit}}</span></div>
+<div class="mn-label" data-part="label">{{label}}</div>
+</div>
+%%% progress
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<div class="mn-label"><span data-part="label">{{label}}</span> <span data-part="value-text">{{pct_text}}</span></div>
+<progress max="{{max}}" value="{{value}}" aria-label="{{label}}"></progress>
+</div>
+%%% led
+---
+<div id="{{id}}" class="mn-led mn-led-{{color}}{{#value}} mn-on{{/value}} {{cls}}"{{{attrs}}}><span class="mn-dot" aria-hidden="true"></span><span data-part="label">{{label}}</span><span class="mn-sr" data-part="state">{{on_text}}</span></div>
+%%% readout
+---
+<div id="{{id}}" class="mn-readout {{cls}}"{{{attrs}}}>
+<div class="mn-label" data-part="label">{{label}}</div>
+<div class="mn-big" aria-live="polite"><span data-part="value-text">{{value_text}}</span><span class="mn-unit" data-part="unit">{{unit}}</span></div>
+</div>
+%%% chart
+---
+<figure id="{{id}}" class="mn-chart {{cls}}"{{{attrs}}}>
+<figcaption><span data-part="label">{{label}}</span> <span data-part="value-text"></span> <span data-part="unit">{{unit}}</span></figcaption>
+<svg viewBox="0 0 200 60" preserveAspectRatio="none" role="img" aria-label="{{label}} chart"><polyline class="mn-line" points=""/></svg>
+</figure>
+%%% table
+---
+<div id="{{id}}" class="mn-table-wrap {{cls}}"{{{attrs}}}>
+<table class="mn-table"><thead><tr>{{{head}}}</tr></thead><tbody>{{{rows}}}</tbody></table>
+</div>
+%%% table.th
+---
+<th scope="col">{{v}}</th>
+%%% table.td
+---
+<td>{{v}}</td>
+%%% table.tr
+---
+<tr>{{{cells}}}</tr>
+%%% log
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<div class="mn-label" data-part="label">{{label}}</div>
+<pre class="mn-log" role="log" aria-live="polite">{{value}}</pre>
+</div>
+%%% nav.button
+---
+<button type="button" data-goto="{{page}}" aria-current="{{current}}">{{title}}</button>
+%%% unsupported
+---
+<!-- {{type}} {{id}} is not available for this target -->
+%%% slot
+---
+<div id="{{id}}" class="mn-slot {{cls}}"{{{attrs}}}>
+{{{children}}}</div>
+%%% section
+---
+<section id="{{id}}" class="mn-section {{cls}}"{{#title}} aria-labelledby="{{id}}_h"{{/title}}{{{attrs}}}>
+{{#title}}<h2 id="{{id}}_h" class="mn-section-title" data-part="title">{{title}}</h2>
+{{/title}}{{#subtitle}}<p class="mn-section-sub" data-part="subtitle">{{subtitle}}</p>
+{{/subtitle}}{{{children}}}</section>
+%%% accordion
+---
+<div id="{{id}}" class="mn-accordion {{cls}}"{{{attrs}}}>
+{{{panels}}}</div>
+%%% accordion.item
+---
+<div class="mn-acc-item"><h3 class="mn-acc-h"><button type="button" id="{{id}}_b{{i}}" aria-expanded="{{open}}" aria-controls="{{id}}_p{{i}}">{{label}}</button></h3>
+<div id="{{id}}_p{{i}}" class="mn-acc-panel" role="region" aria-labelledby="{{id}}_b{{i}}"{{^first}} hidden{{/first}}>
+{{{child}}}</div></div>
+%%% navbar
+---
+<nav id="{{id}}" class="mn-navbar {{cls}}" aria-label="Main"{{{attrs}}}><a class="mn-brand" href="{{home}}"{{#home_goto}} data-goto="{{home_goto}}"{{/home_goto}}>{{brand}}</a><button type="button" class="mn-nav-toggle" aria-expanded="false" aria-controls="{{id}}_links" aria-label="Menu">&#9776;</button><ul id="{{id}}_links" class="mn-navlinks">{{{links}}}</ul></nav>
+%%% nav.link
+---
+<li><a href="{{href}}" data-goto="{{page}}"{{#current}} aria-current="page"{{/current}}>{{title}}</a></li>
+%%% sidebar_nav
+---
+<nav id="{{id}}" class="mn-sidenav {{cls}}" aria-label="{{aria}}"{{{attrs}}}>{{#title}}<h2 class="mn-label">{{title}}</h2>{{/title}}<ul>{{{links}}}</ul></nav>
+%%% tab_bar
+---
+<nav id="{{id}}" class="mn-tabbar {{cls}}" aria-label="Tabs"{{{attrs}}}><ul>{{{links}}}</ul></nav>
+%%% tabbar.link
+---
+<li><a href="{{href}}" data-goto="{{page}}"{{#current}} aria-current="page"{{/current}}><span class="mn-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{{{svg}}}</svg></span><span>{{title}}</span></a></li>
+%%% breadcrumb
+---
+<nav id="{{id}}" class="mn-breadcrumb {{cls}}" aria-label="Breadcrumb"{{{attrs}}}><ol>{{{crumbs}}}</ol></nav>
+%%% crumb
+---
+<li><a href="{{href}}" data-goto="{{page}}">{{title}}</a></li>
+%%% crumb.last
+---
+<li aria-current="page">{{title}}</li>
+%%% link
+---
+<a id="{{id}}" class="mn-link {{cls}}" href="{{href}}"{{#goto}} data-goto="{{goto}}"{{/goto}}{{#external}} rel="noopener noreferrer"{{/external}} data-part="text"{{{attrs}}}>{{text}}</a>
+%%% footer
+---
+<div id="{{id}}" class="mn-footer {{cls}}"{{{attrs}}}><p data-part="text">{{text}}</p>{{#has_links}}<ul class="mn-footer-links">{{{links}}}</ul>{{/has_links}}</div>
+%%% menu
+---
+<mn-menu id="{{id}}" class="mn-menu {{cls}}" label="{{label}}" items="{{items}}"{{{attrs}}}></mn-menu>
+%%% pagination
+---
+<mn-pagination id="{{id}}" class="{{cls}}" value="{{value}}" pages="{{pages}}"{{{attrs}}}></mn-pagination>
+%%% stepper
+---
+<ol id="{{id}}" class="mn-stepper {{cls}}"{{{attrs}}}>{{{steps}}}</ol>
+%%% stepper.step
+---
+<li class="mn-step{{#done}} mn-done{{/done}}{{#current}} mn-current{{/current}}"{{#current}} aria-current="step"{{/current}}><span class="mn-step-n">{{n}}</span> {{label}}</li>
+%%% hero
+---
+<section id="{{id}}" class="mn-hero {{cls}}"{{{attrs}}}><div class="mn-hero-text"><h1 class="mn-hero-title" data-part="title">{{title}}</h1><p class="mn-hero-sub" data-part="subtitle">{{subtitle}}</p>{{#cta_label}}<a class="mn-button mn-primary mn-hero-cta" href="{{cta_href}}"{{#cta_goto}} data-goto="{{cta_goto}}"{{/cta_goto}} data-cta>{{cta_label}}</a>{{/cta_label}}</div>{{#image}}<img class="mn-hero-img" src="{{image}}" alt="">{{/image}}</section>
+%%% feature_grid
+---
+<div id="{{id}}" class="mn-grid mn-cols-{{columns}} mn-features {{cls}}"{{{attrs}}}>{{{items_html}}}</div>
+%%% feature
+---
+<div class="mn-feature"><span class="mn-icon mn-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{{{svg}}}</svg></span><h3>{{title}}</h3><p class="mn-muted">{{text}}</p></div>
+%%% pricing_table
+---
+<div id="{{id}}" class="mn-pricing {{cls}}"{{{attrs}}}>{{{plans_html}}}</div>
+%%% plan
+---
+<div class="mn-plan{{#hi}} mn-plan-hi{{/hi}}"><h3>{{name}}</h3><p class="mn-price">{{price}}</p><ul>{{{features}}}</ul><button type="button" class="mn-button {{#hi}}mn-primary{{/hi}}{{^hi}}mn-secondary{{/hi}}" data-plan="{{name}}">Choose {{name}}</button></div>
+%%% li
+---
+<li>{{v}}</li>
+%%% testimonial
+---
+<figure id="{{id}}" class="mn-testimonial {{cls}}"{{{attrs}}}><blockquote data-part="quote">{{quote}}</blockquote><figcaption><strong data-part="author">{{author}}</strong>{{#role}} · <span data-part="role">{{role}}</span>{{/role}}</figcaption></figure>
+%%% stat_tile
+---
+<div id="{{id}}" class="mn-stat {{cls}}"{{{attrs}}}><div class="mn-label" data-part="label">{{label}}</div><div class="mn-stat-value" data-part="value">{{value}}</div><div class="mn-stat-delta mn-trend-{{trend}}"><span aria-hidden="true">{{arrow}}</span> <span data-part="delta">{{delta}}</span></div></div>
+%%% badge
+---
+<span id="{{id}}" class="mn-badge mn-tone-{{tone}} {{cls}}" data-part="text"{{{attrs}}}>{{text}}</span>
+%%% chip
+---
+<span id="{{id}}" class="mn-chip {{cls}}"{{{attrs}}}><span data-part="text">{{text}}</span>{{#removable}}<button type="button" class="mn-chip-x" aria-label="Remove {{text}}">&times;</button>{{/removable}}</span>
+%%% avatar
+---
+<span id="{{id}}" class="mn-avatar mn-avatar-{{size}} {{cls}}" role="img" aria-label="{{name}}"{{{attrs}}}>{{#src}}<img src="{{src}}" alt="">{{/src}}{{^src}}{{initials}}{{/src}}</span>
+%%% tooltip
+---
+<span id="{{id}}" class="mn-tooltip {{cls}}" tabindex="0" aria-describedby="{{id}}_tip"{{{attrs}}}><span data-part="text">{{text}}</span><span role="tooltip" id="{{id}}_tip" class="mn-tip" data-part="tip">{{tip}}</span></span>
+%%% alert
+---
+<div id="{{id}}" class="mn-alert mn-tone-{{tone}} {{cls}}" role="{{role}}"{{{attrs}}}><div><strong data-part="title">{{title}}</strong><p data-part="text">{{text}}</p></div>{{#dismissible}}<button type="button" class="mn-alert-x" aria-label="Dismiss">&times;</button>{{/dismissible}}</div>
+%%% toast_area
+---
+<div id="{{id}}" class="mn-toasts mn-toasts-{{position}} {{cls}}" role="status" aria-live="polite"{{{attrs}}}></div>
+%%% empty_state
+---
+<div id="{{id}}" class="mn-empty {{cls}}"{{{attrs}}}><span class="mn-icon mn-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{{{svg}}}</svg></span><h3 data-part="title">{{title}}</h3><p class="mn-muted" data-part="text">{{text}}</p>{{#action_label}}<button type="button" class="mn-button mn-primary" data-action>{{action_label}}</button>{{/action_label}}</div>
+%%% textarea
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in" data-part="label">{{label}}</label>
+<textarea id="{{id}}_in" rows="{{rows}}" placeholder="{{placeholder}}">{{value}}</textarea>
+</div>
+%%% search_box
+---
+<div id="{{id}}" class="mn-search {{cls}}" role="search"{{{attrs}}}><input id="{{id}}_in" type="search" value="{{value}}" placeholder="{{placeholder}}" aria-label="{{placeholder}}"></div>
+%%% date_picker
+---
+<div id="{{id}}" class="mn-field {{cls}}"{{{attrs}}}>
+<label for="{{id}}_in" data-part="label">{{label}}</label>
+<input id="{{id}}_in" type="{{kind}}" value="{{value}}">
+</div>
+%%% markdown
+---
+<mn-markdown id="{{id}}" class="mn-markdown {{cls}}" text="{{text}}"{{{attrs}}}>{{{md_html}}}</mn-markdown>
+%%% video_embed
+---
+<div id="{{id}}" class="mn-video {{cls}}"{{{attrs}}}>{{#iframe}}<iframe src="{{embed}}" title="{{title}}" loading="lazy" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>{{/iframe}}{{^iframe}}<video src="{{embed}}" controls preload="metadata" aria-label="{{title}}"></video>{{/iframe}}</div>
+%%% map_placeholder
+---
+<figure id="{{id}}" class="mn-map {{cls}}"{{{attrs}}}><div class="mn-map-box" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></div><figcaption><strong>{{label}}</strong> <span class="mn-muted">{{lat}}, {{lon}}</span> · <a href="{{osm}}" rel="noopener noreferrer">Open map</a></figcaption></figure>
+%%% bar_chart
+---
+<mn-bar-chart id="{{id}}" class="mn-barchart {{cls}}" data="{{data}}" label="{{label}}" unit="{{unit}}"{{{attrs}}}><figcaption class="mn-label">{{label}}</figcaption>{{{svg}}}</mn-bar-chart>
+%%% pie_chart
+---
+<mn-pie-chart id="{{id}}" class="mn-piechart {{cls}}" data="{{data}}" label="{{label}}"{{{attrs}}}><figcaption class="mn-label">{{label}}</figcaption>{{{svg}}}</mn-pie-chart>
+%%% calendar_month
+---
+<mn-calendar id="{{id}}" class="mn-calendar {{cls}}" month="{{month}}" value="{{value}}"{{{attrs}}}></mn-calendar>
+%%% list
+---
+<mn-list id="{{id}}" class="mn-list {{cls}}" collection="{{collection}}" title-field="{{title_field}}" subtitle-field="{{subtitle_field}}" link-to="{{link_to}}"{{{attrs}}}><ul class="mn-list-ul">{{{rows_html}}}</ul></mn-list>
+%%% list.row
+---
+<li class="mn-list-item"><span class="mn-li-title">{{title}}</span>{{#sub}}<span class="mn-li-sub">{{sub}}</span>{{/sub}}</li>
+%%% list_item
+---
+{{#href}}<a id="{{id}}" class="mn-list-item mn-clickable {{cls}}" href="{{href}}"{{#goto}} data-goto="{{goto}}"{{/goto}}{{{attrs}}}>{{/href}}{{^href}}<div id="{{id}}" class="mn-list-item {{cls}}"{{{attrs}}}>{{/href}}<span class="mn-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{{{svg}}}</svg></span><span class="mn-li-text"><span class="mn-li-title" data-part="title">{{title}}</span>{{#subtitle}}<span class="mn-li-sub" data-part="subtitle">{{subtitle}}</span>{{/subtitle}}</span>{{#href}}</a>{{/href}}{{^href}}</div>{{/href}}
+%%% card_grid
+---
+<mn-card-grid id="{{id}}" class="mn-cardgrid {{cls}}" collection="{{collection}}" title-field="{{title_field}}" text-field="{{text_field}}" image-field="{{image_field}}" columns="{{columns}}" link-to="{{link_to}}"{{{attrs}}}><div class="mn-grid mn-cols-{{columns}}">{{{rows_html}}}</div></mn-card-grid>
+%%% card.row
+---
+<article class="mn-card">{{#img}}<img class="mn-card-img" src="{{img}}" alt="">{{/img}}<h3 class="mn-card-title">{{title}}</h3>{{#text}}<p class="mn-text mn-muted">{{text}}</p>{{/text}}</article>
+%%% data_table
+---
+<mn-data-table id="{{id}}" class="mn-datatable {{cls}}" collection="{{collection}}" columns="{{columns}}" page-size="{{page_size}}" searchable="{{searchable_s}}" link-to="{{link_to}}"{{{attrs}}}><div class="mn-table-wrap"><table class="mn-table"><thead><tr>{{{head}}}</tr></thead><tbody>{{{rows_html}}}</tbody></table></div></mn-data-table>
+%%% kanban_column
+---
+<mn-kanban id="{{id}}" class="mn-kanban-col {{cls}}" collection="{{collection}}" field="{{field}}" equals="{{equals}}" title-field="{{title_field}}" title="{{title}}"{{{attrs}}}></mn-kanban>
+%%% collection_form
+---
+<mn-record-form id="{{id}}" class="mn-recordform {{cls}}" collection="{{collection}}" fields="{{fields}}" mode="{{mode}}" submit-label="{{submit_label}}" then="{{then}}"{{{attrs}}}></mn-record-form>
+%%% record_detail
+---
+<mn-record-detail id="{{id}}" class="mn-recorddetail {{cls}}" collection="{{collection}}" fields="{{fields}}"{{{attrs}}}></mn-record-detail>
+%%% login_form
+---
+<mn-login-form id="{{id}}" class="mn-loginform {{cls}}" title="{{title}}" submit-label="{{submit_label}}" signup="{{signup_s}}"{{{attrs}}}></mn-login-form>

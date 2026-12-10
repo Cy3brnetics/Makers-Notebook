@@ -3,8 +3,15 @@
 //! ports. Plain HTTP: put TLS in front of it (reverse proxy, Tailscale,
 //! WireGuard) for anything beyond localhost.
 
+// Global allocator: mimalloc (speed-optimizations-roadmap.md, Phase 1).
+// Faster small allocations and less fragmentation in the long-running
+// process (serial streams, search indexing, many short-lived strings).
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod api;
 mod auth;
+mod relay;
 mod serial;
 mod state;
 mod web;
@@ -168,6 +175,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/sync/{project}/history", get(sync_history))
         .route("/api/invoke/{cmd}", post(invoke))
         .route("/api/serial", get(serial::serial_ws))
+        .route("/api/relay/{nameplate}", get(relay::relay_ws))
         .route("/api/{*rest}", any(|| async { auth::ApiError(axum::http::StatusCode::NOT_FOUND, "no such API".into()) }))
         .fallback(get(web::files))
         .layer(DefaultBodyLimit::max(300 * 1024 * 1024))

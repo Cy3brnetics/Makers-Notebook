@@ -11,7 +11,7 @@
     type DockTab,
   } from "../state.svelte";
   import SerialPanel from "./SerialPanel.svelte";
-  import TerminalPanel from "./TerminalPanel.svelte";
+  import { terminalHost } from "../terminalhost.svelte";
   import NotesPanel from "./NotesPanel.svelte";
   import ColumnView from "./ColumnView.svelte";
 
@@ -95,7 +95,7 @@
         <button class="tl" onclick={() => pick(t)} title={t.kind === "column" && "path" in t.column ? t.column.path : label(t)}>
           {label(t)}{t.kind === "column" && app.dirty[t.column.id] ? " •" : ""}
         </button>
-        {#if t.kind === "column"}
+        {#if t.kind === "column" || t.kind === "terminal"}
           <button class="tx" onclick={() => undockColumn(t.id)} title="Move back to the column strip">↑</button>
         {/if}
         <button class="tx" onclick={() => dockClose(t.id)} title={t.kind === "terminal" ? "Close (ends the shell)" : "Close"}>✕</button>
@@ -132,7 +132,7 @@
         {#if t.kind === "serial"}
           <SerialPanel />
         {:else if t.kind === "terminal"}
-          <TerminalPanel visible={open && t.id === app.dock.active} />
+          <div style="height:100%" use:terminalHost={{ id: t.id, visible: open && t.id === app.dock.active }}></div>
         {:else if t.kind === "notes"}
           <NotesPanel />
         {:else if t.kind === "column"}

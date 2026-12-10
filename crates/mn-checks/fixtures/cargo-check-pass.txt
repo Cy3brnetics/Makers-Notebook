@@ -1,0 +1,2 @@
+    Checking mn-config v0.1.0-alpha.0 (/work/makers-notebook/crates/mn-config)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.34s

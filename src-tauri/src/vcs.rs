@@ -221,6 +221,7 @@ pub enum RepoOp {
     StashPush { message: String },
     StashPop { index: usize },
     Undo,
+    Redo,
 }
 
 #[tauri::command]
@@ -235,6 +236,7 @@ pub async fn vcs_op(route: String, op: RepoOp, state: State<'_, AppState>) -> Cm
     // snapshot first so it can be recovered.
     let risky = match &op {
         RepoOp::SwitchBranch { .. } => Some("auto-before-switch"),
+        RepoOp::Redo => Some("auto-before-redo"),
         RepoOp::Undo => Some("auto-before-undo"),
         RepoOp::StashPop { .. } => Some("auto-before-stash-pop"),
         _ => None,
@@ -250,6 +252,7 @@ pub async fn vcs_op(route: String, op: RepoOp, state: State<'_, AppState>) -> Cm
             RepoOp::StashPush { message } => v.stash_push(&message),
             RepoOp::StashPop { index } => v.stash_pop(index),
             RepoOp::Undo => v.undo(),
+            RepoOp::Redo => v.redo(),
         }
         .map_err(err)
     })
@@ -277,6 +280,20 @@ fn open_for_file(root: &Path, path: &str) -> CmdResult<(Box<dyn Vcs>, String, St
     let rel = to_route(&route.path, path.trim_matches('/'))?;
     let v = r.open(root, &route).map_err(err)?;
     Ok((v, route.path, rel))
+}
+
+pub(crate) fn scad_revision(root: &Path, path: &str, rev: Option<&str>, libraries: &[std::path::PathBuf]) -> CmdResult<mn_cad::deps::Bundle> {
+    let routing = load(root)?;
+    let route = routing.route_for(path).ok_or_else(|| format!("{path} is not under version control"))?;
+    let rel = to_route(&route.path, path)?;
+    let vcs = routing.open(root, route).map_err(err)?;
+    mn_cad::deps::collect_revision(&rel, libraries, |name| {
+        let project_path = if route.path.is_empty() { name.to_owned() } else { format!("{}/{name}", route.path) };
+        if routing.route_for(&project_path) != Some(route) {
+            return Err(format!("{project_path} belongs to another VCS route"));
+        }
+        vcs.file_at(name, rev).map_err(err)
+    })
 }
 
 #[derive(Serialize)]
@@ -382,6 +399,7 @@ pub async fn mesh_diff_positions(old: String, new: String) -> CmdResult<MeshDiff
 
 #[derive(Serialize)]
 pub struct KicadReply {
+    sheets: Vec<mn_kicad::hierarchy::Sheet>,
     kind: mn_kicad::DocKind,
     svg: String,
     /// x0, y0, x1, y1 in mm.
@@ -409,13 +427,13 @@ fn kicad_layers(docs: &[&mn_kicad::Doc]) -> Vec<String> {
 
 /// Render a `.kicad_pcb` / `.kicad_sch` file in the working tree to SVG.
 #[tauri::command]
-pub async fn kicad_render(path: String, layers: Option<Vec<String>>, state: State<'_, AppState>) -> CmdResult<KicadReply> {
+pub async fn kicad_render(path: String, branch: Option<Vec<String>>, layers: Option<Vec<String>>, state: State<'_, AppState>) -> CmdResult<KicadReply> {
     let root = state.root()?;
     let full = resolve(&root, &path)?;
     blocking(move || {
-        let doc = mn_kicad::parse_file(&path, &std::fs::read(&full).map_err(err)?).map_err(err)?;
+        let (doc, sheets) = mn_kicad::hierarchy::load(&root, &full, branch.as_deref().unwrap_or_default())?;
         let r = mn_kicad::render_doc(&doc, &kicad_opts(layers));
-        Ok(KicadReply { kind: doc.kind, svg: r.svg, bounds: r.bounds, layers: kicad_layers(&[&doc]), summary: None, parts: mn_kicad::probe::parts(&doc), copper: mn_kicad::probe::copper(&doc) })
+        Ok(KicadReply { sheets, kind: doc.kind, svg: r.svg, bounds: r.bounds, layers: kicad_layers(&[&doc]), summary: None, parts: mn_kicad::probe::parts(&doc), copper: mn_kicad::probe::copper(&doc) })
     })
     .await
 }
@@ -423,24 +441,91 @@ pub async fn kicad_render(path: String, layers: Option<Vec<String>>, state: Stat
 /// Diff a KiCad file in the working tree against a revision of itself; the
 /// engine is chosen by path routing, like `mesh_diff_rev`.
 #[tauri::command]
-pub async fn kicad_diff_rev(path: String, rev: Option<String>, layers: Option<Vec<String>>, state: State<'_, AppState>) -> CmdResult<KicadReply> {
+pub async fn kicad_diff_rev(path: String, branch: Option<Vec<String>>, rev: Option<String>, layers: Option<Vec<String>>, state: State<'_, AppState>) -> CmdResult<KicadReply> {
     let root = state.root()?;
     let full = resolve(&root, &path)?;
     blocking(move || {
-        let (_, old) = read_at(&root, &path, rev.as_deref())?;
-        let old = old.ok_or_else(|| format!("{path} does not exist at that revision"))?;
-        let old = mn_kicad::parse_file(&path, &old).map_err(err)?;
-        let new = mn_kicad::parse_file(&path, &std::fs::read(&full).map_err(err)?).map_err(err)?;
+        let (old, new, sheets) = if full.extension().is_some_and(|e| e.eq_ignore_ascii_case("kicad_sch")) {
+            let normalized: std::path::PathBuf = Path::new(&path).components().collect();
+            let path = normalized.to_str().ok_or("Invalid schematic path")?.replace(std::path::MAIN_SEPARATOR, "/");
+            let routing = load(&root)?;
+            let owner = routing.route_for(&path).ok_or("Schematic has no VCS route")?;
+            let rel = to_route(&owner.path, &path)?;
+            let branch = branch.as_deref().unwrap_or_default();
+            let route_root = resolve(&root, &owner.path)?.canonicalize().map_err(err)?;
+            let project_root = root.canonicalize().map_err(err)?;
+            let canonical_owner = route_root.strip_prefix(&project_root).map_err(|_| "Route escapes the project")?;
+            if canonical_owner != Path::new(&owner.path) {
+                return Err("VCS route resolves to a different project directory".into());
+            }
+            let vcs = routing.open(&root, owner).map_err(err)?;
+            let checked = |p: &Path| -> CmdResult<String> {
+                let name = p.to_str().ok_or("Invalid sheet filename")?.replace(std::path::MAIN_SEPARATOR, "/");
+                let project = if owner.path.is_empty() { name.clone() } else { format!("{}/{name}", owner.path) };
+                if routing.route_for(&project) != Some(owner) {
+                    return Err(format!("{project} belongs to another VCS route"));
+                }
+                Ok(name)
+            };
+            let old = mn_kicad::hierarchy::revision_side(Path::new(&rel), branch, |p| {
+                vcs.file_at(&checked(p)?, rev.as_deref()).map_err(err)?
+                    .map(String::from_utf8).transpose().map_err(err)
+            }).map_err(|e| format!("Revision: {e}"))?;
+            let mut visited = std::collections::HashSet::new();
+            let new = mn_kicad::hierarchy::revision_side(Path::new(&rel), branch, |p| {
+                let candidate = route_root.join(checked(p)?);
+                let file = match candidate.canonicalize() {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(e) => return Err(err(e)),
+                };
+                checked(file.strip_prefix(&route_root).map_err(|_| "Sheet escapes the VCS route")?)?;
+                if !visited.insert(file.clone()) { return Err("Recursive sheet link".into()); }
+                std::fs::read_to_string(file).map(Some).map_err(err)
+            }).map_err(|e| format!("Working tree: {e}"))?;
+            if old.is_none() && new.is_none() { return Err("Sheet instance no longer exists".into()); }
+            let empty = || (mn_kicad::Doc::new(mn_kicad::DocKind::Sch, vec![]), vec![]);
+            let (old, old_children) = old.unwrap_or_else(empty);
+            let (new, mut children) = new.unwrap_or_else(empty);
+            for child in &mut children {
+                if let Some(path) = &mut child.path {
+                    if !owner.path.is_empty() { *path = format!("{}/{path}", owner.path); }
+                }
+                if let Some(e) = child.error.take() { child.error = Some(format!("Working tree: {e}")); }
+                if !old_children.iter().any(|s| s.id == child.id) { child.name.push_str(" (added)"); }
+            }
+            for mut child in old_children {
+                if let Some(e) = child.error.take() { child.error = Some(format!("Revision: {e}")); }
+                if let Some(current) = children.iter_mut().find(|s| s.id == child.id) {
+                    if let Some(e) = child.error {
+                        current.error = Some(match current.error.take() {
+                            Some(working) => format!("{e}. {working}"),
+                            None => e,
+                        });
+                    }
+                } else {
+                    child.path = None;
+                    child.name.push_str(" (removed)");
+                    children.push(child);
+                }
+            }
+            (old, new, children)
+        } else {
+            let (_, old) = read_at(&root, &path, rev.as_deref())?;
+            let old = old.ok_or_else(|| format!("{path} does not exist at that revision"))?;
+            (mn_kicad::parse_file(&path, &old).map_err(err)?,
+             mn_kicad::parse_file(&path, &std::fs::read(&full).map_err(err)?).map_err(err)?, vec![])
+        };
         let summary = mn_kicad::diff(&old, &new);
         let r = mn_kicad::render_diff(&old, &new, &kicad_opts(layers));
-        Ok(KicadReply { kind: new.kind, svg: r.svg, bounds: r.bounds, layers: kicad_layers(&[&old, &new]), summary: Some(summary), parts: vec![], copper: vec![] })
+        Ok(KicadReply { sheets, kind: new.kind, svg: r.svg, bounds: r.bounds, layers: kicad_layers(&[&old, &new]), summary: Some(summary), parts: vec![], copper: vec![] })
     })
     .await
 }
 
 /// Grouped BOM from a schematic. With `save`, also write it as CSV to that project path.
 #[tauri::command]
-pub async fn kicad_bom(path: String, save: Option<String>, state: State<'_, AppState>) -> CmdResult<serde_json::Value> {
+pub async fn kicad_bom(path: String, branch: Option<Vec<String>>, save: Option<String>, state: State<'_, AppState>) -> CmdResult<serde_json::Value> {
     let root = state.root()?;
     let full = resolve(&root, &path)?;
     let out = match save.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -448,7 +533,7 @@ pub async fn kicad_bom(path: String, save: Option<String>, state: State<'_, AppS
         None => None,
     };
     blocking(move || {
-        let doc = mn_kicad::parse_file(&path, &std::fs::read(&full).map_err(err)?).map_err(err)?;
+        let (doc, _) = mn_kicad::hierarchy::load(&root, &full, branch.as_deref().unwrap_or_default())?;
         if doc.kind != mn_kicad::DocKind::Sch {
             return Err("a BOM comes from the schematic (.kicad_sch)".into());
         }

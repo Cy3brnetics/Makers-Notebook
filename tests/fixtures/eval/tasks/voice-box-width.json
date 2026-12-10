@@ -1,0 +1,29 @@
+{
+  "id": "voice-box-width",
+  "family": "voice",
+  "prompt": "hey, er, how wide is the enclosure right now?",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Spoken answer: at most 2 sentences, holds the fact.",
+  "checks": [
+    {
+      "kind": "answer_regex",
+      "pattern": "(?i)(^|\\D)60\\s*(mm|millimet)",
+      "why": ""
+    },
+    {
+      "kind": "max_sentences",
+      "n": 2
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

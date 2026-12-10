@@ -11,6 +11,7 @@ name = "mn-server"
 path = "src/main.rs"
 
 [dependencies]
+mimalloc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "ws", "json", "query"] }
@@ -32,6 +33,8 @@ mn-file-engine = { path = "../mn-file-engine" }
 mn-vault = { path = "../mn-vault" }
 
 [dev-dependencies]
+mn-transfer = { path = "../mn-transfer" }
+tokio-util = "0.7"
 mn-sync = { path = "../mn-sync", features = ["http"] }
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }

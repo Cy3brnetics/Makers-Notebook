@@ -1,0 +1,27 @@
+[package]
+name = "mn-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Assistant voice: TTS/STT process wrappers, text sanitising, phrase cache, speech envelopes, download plans"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+regex = "1"
+sha2 = "0.10"
+sha1 = "0.10"
+flate2 = "1"
+tar = "0.4"
+# Pure-Rust bzip2 (libbz2-rs-sys backend): sherpa-onnx releases ship as .tar.bz2.
+bzip2 = "0.6"
+# Cloud voices (OpenAI-compatible `/v1/audio/speech`), off by default.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

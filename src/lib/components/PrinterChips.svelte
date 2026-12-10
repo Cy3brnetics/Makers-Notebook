@@ -2,7 +2,9 @@
   import { onMount } from "svelte";
   import { chip } from "../printerchip";
   import { onPrinterStatus, xferApi, type PrinterStatus } from "../xferapi";
-  import { openSingleton } from "../state.svelte";
+  import { openSingleton, toast } from "../state.svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { printerNote } from "../appevents";
 
   // Printer telemetry in the top bar (Phase 10). Only shows printers the user
   // added in Transfers; click one to open the Transfers column.
@@ -12,11 +14,17 @@
   onMount(() => {
     xferApi.printerStatus().then((s) => (statuses = s)).catch(() => {});
     const un = onPrinterStatus((name, s) => (statuses[name] = s));
+    // A print that finished or failed while nobody watched the chip.
+    const unEv = listen<{ printer: string; event: Parameters<typeof printerNote>[1] }>("printer://event", (e) => {
+      const n = printerNote(e.payload.printer, e.payload.event);
+      if (n) toast(n.text, n.kind, n.ms);
+    });
     // A removed printer stops reporting; drop it on the next full refresh.
     const t = setInterval(() => xferApi.printerStatus().then((s) => (statuses = s)).catch(() => {}), 30000);
     return () => {
       clearInterval(t);
       un.then((f) => f());
+      unEv.then((f) => f());
     };
   });
 </script>

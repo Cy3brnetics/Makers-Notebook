@@ -114,7 +114,8 @@ async fn hook(State(c): State<Ctx>, h: HeaderMap, Query(q): Query<HashMap<String
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": "hook names are letters, digits, - and _" }))).into_response();
     }
     let payload: Value = serde_json::from_slice(&body).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).chars().take(64 * 1024).collect()));
-    c.app.state::<AppState>().publish(Topic::WebhookReceive, "local-api", json!({ "hook": name, "payload": payload, "signed": signed }));
+    // The shared `on_webhook_receive` shape (also the flows listener's): `{ hook, body, signed, via }`.
+    c.app.state::<AppState>().publish(Topic::WebhookReceive, "local-api", mn_flow::triggers::webhook::bus_payload(&name, payload, "local-api", signed, None));
     (StatusCode::ACCEPTED, Json(json!({ "accepted": true, "event": "on_webhook_receive" }))).into_response()
 }
 

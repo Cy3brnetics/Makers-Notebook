@@ -368,6 +368,20 @@ def dock_flows(s, proj):
 
     check("Dock: sessions survive tab switch, minimize and hide; status bar restores it", sessions_survive)
 
+    def terminal_ribbon():
+        s.type(".dock .panel.active .xterm-helper-textarea", "mn_split_value=41\n")
+        s.js("document.querySelector('.dock .tab.on [title*=\"column strip\"]').click()")
+        ribbon = '.strip [aria-label="Terminal"]'
+        s.wait(f"return !!document.querySelector('{ribbon} .xterm-rows')", 10, "terminal in ribbon")
+        assert "DOCK42" in s.js(f"return document.querySelector('{ribbon} .xterm-rows').innerText")
+        s.type(ribbon + " .xterm-helper-textarea", 'echo SPLIT$((mn_split_value+1))\n')
+        s.wait(f"return document.querySelector('{ribbon} .xterm-rows').innerText.includes('SPLIT42')", 10, "same shell in ribbon")
+        s.js("document.querySelector('.dock .add .plus').click()")
+        s.js("[...document.querySelectorAll('.dock .add [role=menuitem]')].find(b=>b.textContent.trim()==='Terminal').click()")
+        s.wait(term_rows.replace("return ", "return (") + ").includes('SPLIT42')", 10, "same terminal after redock")
+
+    check("Terminal: moving between dock and ribbon keeps shell variables and scrollback", terminal_ribbon)
+
     def notes():
         s.chord("Q")
         s.wait("return !!document.querySelector('.dock .panel.active .notes .cm-content')", 10, "notepad")
@@ -1953,7 +1967,7 @@ def box_flows(s, proj):
 
     def handles_and_outline():
         f = os.path.join(proj, "models", "parts-bin.scad")
-        s.wait(f"return [...({cad3d})?.querySelectorAll('button.handle')||[]].length===4", 30, "four on-mesh handles")
+        s.wait(f"return [...({cad3d})?.querySelectorAll('button.handle')||[]].length===6", 30, "four dimension handles and two compartment handles")
         w0 = float(re.search(r"^w = ([0-9.]+);", open(f).read(), re.M).group(1))
         # Bring the 3D column on screen (real pointer input needs it in the window).
         s.js("[...document.querySelectorAll('.col-tabs .ctab')].find(t=>t.textContent.includes('parts-bin.scad · 3D')).dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
@@ -1984,7 +1998,7 @@ def box_flows(s, proj):
         tri0 = s.js(f"return ({cad3d}).querySelector('.stats')?.innerText.match(/triangles\\s+([0-9,]+)/)?.[1]")
         # A custom outline from an SVG (a pentagon with a curved top edge).
         with open(os.path.join(proj, "models", "outline.svg"), "w") as fh:
-            fh.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><path d="M10 90 L190 90 L190 40 Q100 -20 10 40 Z"/></svg>')
+            fh.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><path d="M10 90 L190 90 L190 40 Q100 -20 10 40 Z M70 60h30v15h-30z"/></svg>')
         s.js(f"const i={bs}.querySelector('input[aria-label=\"Outline file\"]'); i.value='models/outline.svg'; i.dispatchEvent(new Event('input',{{bubbles:true}}));")
         s.click_button("Load outline", bs)
         end = time.time() + 10
@@ -1996,12 +2010,12 @@ def box_flows(s, proj):
             time.sleep(0.2)
         assert 'shape = "custom";' in text and "$mn_outline = [[" in text, text[:800]
         pts = json.loads(re.search(r"^\$mn_outline = (\[.*\]);", text, re.M).group(1))
-        assert len(pts) > 50 and all(0 <= x <= 1 and 0 <= y <= 1 for x, y in pts), len(pts)
+        assert len(pts) == 2 and all(len(ring) > 50 for ring in pts) and all(0 <= x <= 1 and 0 <= y <= 1 for ring in pts for x, y in ring), len(pts)
         try:
             s.wait(f"const t=({cad3d}).querySelector('.stats')?.innerText.match(/triangles\\s+([0-9,]+)/)?.[1]; return !({cad3d}).querySelector('.notice.err') && !({cad3d}).innerText.includes('rendering') && t && t!=={json.dumps(tri0)}", 60, "custom outline rendered")
         except AssertionError:
             raise AssertionError(f"tri0={tri0} now={s.js(f'return ({cad3d}).innerText.slice(0,500)')!r} log={s.js(f'return ({cad3d}).querySelector(\'pre.log\')?.innerText')!r}")
-        assert s.js(f"return !!{bs}.querySelector('polygon.outline')"), "outline drawn on the floorplan"
+        assert s.js(f"return !!{bs}.querySelector('path.outline')"), "outline drawn on the floorplan"
         s.shot("74-box-outline", "parts-bin.scad · 3D")
         s.js("[...document.querySelectorAll('.col-tabs .ctab')].find(t=>t.textContent.includes('parts-bin.scad · 3D')).dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
 
@@ -2551,6 +2565,107 @@ def kicad_flows(s, proj):
         s.shot("94-kicad-bom", "demo.kicad_sch")
 
     check("KiCad: BOM grouped from the schematic and saved as CSV", bom)
+
+    def hierarchy():
+        shutil.copytree(os.path.join(fx, "hierarchy"), os.path.join(proj, "hw"), dirs_exist_ok=True)
+        s.js("window.dispatchEvent(new CustomEvent('mn:tree-refresh'))")
+        s.wait(f"return !!{name_is('design.kicad_sch')}", 5, "hierarchical schematic in tree")
+        s.js(f"{name_is('design.kicad_sch')}.click()")
+        viewer = col("design.kicad_sch")
+        for sheet, reference in (("Left", "R11"), ("Right", "R21")):
+            s.wait(f"return !!{viewer}?.querySelector('nav button:not(:disabled)')", 10, "sheet links")
+            s.click_button(sheet, viewer)
+            s.wait(f"return !!{viewer}.querySelector('.view svg')", 10, "child rendered")
+            s.click_button("BOM", viewer + ".querySelector('header')")
+            s.wait(f"return {viewer}.querySelector('.bom')?.innerText.includes('{reference}')", 5, "instance reference")
+            if sheet == "Left":
+                s.click_button("Filter", viewer)
+                s.wait(f"return !!{viewer}.querySelector('button[title*=\"Recursive sheet link\"]:disabled')", 5, "cycle blocked")
+            s.click_button("design.kicad_sch", viewer)
+
+    check("KiCad: navigate reused and nested sheets from the file tree", hierarchy)
+
+
+    def hierarchy_diff():
+        from pathlib import Path
+        hw = Path(proj) / "hw"
+        child = hw / "channels/channel.kicad_sch"
+        design = hw / "design.kicad_sch"
+        git = lambda *args: subprocess.check_output(
+            ["git", "-C", proj, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.org", *args],
+            text=True).strip()
+        files = ["hw/design.kicad_sch", "hw/filter.kicad_sch", "hw/channels/channel.kicad_sch"]
+        git("add", "--", *files)
+        git("commit", "-qm", "Initial hierarchy", "--", *files)
+        original = child.read_text()
+        child.write_text(original.replace("R11", "R10"))
+        git("commit", "-qm", "Change left instance only", "--", files[-1])
+        revision = git("rev-parse", "HEAD")
+        # Give the default revision the same content as the working tree.
+        child.write_text(original)
+        git("commit", "-qm", "Restore left instance", "--", files[-1])
+        viewer = col("design.kicad_sch")
+        s.click_button("Diff vs…", viewer)
+        picker = viewer + ".querySelector('select[aria-label=Revision]')"
+        s.wait(f"return [...({picker}?.options ?? [])].some(o=>o.value==='{revision}')", 10, "child-only commit listed")
+        s.js(f"const el={picker}; el.value=arguments[0]; el.dispatchEvent(new Event('change',{{bubbles:true}}));", revision)
+        for sheet, identical in [("Left", False), ("Right", True)]:
+            s.wait(f"return [...{viewer}.querySelectorAll('nav button')].some(b=>b.textContent==='{sheet}')", 10, sheet)
+            s.click_button(sheet, viewer)
+            s.wait(f"return !!{viewer}.querySelector('.sum')", 10, "instance diff rendered")
+            summary = s.js(f"return {viewer}.querySelector('.sum').textContent")
+            assert ("No differences" in summary) == identical, (sheet, summary)
+            s.click_button("design.kicad_sch", viewer)
+
+        def diff(branch, rev=revision):
+            return s.invoke("kicad_diff_rev", {"path": files[0], "branch": branch, "rev": rev})
+
+        def symbol_count(reply, status):
+            assert "ok" in reply, reply.get("err")
+            return reply["ok"]["summary"]["stats"]["symbol"][status]
+
+        source = design.read_text()
+        try:
+            design.write_text(source.replace("(uuid right)", "(uuid added)"))
+            for branch, status in [("right", "removed"), ("added", "added")]:
+                assert symbol_count(diff([branch]), status) > 0
+            design.unlink()
+            assert symbol_count(diff(["left"]), "removed") > 0
+            design.write_text(source)
+            added = hw / "new-design.kicad_sch"
+            added.write_text(source)
+            try:
+                reply = s.invoke("kicad_diff_rev", {"path": "hw/new-design.kicad_sch", "branch": ["left"], "rev": revision})
+                assert symbol_count(reply, "added") > 0
+            finally:
+                added.unlink()
+            child.unlink()
+            assert "Working tree" in diff(["left"])["err"]
+            with tempfile.TemporaryDirectory() as external:
+                outside = Path(external) / "outside.kicad_sch"
+                outside.write_text(original)
+                child.symlink_to(outside)
+                try:
+                    assert "escapes the VCS route" in diff(["left"])["err"]
+                finally:
+                    child.unlink()
+            child.write_text(original)
+            routing = Path(proj) / ".maker/vcs_routing.json"
+            saved = routing.read_bytes() if routing.exists() else None
+            try:
+                routing.write_text(json.dumps({"routes": [{"path": "", "engine": "git"},
+                    {"path": "hw/channels", "engine": "git"}]}))
+                assert "another VCS route" in diff(["left"])["err"]
+            finally:
+                if saved is None:
+                    routing.unlink()
+                else:
+                    routing.write_bytes(saved)
+        finally:
+            design.write_text(source)
+            child.write_text(original)
+
+    check("KiCad: choose a child-only revision and compare reused and one-sided sheets within the route", hierarchy_diff)
 
 
 def mdview_flows(s, proj):
@@ -4251,7 +4366,8 @@ if a[0] == "status":
     for p in ["cad/case.step", "cad/lid.step", "notes.md"]:
         l = st["locks"].get(p)
         wc = '<lock><token>opaquelocktoken:1</token><owner>me</owner><comment>%s</comment></lock>' % l["comment"] if l and l["owner"] == "me" else ""
-        rs = '<lock><token>opaquelocktoken:2</token><owner>%s</owner><comment>%s</comment></lock>' % (l["owner"], l["comment"]) if l and l["owner"] != "me" else ""
+        # Real svn -u repeats a held lock in repos-status with the same token (verified against svnserve 1.14).
+        rs = '<lock><token>opaquelocktoken:%d</token><owner>%s</owner><comment>%s</comment></lock>' % (1 if l["owner"] == "me" else 2, l["owner"], l["comment"]) if l else ""
         out.append('<entry path="%s"><wc-status item="normal" revision="3">%s</wc-status><repos-status item="none">%s</repos-status></entry>' % (p, wc, rs))
     out.append("</target></status>")
     print("".join(out))
@@ -4392,6 +4508,86 @@ def sim_flows(s, proj):
         s.wait("return !!(" + lc + ").querySelector('button.primary')", 5, "stopped")
 
     check("Simulator: Renode streams the board's UART over its socket terminal (stand-in renode)", renode)
+
+
+def notebook_flows(s, proj):
+    """Executable Markdown cells: capability prompt, sandboxed Python, embedded JS/Lua, outputs written into the note."""
+    os.makedirs(os.path.join(proj, "notes"), exist_ok=True)
+    with open(os.path.join(proj, "notes", "readings.csv"), "w") as f:
+        f.write("t,v\n0,3.3\n1,3.1\n")
+    note = os.path.join(proj, "notes", "bench-calc.md")
+    with open(note, "w") as f:
+        f.write(
+            "---\ncaps: [fs.read]\n---\n# Bench calc\n\n"
+            "```python {run}\nrows = open('notes/readings.csv').read().splitlines()[1:]\nvs = [float(r.split(',')[1]) for r in rows]\nprint('mean', sum(vs)/len(vs))\n```\n\n"
+            "```python {run}\nimport socket\ntry:\n    socket.create_connection(('1.1.1.1', 53), timeout=2); print('net!')\nexcept OSError:\n    print('no network,', len(vs), 'readings')\n```\n\n"
+            "```js {run}\n[1,2,3].map(x => x * 14).pop()\n```\n\n"
+            "```lua {run}\nreturn string.format('%.1f ohm', 5 / 0.02)\n```\n\n"
+            "```bash {run}\nls\n```\n"
+        )
+    name_is = lambda n: f"[...document.querySelectorAll('.rail button')].find(b=>b.querySelector('.name')?.textContent.trim()==={json.dumps(n)})"
+    ec = col("bench-calc.md")
+    outs = f"return [...{ec}.querySelectorAll('.nbout')].map(o=>(o.classList.contains('ok')?'ok:':'err:')+o.querySelector('pre').textContent.trim())"
+
+    def run(i):
+        s.js(f"[...{ec}.querySelectorAll('button.nbrun')][{i}].click()")
+
+    def first_run():
+        s.js("localStorage.setItem('mn.md.default','read')")
+        s.js("window.dispatchEvent(new CustomEvent('mn:tree-refresh'))")
+        s.wait(f"return !!{name_is('notes')}", 5, "notes folder")
+        if not s.js(f"return !!{name_is('bench-calc.md')}"):
+            s.js(f"{name_is('notes')}.click()")
+        s.wait(f"return !!{name_is('bench-calc.md')}", 5, "note in tree")
+        s.js(f"{name_is('bench-calc.md')}.click()")
+        s.wait(f"return !!{ec} && {ec}.querySelectorAll('button.nbrun').length===5", 10, "five runnable cells")
+        run(0)
+        s.wait("return !!document.querySelector('[aria-label=\"Notebook capabilities\"]')", 5, "capability prompt")
+        txt = s.js("return document.querySelector('[aria-label=\"Notebook capabilities\"]').textContent")
+        assert "fs.read" in txt and "read files in this project" in txt, txt
+        s.shot("nb-01-caps-prompt", None)
+        s.click_button("Allow", "document.querySelector('[aria-label=\"Notebook capabilities\"]')")
+        s.wait(f"return {ec}.querySelectorAll('.nbout').length===1", 30, "first output")
+        o = s.js(outs)
+        assert o == ["ok:mean 3.2"], o
+        # Written into the note on disk (autosave).
+        t0 = time.time()
+        while "```output {of=" not in open(note).read() and time.time() - t0 < 10:
+            time.sleep(0.2)
+        assert "ok=true" in open(note).read(), open(note).read()
+
+    check("Notebook: first run asks for the note's capabilities; a sandboxed Python cell reads a project file; output is written into the note", first_run)
+
+    def state_and_engines():
+        run(1)
+        s.wait(f"return {ec}.querySelectorAll('.nbout').length===2", 30, "second output")
+        run(2)
+        s.wait(f"return {ec}.querySelectorAll('.nbout').length===3", 15, "js output")
+        run(3)
+        s.wait(f"return {ec}.querySelectorAll('.nbout').length===4", 15, "lua output")
+        o = s.js(outs)
+        assert o == ["ok:mean 3.2", "ok:no network, 2 readings", "ok:42", "ok:250.0 ohm"], o
+        assert "approvals" not in open(note).read()
+        approvals = json.load(open(os.path.join(proj, ".maker", "notebook-approvals.json")))
+        assert approvals["approved"]["notes/bench-calc.md"] == ["fs.read"], approvals
+        s.shot("nb-02-outputs", "bench-calc.md")
+
+    check("Notebook: Python state persists between cells with no network; embedded JS and Lua cells; approval stored per device", state_and_engines)
+
+    def refused_and_clear():
+        run(4)
+        s.wait("return [...document.querySelectorAll('.toast')].some(t=>t.textContent.includes('`shell` capability'))", 10, "missing-capability toast")
+        assert len(s.js(outs)) == 4, "bash cell must not run"
+        s.js(f"const p={ec}.querySelector('.preview'); const r=p.getBoundingClientRect(); p.dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+20}}));")
+        s.wait("return !!document.querySelector('.menu')", 3, "menu")
+        s.js("[...document.querySelectorAll('.menu .item')].find(b=>b.querySelector('.label').textContent.trim()==='Clear outputs').click()")
+        s.wait(f"return {ec}.querySelectorAll('.nbout').length===0", 5, "outputs cleared")
+        t0 = time.time()
+        while "```output" in open(note).read() and time.time() - t0 < 10:
+            time.sleep(0.2)
+        assert "```output" not in open(note).read()
+
+    check("Notebook: a bash cell without the shell capability is refused; Clear outputs removes them from the note", refused_and_clear)
 
 
 def main():
@@ -4711,7 +4907,7 @@ for line in sys.stdin:
         only = os.environ.get("MN_E2E_ONLY", "")
         if not only or "shell" in only.split(","):
             shell_flows(s, proj)
-        for name, flow in (("dock", dock_flows), ("calendar", calendar_flows), ("autosave", autosave_flows), ("cad", cad_flows), ("box", box_flows), ("ai", ai_flows), ("inventory", inventory_flows), ("transfer", transfer_flows), ("vcs", vcs_flows), ("vcsremote", vcs_remote_flows), ("remote", remote_flows), ("code", code_flows), ("ble", ble_flows), ("lab", lab_flows), ("kicad", kicad_flows), ("mdview", mdview_flows), ("sync", sync_flows), ("vault", vault_flows), ("workspace", workspace_flows), ("vcs13", vcs13_flows), ("sim", sim_flows)):
+        for name, flow in (("dock", dock_flows), ("calendar", calendar_flows), ("autosave", autosave_flows), ("cad", cad_flows), ("box", box_flows), ("ai", ai_flows), ("inventory", inventory_flows), ("transfer", transfer_flows), ("vcs", vcs_flows), ("vcsremote", vcs_remote_flows), ("remote", remote_flows), ("code", code_flows), ("ble", ble_flows), ("lab", lab_flows), ("kicad", kicad_flows), ("mdview", mdview_flows), ("sync", sync_flows), ("vault", vault_flows), ("workspace", workspace_flows), ("vcs13", vcs13_flows), ("sim", sim_flows), ("notebook", notebook_flows)):
             if not only or name in only.split(","):
                 flow(s, proj)
 

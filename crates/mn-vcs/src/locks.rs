@@ -38,6 +38,9 @@ pub struct LockState {
     pub locks: Vec<Lock>,
     /// Files that must be locked before editing (`svn:needs-lock`, Perforce `+l`).
     pub needs_lock: Vec<String>,
+    /// Subversion: locks this working copy held that were broken or stolen
+    /// at the server (`svn unlock` / `svn cleanup` clears the stale token).
+    pub broken: Vec<String>,
 }
 
 pub struct Locks {
@@ -159,10 +162,22 @@ impl Locks {
             let path = self.rel(entry.attribute("path").unwrap_or(""));
             let lock_in = |tag: &str| entry.children().find(|c| c.has_tag_name(tag)).and_then(|s| s.children().find(|c| c.has_tag_name("lock")));
             let text = |n: roxmltree::Node, t: &str| n.children().find(|c| c.has_tag_name(t)).and_then(|c| c.text()).unwrap_or("").to_string();
-            if let Some(l) = lock_in("wc-status") {
-                st.locks.push(Lock { path: path.clone(), owner: text(l, "owner"), mine: true, comment: text(l, "comment") });
-            } else if let Some(l) = lock_in("repos-status") {
-                st.locks.push(Lock { path: path.clone(), owner: text(l, "owner"), mine: false, comment: text(l, "comment") });
+            // `--show-updates` asks the server, which is authoritative: my
+            // lock is real only while the server holds the same token. A
+            // working-copy token the server no longer has was broken; a
+            // different server token means it was stolen (checked against
+            // a real svnserve 1.14 in tests/it_svn_locks.rs).
+            let wc = lock_in("wc-status");
+            match (lock_in("repos-status"), wc) {
+                (Some(r), w) => {
+                    let mine = w.is_some_and(|w| text(w, "token") == text(r, "token"));
+                    if w.is_some() && !mine {
+                        st.broken.push(path.clone());
+                    }
+                    st.locks.push(Lock { path: path.clone(), owner: text(r, "owner"), mine, comment: text(r, "comment") });
+                }
+                (None, Some(_)) => st.broken.push(path.clone()),
+                (None, None) => {}
             }
         }
         if let Ok(props) = self.run(&["propget", "svn:needs-lock", "--xml", "-R", "."]) {
@@ -209,7 +224,8 @@ if a[0] == "status":
     for p in ["cad/case.step", "cad/lid.step", "notes.md"]:
         l = st["locks"].get(p)
         wc = '<lock><token>opaquelocktoken:1</token><owner>me</owner><comment>%s</comment></lock>' % l["comment"] if l and l["owner"] == "me" else ""
-        rs = '<lock><token>opaquelocktoken:2</token><owner>%s</owner><comment>%s</comment></lock>' % (l["owner"], l["comment"]) if l and l["owner"] != "me" else ""
+        # Real svn -u repeats a held lock in repos-status with the same token.
+        rs = '<lock><token>opaquelocktoken:%d</token><owner>%s</owner><comment>%s</comment></lock>' % (1 if l["owner"] == "me" else 2, l["owner"], l["comment"]) if l else ""
         out.append('<entry path="%s"><wc-status item="normal" revision="3">%s</wc-status><repos-status item="none">%s</repos-status></entry>' % (p, wc, rs))
     out.append("</target></status>")
     print("".join(out))

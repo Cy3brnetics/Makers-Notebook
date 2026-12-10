@@ -281,7 +281,17 @@ impl Vcs for Git {
         }
         let sig = Self::signature(&repo)?;
         let parents: Vec<&git2::Commit> = parent.iter().chain(merge_heads.iter()).collect();
-        let id = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)?;
+        let id = if ssh_signing_on(&repo) {
+            // As `git commit` does with commit.gpgsign and gpg.format=ssh.
+            let buf = repo.commit_create_buffer(&sig, &sig, message, &tree, &parents)?;
+            let text = buf.as_str().map_err(|_| AdapterError::Invalid("commit message is not UTF-8".into()))?.to_string();
+            let signature = ssh_sign_buffer(&repo, &text)?;
+            let oid = repo.commit_signed(&text, &signature, Some("gpgsig"))?;
+            advance_head(&repo, oid, message)?;
+            oid
+        } else {
+            repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)?
+        };
         if !merge_heads.is_empty() {
             repo.cleanup_state()?;
         }
@@ -365,6 +375,67 @@ pub fn exclude(root: &Path, patterns: &[String]) -> Result<()> {
     }
     if text != existing {
         std::fs::write(path, text)?;
+    }
+    Ok(())
+}
+
+/// `commit.gpgsign` with `gpg.format = ssh` in the repository's config.
+fn ssh_signing_on(repo: &Repository) -> bool {
+    repo.config().is_ok_and(|c| c.get_bool("commit.gpgsign").unwrap_or(false) && c.get_string("gpg.format").is_ok_and(|f| f == "ssh"))
+}
+
+/// Sign a commit buffer the way git does for SSH: run
+/// `gpg.ssh.program -Y sign -n git -f <key> [-U] <file>` and read `<file>.sig`.
+fn ssh_sign_buffer(repo: &Repository, buffer: &str) -> Result<String> {
+    let cfg = repo.config()?;
+    let program = cfg.get_string("gpg.ssh.program").unwrap_or_else(|_| "ssh-keygen".into());
+    let key = cfg.get_string("user.signingkey").map_err(|_| AdapterError::Invalid("commit signing is on but user.signingkey is not set".into()))?;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("mn-sign-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let result = (|| -> Result<String> {
+        let buf_path = dir.join("buffer");
+        std::fs::write(&buf_path, buffer)?;
+        let mut cmd = std::process::Command::new(&program);
+        cmd.args(["-Y", "sign", "-n", "git", "-f"]);
+        if let Some(literal) = key.strip_prefix("key::") {
+            let kp = dir.join("key.pub");
+            std::fs::write(&kp, literal)?;
+            cmd.arg(&kp).arg("-U");
+        } else if let Some(rest) = key.strip_prefix("~/") {
+            cmd.arg(std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest));
+        } else {
+            cmd.arg(&key);
+        }
+        cmd.arg(&buf_path).stdin(std::process::Stdio::null());
+        if let Some(wd) = repo.workdir() {
+            cmd.current_dir(wd);
+        }
+        let out = cmd.output().map_err(|e| AdapterError::Invalid(format!("could not run {program} to sign the commit: {e}")))?;
+        if !out.status.success() {
+            return Err(AdapterError::Invalid(format!("signing the commit failed: {}", String::from_utf8_lossy(&out.stderr).trim())));
+        }
+        Ok(std::fs::read_to_string(dir.join("buffer.sig"))?)
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+/// Point HEAD (or the branch it names, even an unborn one) at a new commit.
+fn advance_head(repo: &Repository, oid: git2::Oid, message: &str) -> Result<()> {
+    let head = repo.find_reference("HEAD")?;
+    let log = format!("commit: {}", message.lines().next().unwrap_or(""));
+    match head.symbolic_target()? {
+        Some(target) => {
+            let target = target.to_string();
+            repo.reference(&target, oid, true, &log)?;
+        }
+        None => repo.set_head_detached(oid)?,
     }
     Ok(())
 }
@@ -457,5 +528,42 @@ mod tests {
         let h = g.file_history("m.stl", 10).unwrap();
         assert_eq!(h.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), [c3.as_str(), c1.as_str()]);
         assert_eq!(g.file_history("m.stl", 1).unwrap().len(), 1);
+    }
+
+    /// With commit.gpgsign and gpg.format=ssh, commits made here carry an SSH signature git accepts.
+    #[test]
+    fn signs_commits_like_git_when_configured() {
+        use std::process::Command;
+        if Command::new("ssh-keygen").arg("-?").output().is_err() || Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("repo");
+        std::fs::create_dir_all(&r).unwrap();
+        let key = d.path().join("id");
+        assert!(Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", "t", "-f"]).arg(&key).status().unwrap().success());
+        let pubkey = std::fs::read_to_string(d.path().join("id.pub")).unwrap();
+        let repo = Repository::init(&r).unwrap();
+        {
+            let mut c = repo.config().unwrap();
+            c.set_str("user.name", "Gabe").unwrap();
+            c.set_str("user.email", "g@example.org").unwrap();
+            c.set_str("gpg.format", "ssh").unwrap();
+            c.set_bool("commit.gpgsign", true).unwrap();
+            c.set_str("user.signingkey", key.to_str().unwrap()).unwrap();
+            std::fs::write(d.path().join("allowed"), format!("g@example.org {pubkey}")).unwrap();
+            c.set_str("gpg.ssh.allowedSignersFile", d.path().join("allowed").to_str().unwrap()).unwrap();
+        }
+        drop(repo);
+        let g = Git::open(&r).unwrap();
+        std::fs::write(r.join("a.txt"), "a").unwrap();
+        let id = g.commit("first", &CommitScope::All).unwrap();
+        std::fs::write(r.join("a.txt"), "b").unwrap();
+        g.commit("second", &CommitScope::All).unwrap();
+        let out = Command::new("git").args(["log", "--format=%G?%x09%s"]).current_dir(&r).output().unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(log.trim(), "G\tsecond\nG\tfirst", "git must see good signatures: {log}");
+        let repo = Repository::open(&r).unwrap();
+        assert!(repo.extract_signature(&git2::Oid::from_str(&id).unwrap(), None).is_ok());
     }
 }

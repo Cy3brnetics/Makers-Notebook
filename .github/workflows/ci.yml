@@ -19,6 +19,50 @@ jobs:
       - run: npm run build
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # Opt-in contract test: every loop job mn-flow emits must deserialize as mn_loop::Job.
+      - run: cargo test -p mn-flow --features mn-loop-contract --test loop_contract
+
+  deny:
+    # Licenses, bans and sources per deny.toml. Advisories are left to
+    # `cargo audit` (see deny.toml and docs/security-audit.md).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources
+
+  web:
+    # Browser-version tier (ADR 0022): Playwright's headless Chromium against
+    # the real mn-server and a static host, plus the stand-alone panel tests.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:web
+      - run: cargo build -p mn-server
+      - run: npm run test:web
+      - run: npm run test:web:panels
+      - run: npm run android:build:web && npm run android:smoke
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-out-${{ github.sha }}
+          path: tests/web/out
+          if-no-files-found: ignore
+
+  # No job for the desktop e2e tier (tests/e2e/run.py, tauri-driver). It could
+  # run under xvfb with webkit2gtk-driver, but its checks hard-require host
+  # tools that are not on the runner image (jj, fossil, native openscad,
+  # arduino-cli, clangd, cmake, hg, 7z, ...) and a `tauri build --debug`
+  # of the whole app; it is run locally before releases instead
+  # (`npm run test:e2e`, see docs/adr/0022-testing-tiers.md).
 
   frontend:
     runs-on: ubuntu-latest

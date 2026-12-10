@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "makers-notebook-android"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "makers_notebook_android_lib"
+crate-type = ["cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-barcode-scanner = "=2.5.3"
+tauri-plugin-serialplugin = "=4.2.6"

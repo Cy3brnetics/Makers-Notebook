@@ -1,0 +1,271 @@
+{
+  "format": "blade-design",
+  "version": 1,
+  "name": "AI ops",
+  "units": "mm",
+  "grid": {
+    "size": 1.0,
+    "angle": 15.0,
+    "snap": true,
+    "faces": true
+  },
+  "objects": [
+    {
+      "id": "o5",
+      "source": {
+        "kind": "group",
+        "op": "difference"
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "origin": "ai",
+      "name": "Plate with hole"
+    },
+    {
+      "id": "o1",
+      "source": {
+        "kind": "primitive",
+        "shape": "cube",
+        "params": {
+          "size": [
+            60.0,
+            40.0,
+            3.0
+          ]
+        }
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "origin": "manual",
+      "parent": "o5",
+      "bounds": {
+        "min": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "max": [
+          60.0,
+          40.0,
+          3.0
+        ]
+      }
+    },
+    {
+      "id": "o4",
+      "source": {
+        "kind": "primitive",
+        "shape": "cylinder",
+        "params": {
+          "h": 10.0,
+          "r": 1.6
+        }
+      },
+      "transform": {
+        "position": [
+          5.0,
+          5.0,
+          -1.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "origin": "manual",
+      "parent": "o5"
+    },
+    {
+      "id": "o2",
+      "source": {
+        "kind": "library",
+        "lib": "BOSL2",
+        "name": "spur_gear",
+        "includes": [
+          "include <BOSL2/std.scad>",
+          "include <BOSL2/gears.scad>"
+        ],
+        "call": "spur_gear(mod=1, teeth=12, thickness=4)"
+      },
+      "transform": {
+        "position": [
+          15.0,
+          20.0,
+          3.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "origin": "ai",
+      "by": "blade-test"
+    },
+    {
+      "id": "o3",
+      "source": {
+        "kind": "library",
+        "lib": "BOSL2",
+        "name": "spur_gear",
+        "includes": [
+          "include <BOSL2/std.scad>",
+          "include <BOSL2/gears.scad>"
+        ],
+        "call": "spur_gear(mod=1, teeth=24, thickness=4)"
+      },
+      "transform": {
+        "position": [
+          35.0,
+          20.0,
+          3.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "origin": "ai",
+      "by": "blade-test"
+    },
+    {
+      "id": "o6",
+      "source": {
+        "kind": "primitive",
+        "shape": "cylinder",
+        "params": {
+          "h": 10.0,
+          "r": 1.6
+        }
+      },
+      "transform": {
+        "position": [
+          55.0,
+          5.0,
+          -1.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "origin": "manual",
+      "parent": "o5"
+    }
+  ],
+  "joints": [
+    {
+      "id": "j1",
+      "kind": "revolute",
+      "child": "o2",
+      "origin": [
+        15.0,
+        20.0,
+        3.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "j2",
+      "kind": "revolute",
+      "child": "o3",
+      "origin": [
+        35.0,
+        20.0,
+        3.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ],
+  "animation": {
+    "duration": 4.0,
+    "fps": 30,
+    "loop": true,
+    "tracks": [
+      {
+        "target": "joint:j1",
+        "property": "value",
+        "keys": [
+          {
+            "t": 0.0,
+            "value": 0.0
+          },
+          {
+            "t": 4.0,
+            "value": 720.0,
+            "ease": "linear"
+          }
+        ]
+      }
+    ],
+    "couplings": [
+      {
+        "kind": "gear",
+        "driver": "j1",
+        "driven": "j2",
+        "ratio": -0.5
+      }
+    ]
+  }
+}

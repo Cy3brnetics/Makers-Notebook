@@ -1,0 +1,47 @@
+
+ RUN  v5.1.0 /tmp/mn-cap-7OeQuH
+
+ ❯ src/math.test.ts (3 tests | 2 failed) 8ms
+   ❯ add (3)
+     × is wrong on purpose 5ms
+     × throws 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/math.test.ts > add > is wrong on purpose
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ src/math.test.ts:9:23
+      7|   });
+      8|   it("is wrong on purpose", () => {
+      9|     expect(add(2, 2)).toBe(5);
+       |                       ^
+     10|   });
+     11|   it("throws", () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/math.test.ts > add > throws
+TypeError: Cannot read properties of undefined (reading 'x')
+ ❯ src/math.test.ts:13:14
+     11|   it("throws", () => {
+     12|     const o: any = undefined;
+     13|     expect(o.x).toBe(1);
+       |              ^
+     14|   });
+     15| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  16:12:46
+   Duration  118ms (import 37%, tests 33%, transform 17%, worker 13%, environment 1%)
+

@@ -3,7 +3,7 @@ export type Layout = [] | ["x" | "y", number, Layout, Layout];
 export type Pathx = number[]; // child indexes (2 = A, 3 = B) from the root
 
 export interface Cell { path: Pathx; x: number; y: number; w: number; h: number }
-export interface Divider { path: Pathx; axis: "x" | "y"; at: number; x: number; y: number; w: number; h: number }
+export interface Divider { path: Pathx; axis: "x" | "y"; at: number; span: number; fraction: number; x: number; y: number; w: number; h: number }
 
 /** Cells and divider lines inside [x, y, w, h] (divider thickness t, same units). */
 export function walk(node: Layout, x: number, y: number, w: number, h: number, t: number, path: Pathx = [], cells: Cell[] = [], divs: Divider[] = []): { cells: Cell[]; divs: Divider[] } {
@@ -14,12 +14,12 @@ export function walk(node: Layout, x: number, y: number, w: number, h: number, t
   const [axis, f, a, b] = node;
   if (axis === "x") {
     const xs = x + w * f;
-    divs.push({ path, axis, at: xs, x: xs - t / 2, y, w: t, h });
+    divs.push({ path, axis, at: xs, span: w, fraction: f, x: xs - t / 2, y, w: t, h });
     walk(a, x, y, xs - x - t / 2, h, t, [...path, 2], cells, divs);
     walk(b, xs + t / 2, y, x + w - xs - t / 2, h, t, [...path, 3], cells, divs);
   } else {
     const ys = y + h * f;
-    divs.push({ path, axis, at: ys, x, y: ys - t / 2, w, h: t });
+    divs.push({ path, axis, at: ys, span: h, fraction: f, x, y: ys - t / 2, w, h: t });
     walk(a, x, y, w, ys - y - t / 2, t, [...path, 2], cells, divs);
     walk(b, x, ys + t / 2, w, y + h - ys - t / 2, t, [...path, 3], cells, divs);
   }
@@ -63,7 +63,8 @@ export function remove(root: Layout, path: Pathx): Layout {
 export function move(root: Layout, path: Pathx, f: number): Layout {
   const n = at(root, path);
   if (n.length !== 4) return root;
-  return replace(root, path, [n[0], Math.round(Math.min(0.95, Math.max(0.05, f)) * 1000) / 1000, n[2], n[3]]);
+  const fraction = Math.round(Math.min(0.95, Math.max(0.05, f)) * 1000) / 1000;
+  return fraction === n[1] ? root : replace(root, path, [n[0], fraction, n[2], n[3]]);
 }
 
 export function count(root: Layout): number {

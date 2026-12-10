@@ -1,16 +1,20 @@
-//! A small LSP client over stdio (§3.9.3), used for clangd.
+//! A small LSP client over stdio (§3.9.3).
 //!
-//! One server process per project. Requests block the calling thread with a
-//! timeout (call from a blocking task); `textDocument/publishDiagnostics`
-//! notifications go to a callback. Documents are synced in full on every
-//! change, which is simple and fast enough for source files.
+//! [`servers`] is the table of known language servers (clangd, rust-analyzer,
+//! typescript-language-server, svelte-language-server) and picks one per file;
+//! [`servers::Pool`] keeps one process per (server, workspace root). Requests
+//! block the calling thread with a timeout (call from a blocking task);
+//! `textDocument/publishDiagnostics` notifications go to a callback. Documents
+//! are synced in full on every change, which is simple and fast enough for
+//! source files.
 
 pub mod compdb;
+pub mod servers;
 
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
@@ -179,9 +183,25 @@ pub fn unsnippet(s: &str) -> String {
 }
 
 pub fn parse_completion(v: &Value) -> Vec<CompletionItem> {
+    parse_completion_for(v, "")
+}
+
+/// Like [`parse_completion`], keeping only items that match the word typed so
+/// far. clangd filters on its side; rust-analyzer and the TypeScript server
+/// send everything in scope (thousands of items) and expect the client to
+/// filter, so this has to happen before the list is capped. Items are ordered
+/// by the server's `sortText`.
+pub fn parse_completion_for(v: &Value, prefix: &str) -> Vec<CompletionItem> {
     let items = v.get("items").and_then(Value::as_array).or_else(|| v.as_array()).cloned().unwrap_or_default();
-    items
+    let want = prefix.to_lowercase();
+    let mut items: Vec<&Value> = items
         .iter()
+        .filter(|it| want.is_empty() || [&it["filterText"], &it["label"]].iter().any(|t| t.as_str().is_some_and(|t| t.trim_start().to_lowercase().starts_with(&want))))
+        .collect();
+    let key = |it: &Value| it["sortText"].as_str().or(it["label"].as_str()).unwrap_or("").to_string();
+    items.sort_by_cached_key(|it| key(it));
+    items
+        .into_iter()
         .take(200)
         .map(|it| {
             let raw = it["textEdit"]["newText"].as_str().or(it["insertText"].as_str()).or(it["label"].as_str()).unwrap_or("");
@@ -217,6 +237,41 @@ pub fn parse_hover(v: &Value) -> Option<String> {
     (!s.trim().is_empty()).then_some(s)
 }
 
+/// The answer to a server-to-client request. `workspace/configuration` wants
+/// one entry per requested item (null means "use your default"; the client
+/// does not advertise the capability, but some servers ask anyway); everything else (`client/registerCapability`,
+/// `window/workDoneProgress/create`, ...) is acknowledged with null.
+pub fn reply_to(msg: &Value) -> Value {
+    let result = match msg["method"].as_str() {
+        Some("workspace/configuration") => Value::Array(vec![Value::Null; msg["params"]["items"].as_array().map_or(0, Vec::len)]),
+        _ => Value::Null,
+    };
+    json!({"jsonrpc":"2.0","id":msg["id"].clone(),"result":result})
+}
+
+/// `initialize` parameters: the workspace root both as `rootUri` and as the
+/// only workspace folder, and the few client capabilities this client has.
+pub fn initialize_params(root: &Path, init_options: Value) -> Value {
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "workspace".into());
+    json!({
+        "processId": std::process::id(),
+        "rootPath": root.to_string_lossy(),
+        "rootUri": uri(root),
+        "workspaceFolders": [{"uri": uri(root), "name": name}],
+        "capabilities": {
+            "workspace": {"workspaceFolders": true, "configuration": false},
+            "textDocument": {
+                "synchronization": {"didSave": true},
+                "publishDiagnostics": {},
+                "completion": {"completionItem": {"snippetSupport": false}},
+                "hover": {"contentFormat": ["plaintext", "markdown"]},
+                "definition": {}
+            }
+        },
+        "initializationOptions": init_options
+    })
+}
+
 fn write_msg(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
     let body = v.to_string();
     write!(w, "Content-Length: {}\r\n\r\n{body}", body.len())?;
@@ -245,9 +300,15 @@ pub fn read_msg(r: &mut impl BufRead) -> Option<Value> {
 }
 
 impl Client {
-    /// Start `program args...` in `root` and run the `initialize` handshake.
+    /// Start `program args...` in `root` and run the `initialize` handshake
+    /// (with clangd's initialization options, as before the server table).
     pub fn start(program: &str, args: &[String], root: &Path, on_diag: DiagSink) -> Result<Arc<Self>> {
-        let mut child = Command::new(program).args(args).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { LspError::NotInstalled(program.into()) } else { LspError::Io(e) })?;
+        Self::start_with(Path::new(program), args, root, json!({"clangdFileStatus": false}), on_diag)
+    }
+
+    /// Start a server with its own `initializationOptions`.
+    pub fn start_with(program: &Path, args: &[String], root: &Path, init_options: Value, on_diag: DiagSink) -> Result<Arc<Self>> {
+        let mut child = Command::new(program).args(args).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { LspError::NotInstalled(program.to_string_lossy().into_owned()) } else { LspError::Io(e) })?;
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
@@ -256,14 +317,15 @@ impl Client {
         std::thread::spawn(move || {
             let mut r = BufReader::new(stdout);
             while let Some(msg) = read_msg(&mut r) {
-                if let Some(id) = msg.get("id").and_then(Value::as_i64) {
-                    if msg.get("method").is_some() {
-                        // A server->client request (workspace/configuration etc.): answer null.
-                        if let Some(c) = weak.upgrade() {
-                            let _ = write_msg(&mut *c.stdin.lock().unwrap(), &json!({"jsonrpc":"2.0","id":id,"result":null}));
-                        }
-                        continue;
+                // A server->client request (workspace/configuration etc.). Its id
+                // can be a string (typescript-language-server), so test this first.
+                if msg.get("id").is_some_and(|i| !i.is_null()) && msg.get("method").is_some() {
+                    if let Some(c) = weak.upgrade() {
+                        let _ = write_msg(&mut *c.stdin.lock().unwrap(), &reply_to(&msg));
                     }
+                    continue;
+                }
+                if let Some(id) = msg.get("id").and_then(Value::as_i64) {
                     if let Some(tx) = pending.lock().unwrap().remove(&id) {
                         let _ = tx.send(match msg.get("error") {
                             Some(e) => Err(e["message"].as_str().unwrap_or("error").to_string()),
@@ -281,23 +343,7 @@ impl Client {
                 let _ = tx.send(Err("closed".into()));
             }
         });
-        client.request(
-            "initialize",
-            json!({
-                "processId": std::process::id(),
-                "rootUri": uri(root),
-                "capabilities": {
-                    "textDocument": {
-                        "publishDiagnostics": {},
-                        "completion": {"completionItem": {"snippetSupport": false}},
-                        "hover": {"contentFormat": ["plaintext", "markdown"]},
-                        "definition": {}
-                    }
-                },
-                "initializationOptions": {"clangdFileStatus": false}
-            }),
-            Duration::from_secs(20),
-        )?;
+        client.request("initialize", initialize_params(root, init_options), Duration::from_secs(20))?;
         client.notify("initialized", json!({}))?;
         Ok(client)
     }
@@ -358,12 +404,30 @@ impl Client {
         Ok(())
     }
 
+    pub fn is_open(&self, path: &Path) -> bool {
+        self.versions.lock().unwrap().contains_key(path)
+    }
+
+    /// Tell the server an open document was written to disk. rust-analyzer
+    /// runs `cargo check` on this, which is where most of its errors come from.
+    pub fn saved(&self, path: &Path) -> Result<()> {
+        if self.is_open(path) {
+            self.notify("textDocument/didSave", json!({"textDocument":{"uri":uri(path)}}))?;
+        }
+        Ok(())
+    }
+
     fn pos(path: &Path, line: u32, character: u32) -> Value {
         json!({"textDocument":{"uri":uri(path)},"position":{"line":line,"character":character}})
     }
 
     pub fn completion(&self, path: &Path, line: u32, character: u32) -> Result<Vec<CompletionItem>> {
-        Ok(parse_completion(&self.request("textDocument/completion", Self::pos(path, line, character), Duration::from_secs(5))?))
+        self.completion_for(path, line, character, "")
+    }
+
+    /// Completion filtered to the word typed so far (see [`parse_completion_for`]).
+    pub fn completion_for(&self, path: &Path, line: u32, character: u32, prefix: &str) -> Result<Vec<CompletionItem>> {
+        Ok(parse_completion_for(&self.request("textDocument/completion", Self::pos(path, line, character), Duration::from_secs(5))?, prefix))
     }
 
     pub fn hover(&self, path: &Path, line: u32, character: u32) -> Result<Option<String>> {
@@ -396,9 +460,6 @@ impl Drop for Client {
     }
 }
 
-#[allow(dead_code)]
-fn _assert_read<T: Read>() {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,6 +485,33 @@ mod tests {
         assert_eq!(parse_hover(&json!({"contents":{"kind":"markdown","value":"### function `f`"}})).as_deref(), Some("### function `f`"));
         let (path, d) = parse_diagnostics(&json!({"uri":"file:///a/m.c","diagnostics":[{"range":{"start":{"line":1,"character":2},"end":{"line":1,"character":3}},"severity":1,"message":"use of undeclared identifier 'x'","source":"clang"}]})).unwrap();
         assert_eq!((path, d[0].severity.as_str(), d[0].line), (PathBuf::from("/a/m.c"), "error", 1));
+    }
+
+    #[test]
+    fn server_requests_and_initialize() {
+        // workspace/configuration: one null per item, and the id is echoed whatever its type.
+        let r = reply_to(&json!({"jsonrpc":"2.0","id":"cfg-1","method":"workspace/configuration","params":{"items":[{"section":"rust-analyzer"},{"section":"svelte"}]}}));
+        assert_eq!(r, json!({"jsonrpc":"2.0","id":"cfg-1","result":[null,null]}));
+        let r = reply_to(&json!({"jsonrpc":"2.0","id":7,"method":"client/registerCapability","params":{"registrations":[]}}));
+        assert_eq!(r, json!({"jsonrpc":"2.0","id":7,"result":null}));
+        let p = initialize_params(Path::new("/home/u/my proj"), json!({"x":1}));
+        assert_eq!(p["rootUri"], "file:///home/u/my%20proj");
+        assert_eq!(p["workspaceFolders"], json!([{"uri":"file:///home/u/my%20proj","name":"my proj"}]));
+        assert_eq!(p["initializationOptions"], json!({"x":1}));
+        assert_eq!(p["capabilities"]["textDocument"]["completion"]["completionItem"]["snippetSupport"], false);
+    }
+
+    #[test]
+    fn completion_is_filtered_before_the_cap() {
+        // 300 unrelated items first, as rust-analyzer and tsserver send them.
+        let mut items: Vec<Value> = (0..300).map(|i| json!({"label": format!("zzz{i:03}"), "sortText": format!("{i:04}")})).collect();
+        items.push(json!({"label":"spawn_blocking(…)","filterText":"spawn_blocking","textEdit":{"newText":"spawn_blocking","range":{}},"sortText":"9000","kind":3}));
+        items.push(json!({"label":"Spawner","sortText":"0001","kind":22}));
+        let v = json!({"isIncomplete":true,"items":items});
+        assert_eq!(parse_completion(&v).len(), 200);
+        let c = parse_completion_for(&v, "spa");
+        assert_eq!(c.iter().map(|c| c.insert.as_str()).collect::<Vec<_>>(), vec!["Spawner", "spawn_blocking"]);
+        assert!(parse_completion_for(&v, "nomatch").is_empty());
     }
 
     #[test]

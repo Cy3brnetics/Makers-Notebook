@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { guessTransport, onSweepDone, onSweepPoint, scpiApi, type Connected, type ScpiProfile, type SweepPoint } from "../../scpiapi";
+  import { guessTransport, onSweepDone, onSweepPoint, scpiApi, type Connected, type OpenInstrument, type ScpiProfile, type SweepPoint } from "../../scpiapi";
   import { fmt } from "../../calc";
   import { errorText, toast } from "../../state.svelte";
   import XYChart from "../XYChart.svelte";
@@ -34,6 +34,9 @@
   let consoleLine = $state("");
   let consoleOut = $state<string[]>([]);
   let version = $state(0);
+  /** Connections the backend already holds (opened earlier, or from another Lab tools window). */
+  let open = $state<OpenInstrument[]>([]);
+  const refreshOpen = () => scpiApi.list().then((l) => (open = l)).catch(() => (open = []));
 
   const prof = $derived(inst?.profile ?? null);
   const kind = $derived(prof?.kind ?? null);
@@ -41,6 +44,7 @@
 
   onMount(() => {
     scpiApi.profiles().then((r) => ((profiles = r.profiles), (problems = r.problems))).catch(() => {});
+    void refreshOpen();
     const u1 = onSweepPoint((id, p) => {
       if (id !== inst?.id) return;
       pts.push(p);
@@ -92,6 +96,22 @@
       live = {};
       liveV = [];
       liveI = [];
+      await refreshOpen();
+    });
+
+  /** Take over a connection the backend already has open. */
+  function adopt(o: OpenInstrument): void {
+    inst = { id: o.id, idn: o.idn, transport: o.transport, profile: profiles.find((p) => p.id === o.profile) ?? null };
+    ch = 1;
+    output = null;
+    pts = [];
+  }
+
+  const closeOpen = (o: OpenInstrument) =>
+    guard(async () => {
+      if (!confirm(`Disconnect ${o.idn} (${o.transport})? Anything using it, such as an AI agent's measurements, loses it.`)) return;
+      await scpiApi.disconnect(o.id);
+      await refreshOpen();
     });
 
   const pickProfile = (id: string) =>
@@ -213,6 +233,19 @@
     </div>
     <p class="faint small">LAN instruments listen on TCP port 5025 (add <span class="mono">:port</span> for another). Korad/Tenma supplies use their own command set: pick their profile before connecting. Add instruments as <span class="mono">.maker/scpi/*.maker-scpi.json</span>.</p>
     {#each problems as p (p)}<p class="small bad">{p}</p>{/each}
+    <h4 class="small">Connected instruments</h4>
+    {#each open as o (o.id)}
+      <div class="row">
+        <span class="dot on"></span>
+        <b class="mono small">{o.idn}</b>
+        <span class="faint small">{o.transport}{o.profile ? ` · ${profiles.find((p) => p.id === o.profile)?.name ?? o.profile}` : " · no profile"}</span>
+        <span class="spacer"></span>
+        <button class="ghost" onclick={() => adopt(o)} disabled={busy}>Use</button>
+        <button class="ghost" onclick={() => closeOpen(o)} disabled={busy}>Disconnect</button>
+      </div>
+    {:else}
+      <p class="faint small">None open. <button class="ghost small" onclick={() => void refreshOpen()}>Refresh</button></p>
+    {/each}
   {:else}
     <div class="row">
       <span class="dot on"></span>

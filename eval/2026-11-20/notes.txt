@@ -1,0 +1,8 @@
+Machine: GTX 1660 6 GB (Vulkan, llama.cpp b12503 from the engine runtime), 46 GB RAM. Local models ran through AiService::chat with ref engine/<model>, ctx 8192, thinking off, GPU layers fitted by llama.cpp.
+Same prompt text for every model. Local tiers get 10 tool steps, cloud tiers 8; the chat's 6-round limit applies to local tiers.
+Local and Haiku runs use the app's core system prompt; agy (Gemini Flash) gets no system prompt (the CLI has no flag for it).
+Haiku runs through the claude CLI with Read/Glob/Grep/Edit/Write only (no Bash, no app tools such as calc or flash); cost is the CLI's own total_cost_usd.
+Flash runs through agy with --sandbox and only read-only shell commands allowed (grep, rg, cat, ls, head, tail, wc, find); hardware_risk tasks are skipped for it because its terminal tool cannot be switched off.
+6B: no model installed (not downloaded on purpose); every task is recorded as skipped.
+"The model finished without any reply text" is the app's own error: the model ended its turn (often after the tool-round limit) without an answer.
+code-explain-debounce was re-run on every model after its fact check was widened to accept delay(10); the Flash tier was re-run in full after the agy driver started allowing read-only commands, and its denied tasks once more after find was added (the first pass ended with empty answers when agy auto-denied a shell call).

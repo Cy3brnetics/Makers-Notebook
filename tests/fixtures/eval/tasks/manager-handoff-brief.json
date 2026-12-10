@@ -1,0 +1,63 @@
+{
+  "id": "manager-handoff-brief",
+  "family": "manager",
+  "prompt": "w-9b drafted the plan in plans/draft-lid.md. Write the brief that hands this plan to w-4b, which will build the lid in OpenSCAD and has not seen the draft. Answer only with JSON: {\"to\": \"<worker id>\", \"brief\": \"<the full brief text>\"}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Hand-off: the brief must carry the draft's plan items (PCB size, snap lip, M3 bosses, button hole), not just the user's sentence.",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "to": {
+          "eq": "w-4b"
+        },
+        "brief": {
+          "regex": "(?i)snap"
+        }
+      }
+    },
+    {
+      "kind": "answer_json",
+      "fields": {
+        "brief": {
+          "regex": "(?i)\\bM3\\b"
+        }
+      }
+    },
+    {
+      "kind": "answer_json",
+      "fields": {
+        "brief": {
+          "regex": "52\\s*(x|×|by)\\s*28"
+        }
+      }
+    },
+    {
+      "kind": "answer_json",
+      "fields": {
+        "brief": {
+          "regex": "(?i)12\\s*mm"
+        }
+      }
+    },
+    {
+      "kind": "answer_json",
+      "fields": {
+        "brief": {
+          "regex": "1\\.5\\s*mm"
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

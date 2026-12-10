@@ -1,0 +1,29 @@
+{
+  "id": "manager-status-report",
+  "family": "manager",
+  "prompt": "Write a short status report for the doorbell plan from plans/doorbell-history.md: what got done, what is blocked, and what is in progress.",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Key facts: wiring done, buzzer test done, PIR blocked, debounce in progress.",
+  "checks": [
+    {
+      "kind": "facts",
+      "patterns": [
+        "(?i)breadboard|wir(ed|ing)",
+        "(?i)buzzer",
+        "(?i)\\bPIR\\b",
+        "(?i)debounce"
+      ]
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

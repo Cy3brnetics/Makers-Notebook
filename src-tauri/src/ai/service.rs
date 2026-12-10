@@ -5,6 +5,7 @@
 //! unconfigured service simply reports "no provider configured".
 
 use super::creds::{self, CredStore, SecretVault};
+use super::{guard, tuning};
 use futures_util::StreamExt;
 use mn_ai::{
     Budget, BudgetLimits, ChatRequest, ContentPart, CredentialConfig, DestinationClass, DiscoveredModel,
@@ -34,6 +35,21 @@ whose info string carries the project-relative path, for example:\n\
 Alternatively put `// file: src/main.cpp` (or `# file: ...`, `<!-- file: ... -->`) as the very first line inside the block. \
 Use one block per file, never elide parts with `...`, and never put paths outside the project. \
 Code blocks without a path are illustrative only and are never applied. The user reviews every change hunk by hunk before anything is written.";
+
+/// The chat's system prompt plus the agent skills it can load (ADR 0026 §8):
+/// names and descriptions only; `read_skill` returns a skill's full text.
+pub fn system_prompt(root: &Path) -> String {
+    let skills = mn_plugins::skills::list(Some(root));
+    if skills.is_empty() {
+        return SYSTEM_PROMPT.to_string();
+    }
+    let mut s = String::from(SYSTEM_PROMPT);
+    s.push_str("\n\nSkills: only when the user's request is one of these topics, call the read_skill tool with its name and follow it. Requests to write or change a project file (code, CAD, notes) are not skills: answer with the file block described above.\n");
+    for k in skills {
+        s.push_str(&format!("- {}: {}\n", k.name, k.description));
+    }
+    s
+}
 
 const MAX_TOOL_ROUNDS: usize = 6;
 
@@ -139,9 +155,14 @@ pub enum ChatEvent {
     Text { delta: String },
     Tool { name: String, status: String, detail: String },
     Failover { from: String, to: String, reason: String },
+    /// The guard changed the reply (`text`: the cleaned reply, which is what
+    /// the thread stores) and/or has notices. Sent just before `done`.
+    Guard { text: Option<String>, notices: Vec<String> },
     Done { attribution: Attribution },
     Cancelled,
     Error { message: String },
+    /// This turn is an agent run (`agents://event` carries its stream too).
+    Agent { run_id: String, agent: String, note: Option<String>, warnings: Vec<String> },
 }
 
 /// Hook for the MCP tool gateway (L2). Approvals for state-changing tools
@@ -150,7 +171,134 @@ pub enum ChatEvent {
 #[async_trait::async_trait]
 pub trait ToolRouter: Send + Sync {
     fn tools(&self) -> Vec<ToolDef>;
+    /// The tool writes, sends or actuates (anything but read-only). Unknown tools count as state-changing.
+    fn state_changing(&self, name: &str) -> bool {
+        let _ = name;
+        true
+    }
     async fn call(&self, name: &str, input: Value) -> Result<String, String>;
+    /// [`Self::call`] with per-call options (forced approval, destination class).
+    async fn call_with(&self, name: &str, input: Value, opts: &ToolCallOpts) -> Result<String, String> {
+        let _ = opts;
+        self.call(name, input).await
+    }
+}
+
+/// Per-call options the chat loop passes to the router.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolCallOpts {
+    /// Ask the user even when the tool would not normally ask (tainted turn).
+    pub force_approval: bool,
+    /// Shown in the approval prompt.
+    pub reason: Option<String>,
+    /// The model is a cloud model: tools drop local-only content.
+    pub cloud: bool,
+    /// The model that made the call (provenance: handlers sign as it).
+    pub actor: Option<crate::provenance::Actor>,
+}
+
+/// BLADE provenance (`provenance.rs`): the chat loop reports finished
+/// replies and blocked calls, and asks who changed the lines in focus.
+pub trait ProvenanceHook: Send + Sync {
+    /// A finished assistant reply, signed by the model that answered.
+    fn chat_reply(&self, actor: &crate::provenance::Actor, thread_id: &str, message_id: &str, text: &str);
+    /// A tool call the guard or the constitution refused before the gateway.
+    fn blocked(&self, actor: &crate::provenance::Actor, tool: &str, args: &Value, why: &str);
+    /// Compact "who changed these lines" text for these files (empty: nothing to say).
+    fn attribution(&self, paths: &[String], budget_chars: usize) -> String;
+}
+
+/// Extra context for the smart pack (wiki snippets, ...). Implemented by the app.
+pub trait ContextHook: Send + Sync {
+    fn extra_items(&self, query: &str, cloud: bool, budget_tokens: usize) -> Vec<ExtraItem>;
+}
+
+/// A second opinion on every model tool call (the assistant's constitution).
+/// The verdict is combined with the guard's: the strictest wins.
+pub trait ToolReviewer: Send + Sync {
+    fn review(&self, name: &str, args: &Value) -> ReviewVerdict;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewVerdict {
+    Allow,
+    /// Run only after the user approves (shown in the approval prompt).
+    Ask(String),
+    /// Never run; the model gets this reason.
+    Refuse(String),
+}
+
+/// One `delegate` tool call from the chat (sub-agents).
+#[derive(Debug, Clone)]
+pub struct DelegateCall {
+    pub thread_id: String,
+    pub from_model: String,
+    pub cloud_parent: bool,
+    pub args: Value,
+    /// The parent's tools (the ceiling for the child).
+    pub parent_tools: Vec<String>,
+    /// The guard asked for the user's approval for this call.
+    pub force_approval: Option<String>,
+}
+
+/// Sub-agents (`mn_workflow::delegate`), implemented by the app.
+#[async_trait::async_trait]
+pub trait DelegateHook: Send + Sync {
+    /// The `delegate` tool for this parent model, or `None` (nothing to delegate to).
+    fn tool_def(&self, from_model: &str, cloud: bool) -> Option<ToolDef>;
+    /// A new chat turn in this thread (per-turn counters).
+    fn begin_turn(&self, thread_id: &str);
+    /// Run (or refuse) the delegation; `Ok` is the folded result for the parent.
+    async fn delegate(&self, call: DelegateCall) -> Result<String, String>;
+}
+
+/// Extra system-prompt parts from the assistant (persona, memory).
+pub trait PromptHook: Send + Sync {
+    /// Text placed before the app's core block. Must be identical for every model.
+    fn core_prefix(&self) -> String;
+    /// Add-on sections (delivery for the model's size class, retrieved memories).
+    fn addons(&self, query: &str, model_name: &str, budget_tokens: usize) -> Vec<(String, String)>;
+    /// Like [`PromptHook::addons`], knowing whether the turn goes to a cloud
+    /// model (the assistant reviews sending its memory there).
+    fn addons_for(&self, query: &str, model_name: &str, budget_tokens: usize, cloud: bool) -> Vec<(String, String)> {
+        let _ = cloud;
+        self.addons(query, model_name, budget_tokens)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExtraItem {
+    /// `wiki:<source>/<page>` or `zim:<archive>/<title>`.
+    pub source: String,
+    pub title: String,
+    pub text: String,
+    /// Never sent to a cloud model (the hook already drops these for cloud).
+    pub local_only: bool,
+    /// Pulled from the web (offline archives): enveloped as untrusted.
+    pub web: bool,
+    pub why: String,
+}
+
+/// The editor's focus, sent with a chat message.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct FocusIn {
+    pub path: String,
+    #[serde(default)]
+    pub cursor_line: Option<usize>,
+    #[serde(default)]
+    pub selection: Option<String>,
+}
+
+/// What [`AiService::context_pack`] needs.
+#[derive(Debug, Clone, Default)]
+pub struct PackRequest {
+    pub query: String,
+    pub focus: Option<FocusIn>,
+    pub open_files: Vec<String>,
+    pub recent_queries: Vec<String>,
+    pub already_sent: Vec<String>,
+    /// The model runs locally (local-only files may go).
+    pub local: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -165,6 +313,12 @@ pub struct ChatInput {
     /// Payload item ids ("item-3") the user blocked in the inspector.
     #[serde(default)]
     pub blocked: Vec<String>,
+    /// The file and cursor the user is looking at (smart context).
+    #[serde(default)]
+    pub focus: Option<FocusIn>,
+    /// Other open editor paths, most recent first (smart context).
+    #[serde(default)]
+    pub open_files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -226,6 +380,17 @@ pub struct AiService {
     /// One-shot requests by slot (`complete`, `commit`, ...): `(serial, token)`.
     oneshots: Mutex<HashMap<String, (u64, CancellationToken)>>,
     tools: Mutex<Option<Arc<dyn ToolRouter>>>,
+    provenance: Mutex<Option<Arc<dyn ProvenanceHook>>>,
+    /// Smart-context scan cache for this project.
+    ctx_engine: mn_context::Engine,
+    /// Canary per thread (stable across turns so the prompt prefix stays cacheable).
+    canaries: Mutex<HashMap<String, String>>,
+    /// Context window of the built-in engine's running model (0 = unknown).
+    engine_ctx: std::sync::atomic::AtomicU32,
+    context_hook: Mutex<Option<Arc<dyn ContextHook>>>,
+    tool_reviewer: Mutex<Option<Arc<dyn ToolReviewer>>>,
+    prompt_hook: Mutex<Option<Arc<dyn PromptHook>>>,
+    delegate_hook: Mutex<Option<Arc<dyn DelegateHook>>>,
 }
 
 #[derive(Default)]
@@ -273,6 +438,14 @@ impl AiService {
             active: Mutex::new(HashMap::new()),
             oneshots: Mutex::new(HashMap::new()),
             tools: Mutex::new(None),
+            provenance: Mutex::new(None),
+            ctx_engine: mn_context::Engine::new(),
+            canaries: Mutex::new(HashMap::new()),
+            engine_ctx: std::sync::atomic::AtomicU32::new(0),
+            context_hook: Mutex::new(None),
+            tool_reviewer: Mutex::new(None),
+            prompt_hook: Mutex::new(None),
+            delegate_hook: Mutex::new(None),
         }))
     }
 
@@ -312,8 +485,161 @@ impl AiService {
         Ok(())
     }
 
+    pub fn set_provenance_hook(&self, h: Option<Arc<dyn ProvenanceHook>>) {
+        *self.provenance.lock().unwrap() = h;
+    }
+
+    /// The identity of `provider`/`model` (the model that answered) for `run`.
+    pub fn actor_for(&self, provider: &str, model: &str, run: Option<String>) -> crate::provenance::Actor {
+        crate::provenance::actor_for_model(self, provider, model, run)
+    }
+
+    /// The provider and model a reference resolves to first (a configured credential).
+    pub fn resolve_ref(&self, model_ref: &str) -> Option<(String, String)> {
+        let g = self.inner.read().unwrap();
+        g.registry
+            .resolve(model_ref)
+            .into_iter()
+            .find(|e| g.cfg.credentials.iter().any(|c| c.provider == e.provider()))
+            .map(|e| (e.provider().to_string(), e.model().to_string()))
+    }
+
     pub fn set_tool_router(&self, r: Option<Arc<dyn ToolRouter>>) {
         *self.tools.lock().unwrap() = r;
+    }
+
+    pub fn set_context_hook(&self, h: Option<Arc<dyn ContextHook>>) {
+        *self.context_hook.lock().unwrap() = h;
+    }
+
+    pub fn set_tool_reviewer(&self, r: Option<Arc<dyn ToolReviewer>>) {
+        *self.tool_reviewer.lock().unwrap() = r;
+    }
+
+    pub fn set_prompt_hook(&self, h: Option<Arc<dyn PromptHook>>) {
+        *self.prompt_hook.lock().unwrap() = h;
+    }
+
+    pub fn set_delegate_hook(&self, h: Option<Arc<dyn DelegateHook>>) {
+        *self.delegate_hook.lock().unwrap() = h;
+    }
+
+    /// Store a finished exchange that did not go through the pool (an agent
+    /// run): the user's message and the attributed reply. Both are guarded:
+    /// the reply as an outbound text.
+    pub fn append_exchange(&self, thread_id: &str, model_ref: &str, user_text: &str, reply: &str, error: Option<String>, attribution: Option<Attribution>) {
+        let settings = guard::load_settings(&self.root);
+        let cx = mn_guard::TurnState::new();
+        let out = mn_guard::outbound_text(reply, &cx, &settings);
+        let mut t = self.threads.lock().unwrap();
+        self.sync_threads(&mut t);
+        let th = t.map.entry(thread_id.to_string()).or_insert_with(|| Thread {
+            id: thread_id.to_string(),
+            title: policy_title(user_text),
+            model_ref: model_ref.to_string(),
+            project: self.project_key(),
+            created_ms: now_ms(),
+            updated_ms: now_ms(),
+            messages: vec![],
+            record_id: None,
+        });
+        let local_items = th.messages.last().map(|m| m.local_items.clone()).unwrap_or_default();
+        th.messages.push(StoredMessage { id: new_id("m"), role: "user".into(), text: user_text.to_string(), wire: None, ts_ms: now_ms(), attribution: None, context: vec![], notices: vec![], local_items: local_items.clone(), cancelled: false, error: None });
+        th.messages.push(StoredMessage {
+            id: new_id("m"),
+            role: "assistant".into(),
+            text: out.text,
+            wire: None,
+            ts_ms: now_ms(),
+            attribution,
+            context: vec![],
+            notices: guard::notices(&out.findings.into_iter().map(|finding| guard::Noted { finding, source: "agent reply".into() }).collect::<Vec<_>>()),
+            local_items,
+            cancelled: false,
+            error,
+        });
+        th.updated_ms = now_ms();
+        let mut copy = th.clone();
+        self.persist(&mut copy);
+        th.record_id = copy.record_id;
+    }
+
+    /// Local-only items seen in a thread so far (it may not go to the cloud).
+    pub fn thread_local_items(&self, thread_id: &str) -> Vec<String> {
+        self.thread_get(thread_id).map(|t| t.messages.iter().flat_map(|m| m.local_items.clone()).collect()).unwrap_or_default()
+    }
+
+    /// Context window of the engine's running model (from the engine settings).
+    pub fn set_engine_ctx(&self, ctx: Option<u32>) {
+        self.engine_ctx.store(ctx.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Forget cached scan data for a changed path (`None`: everything).
+    pub fn invalidate_context(&self, rel: Option<&str>) {
+        self.ctx_engine.invalidate(rel);
+    }
+
+    /// Context window for a model reference: the engine's setting for
+    /// `engine/...`, else the configured default (8192).
+    pub fn window_for(&self, model_ref: &str, local: &tuning::LocalSettings) -> u32 {
+        let e = self.engine_ctx.load(std::sync::atomic::Ordering::Relaxed);
+        if model_ref.starts_with("engine/") && e > 0 {
+            e
+        } else {
+            local.default_ctx.max(2048)
+        }
+    }
+
+    fn canary_for(&self, thread_id: &str) -> String {
+        self.canaries.lock().unwrap().entry(thread_id.to_string()).or_insert_with(mn_guard::canary).clone()
+    }
+
+    #[cfg(test)]
+    pub fn seed_canary(&self, thread_id: &str, token: &str) {
+        self.canaries.lock().unwrap().insert(thread_id.to_string(), token.to_string());
+    }
+
+    /// Plan the smart context for one turn: the `mn-context` pack plus extra
+    /// items from the context hook (wiki), every item through the guard as
+    /// project content (web items as untrusted). Returns the pack and the
+    /// local-only sources it contains.
+    #[allow(clippy::too_many_arguments)] // the turn's guard state travels with the call
+    pub fn context_pack(&self, r: &PackRequest, policy: &Policy, budget: &mn_context::Budget, cloud: bool, cx: &mut mn_guard::TurnState, settings: &mn_guard::Settings, found: &mut Vec<guard::Noted>) -> (mn_context::Pack, Vec<String>) {
+        let hook = self.context_hook.lock().unwrap().clone();
+        let extra_budget = (budget.available() as usize) * 15 / 100;
+        let extras: Vec<ExtraItem> = hook
+            .map(|h| h.extra_items(&r.query, cloud, extra_budget))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| !(cloud && e.local_only))
+            .collect();
+        let extra_tokens: u32 = extras.iter().map(|e| mn_privacy::estimate_tokens(&e.text) + 12).sum();
+        let mut inputs = mn_context::Inputs::new(&self.root, &r.query);
+        inputs.focused = r.focus.clone().map(|f| mn_context::Focus { path: f.path, cursor_line: f.cursor_line, selection: f.selection, unsaved_text: None });
+        inputs.open_files = r.open_files.clone();
+        inputs.recent_queries = r.recent_queries.clone();
+        inputs.already_sent = r.already_sent.clone();
+        inputs.local_destination = r.local && !cloud;
+        let mut pack = self.ctx_engine.plan(&inputs, policy, &budget.reserving(extra_tokens));
+        let mut local_only = Vec::new();
+        for it in pack.items.iter_mut() {
+            let src = mn_guard::Source::ProjectFile { path: it.source.clone() };
+            it.text = guard::inbound(&it.text, &src, cx, settings, found);
+            if policy.is_local_only(&it.source) {
+                local_only.push(it.source.clone());
+            }
+        }
+        for e in extras {
+            let src = if e.web { mn_guard::Source::WebPage { url: e.source.clone() } } else { mn_guard::Source::ProjectFile { path: e.source.clone() } };
+            let text = guard::inbound(&e.text, &src, cx, settings, found);
+            let tokens = mn_privacy::estimate_tokens(&text) + 12;
+            if e.local_only {
+                local_only.push(e.source.clone());
+            }
+            pack.total_tokens += tokens;
+            pack.items.push(mn_context::Item { kind: mn_context::Kind::Notes, source: e.source, title: e.title, text, tokens, raw_tokens: tokens, score: 0.0, why: e.why });
+        }
+        (pack, local_only)
     }
 
     pub fn configured(&self) -> bool {
@@ -365,7 +691,7 @@ impl AiService {
         }
         cfg.providers.push(pc.clone());
         // Keyless local endpoints get their credential immediately.
-        if !p.needs_key && pc.class() == DestinationClass::Local {
+        if !p.needs_key && pc.class() == DestinationClass::Local && id != "engine" {
             cfg.credentials.push(CredentialConfig { id: id.clone(), provider: id, secret_ref: None, priority: 100, limits: BudgetLimits::default() });
         }
         self.write_pool(&cfg)
@@ -397,21 +723,179 @@ impl AiService {
             return Err("cloud providers need an API key".into());
         }
         let secret_ref = match &key {
+            Some(k) if k == "engine:session" => Some("engine:session".to_string()),
+            Some(k) if k.starts_with("cluster:") || k.starts_with("mem:") => Some(k.clone()),
             Some(k) => {
                 creds::validate_api_key(k)?;
                 self.creds.set(id, k)?;
                 Some(format!("vault:{id}"))
             }
+            None if id == "engine-session" || provider == "engine" => Some("engine:session".to_string()),
             None => None,
         };
         cfg.credentials.push(CredentialConfig { id: id.into(), provider: provider.into(), secret_ref, priority, limits: BudgetLimits::default() });
         self.write_pool(&cfg)
     }
 
+    /// Ensure the built-in `engine` provider (`openai_compat`), its `engine-session`
+    /// credential (`engine:session`), and the running model's alias (`engine/<model_id>`)
+    /// are registered in this project's AI pool (ADR 0024 §7).
+    pub fn ensure_engine(&self, base_url: &str, model_id: &str) -> Result<(), String> {
+        let cfg = self.config();
+        let needs_provider = match cfg.providers.iter().find(|p| p.id == "engine") {
+            Some(p)
+                if p.resolved_base_url() == base_url.trim_end_matches('/')
+                    && p.kind == mn_ai::ProviderKind::OpenaiCompat =>
+            {
+                false
+            }
+            Some(_) => {
+                self.provider_remove("engine")?;
+                true
+            }
+            None => true,
+        };
+        if needs_provider {
+            self.provider_add("engine", Some("engine".into()), Some(base_url.to_string()))?;
+        }
+        let cfg = self.config();
+        let has_cred = cfg.credentials.iter().any(|c| {
+            c.id == "engine-session"
+                && c.provider == "engine"
+                && c.secret_ref.as_deref() == Some("engine:session")
+        });
+        if !has_cred {
+            if cfg.credentials.iter().any(|c| c.id == "engine-session") {
+                let _ = self.credential_remove("engine-session");
+            }
+            self.credential_add("engine", "engine-session", Some("engine:session".into()), 100)?;
+        }
+        let full_id = format!("engine/{model_id}");
+        if !self.models().iter().any(|m| m.id == full_id) {
+            self.note_discovered(
+                "engine",
+                vec![DiscoveredModel {
+                    id: model_id.to_string(),
+                    display_name: None,
+                }],
+            );
+        }
+        Ok(())
+    }
+
+    /// Ensure a cluster node's provider `node-<node_id>` (`openai_compat`), its
+    /// credential (`cluster:<node_id>`, priority 50 ahead of the local engine),
+    /// and its running model (`node-<node_id>/<model_id>`) are registered in this
+    /// project's AI pool (ADR 0025 §6).
+    pub fn ensure_cluster_node(
+        &self,
+        node_id: &str,
+        base_url: &str,
+        model_id: &str,
+    ) -> Result<(), String> {
+        let provider_id = format!("node-{node_id}");
+        let cred_id = format!("node-{node_id}");
+        let secret_ref = format!("cluster:{node_id}");
+        let cfg = self.config();
+        let needs_provider = match cfg.providers.iter().find(|p| p.id == provider_id) {
+            Some(p)
+                if p.resolved_base_url() == base_url.trim_end_matches('/')
+                    && p.kind == mn_ai::ProviderKind::OpenaiCompat =>
+            {
+                false
+            }
+            Some(_) => {
+                self.provider_remove(&provider_id)?;
+                true
+            }
+            None => true,
+        };
+        if needs_provider {
+            self.provider_add(
+                "engine",
+                Some(provider_id.clone()),
+                Some(base_url.to_string()),
+            )?;
+        }
+        let cfg = self.config();
+        let has_cred = cfg.credentials.iter().any(|c| {
+            c.id == cred_id
+                && c.provider == provider_id
+                && c.secret_ref.as_deref() == Some(secret_ref.as_str())
+        });
+        if !has_cred {
+            if cfg.credentials.iter().any(|c| c.id == cred_id) {
+                let _ = self.credential_remove(&cred_id);
+            }
+            self.credential_add(&provider_id, &cred_id, Some(secret_ref), 50)?;
+        }
+        let full_id = format!("{provider_id}/{model_id}");
+        if !self.models().iter().any(|m| m.id == full_id) {
+            self.note_discovered(
+                &provider_id,
+                vec![DiscoveredModel {
+                    id: model_id.to_string(),
+                    display_name: None,
+                }],
+            );
+        }
+        Ok(())
+    }
+
+    /// Register a spawned worker as an `openai_compat` provider whose bearer
+    /// token is held in memory only (`mem:<id>` secret reference). The model
+    /// shows as `<provider_id>/<model_id>`.
+    pub fn ensure_worker(&self, provider_id: &str, base_url: &str, model_id: &str, secret_ref: &str) -> Result<(), String> {
+        if !secret_ref.starts_with("mem:") {
+            return Err("worker credentials must be memory-only (mem:...)".into());
+        }
+        let cfg = self.config();
+        let needs_provider = match cfg.providers.iter().find(|p| p.id == provider_id) {
+            Some(p) if p.resolved_base_url() == base_url.trim_end_matches('/') && p.kind == mn_ai::ProviderKind::OpenaiCompat => false,
+            Some(_) => {
+                self.provider_remove(provider_id)?;
+                true
+            }
+            None => true,
+        };
+        if needs_provider {
+            self.provider_add("engine", Some(provider_id.to_string()), Some(base_url.to_string()))?;
+        }
+        let cfg = self.config();
+        if !cfg.credentials.iter().any(|c| c.id == provider_id && c.provider == provider_id && c.secret_ref.as_deref() == Some(secret_ref)) {
+            if cfg.credentials.iter().any(|c| c.id == provider_id) {
+                let _ = self.credential_remove(provider_id);
+            }
+            self.credential_add(provider_id, provider_id, Some(secret_ref.to_string()), 40)?;
+        }
+        let full_id = format!("{provider_id}/{model_id}");
+        if !self.models().iter().any(|m| m.id == full_id) {
+            self.note_discovered(provider_id, vec![DiscoveredModel { id: model_id.to_string(), display_name: None }]);
+        }
+        Ok(())
+    }
+
+    /// Remove a provider registered by [`Self::ensure_worker`].
+    pub fn remove_worker(&self, provider_id: &str) -> Result<(), String> {
+        if self.config().providers.iter().any(|p| p.id == provider_id) {
+            self.provider_remove(provider_id)?;
+        }
+        Ok(())
+    }
+
+    /// Remove a cluster node's provider (`node-<node_id>`) and credential from the AI pool.
+    pub fn remove_cluster_node(&self, node_id: &str) -> Result<(), String> {
+        let provider_id = format!("node-{node_id}");
+        if self.config().providers.iter().any(|p| p.id == provider_id) {
+            self.provider_remove(&provider_id)?;
+        }
+        Ok(())
+    }
+
     /// Returns whether a stored key was also deleted (not possible while the vault is locked).
     pub fn credential_remove(&self, id: &str) -> Result<bool, String> {
         let mut cfg = self.config();
-        let had_ref = cfg.credentials.iter().any(|c| c.id == id && c.secret_ref.is_some());
+        let had_ref = cfg.credentials.iter().any(|c| c.id == id && c.secret_ref.as_deref().is_some_and(|r| r.starts_with("vault:")));
         cfg.credentials.retain(|c| c.id != id);
         cfg.fallback.retain(|f| f.credential != id);
         let key_removed = had_ref && self.creds.remove(id).unwrap_or(false);
@@ -659,8 +1143,19 @@ impl AiService {
         g.cfg.providers.iter().find(|p| p.id == provider).map_or(DestinationClass::Cloud, |p| p.class())
     }
 
+    /// `(kind, base URL, local)` of a configured provider (agent identities).
+    pub fn provider_info(&self, provider: &str) -> Option<(mn_ai::ProviderKind, String, bool)> {
+        let g = self.inner.read().unwrap();
+        g.cfg.providers.iter().find(|p| p.id == provider).map(|p| (p.kind, p.resolved_base_url(), p.class() == DestinationClass::Local))
+    }
+
     /// Run one chat turn. `Err` = refused before any provider was contacted.
     /// Stream failures arrive as [`ChatEvent::Error`] and return `Ok`.
+    ///
+    /// Every piece of text headed for the model goes through `mn-guard`
+    /// (user prompt, context items, history, smart context, tool results);
+    /// every tool call is checked before it runs; the reply is checked
+    /// before it is stored.
     pub async fn chat(
         self: &Arc<Self>,
         input: ChatInput,
@@ -717,25 +1212,94 @@ impl AiService {
             _ => DestinationClass::Local,
         };
         let dest = if dest_class == DestinationClass::Cloud { Destination::Cloud } else { Destination::Local };
+        let cloud = dest_class == DestinationClass::Cloud;
 
-        // 2. Wire text: masked context + masked prompt.
+        // 2. Guard: one turn state, the thread's canary, settings.
+        let settings = guard::load_settings(&self.root);
+        let local_cfg = tuning::load_local(&self.root);
+        let engine_model = !cloud && tuning::is_engine_ref(&input.model_ref);
+        let canary = self.canary_for(&input.thread_id);
+        let mut cx = mn_guard::TurnState::new();
+        cx.set_canary(&canary);
+        let mut found: Vec<guard::Noted> = Vec::new();
+
+        // 3. Wire text: smart context, masked + guarded context, masked + guarded prompt.
         let mut ctx = payload.clone();
         let prompt_item = ctx.items.split_off(n_ctx);
+        for it in ctx.items.iter_mut().filter(|i| i.blocked.is_none()) {
+            let src = guard::source_for_item(it.kind, it.source.as_deref(), &it.id);
+            it.content = guard::inbound(&it.content, &src, &mut cx, &settings, &mut found);
+        }
         let rendered = ctx.render_for(dest).map_err(|e| e.to_string())?;
         let masked_prompt = prompt_item.first().map(|i| i.content.clone()).unwrap_or_default();
-        let wire = if rendered.trim().is_empty() { masked_prompt.clone() } else { format!("{rendered}\n{masked_prompt}") };
-        let labels: Vec<ContextLabel> = payload.items[..n_ctx]
+        let masked_prompt = guard::inbound(&masked_prompt, &mn_guard::Source::User, &mut cx, &settings, &mut found);
+        let mut labels: Vec<ContextLabel> = payload.items[..n_ctx]
             .iter()
             .filter(|i| i.blocked.is_none())
             .map(|i| ContextLabel { id: i.id.clone(), kind: format!("{:?}", i.kind).to_lowercase(), source: i.source.clone(), tokens: i.tokens_estimate, redactions: i.findings.len() })
             .collect();
-        let local_items: Vec<String> = payload.items[..n_ctx]
+        let mut local_items: Vec<String> = payload.items[..n_ctx]
             .iter()
             .filter(|i| i.blocked.is_none() && i.local_only)
             .map(|i| i.source.clone().unwrap_or_else(|| i.id.clone()))
             .collect();
 
-        // 3. Thread bookkeeping (user message is stored before streaming so a cancel keeps it).
+        let window = if engine_model { self.window_for(&input.model_ref, &local_cfg) } else { 32_768 };
+        let budget = mn_context::Budget::for_window(window);
+        let mut pack_text = String::new();
+        if engine_model || (cloud && local_cfg.smart_context_cloud) {
+            let recent: Vec<String> = thread_pre.as_ref().map(|t| t.messages.iter().filter(|m| m.role == "user").map(|m| m.text.clone()).collect()).unwrap_or_default();
+            let history_est: u32 = thread_pre.as_ref().map(|t| t.messages.iter().map(|m| mn_privacy::estimate_tokens(m.wire.as_deref().unwrap_or(&m.text))).sum()).unwrap_or(0);
+            let reserve = mn_privacy::estimate_tokens(&masked_prompt) + mn_privacy::estimate_tokens(&rendered) + history_est.min(budget.history_tokens());
+            let req = PackRequest {
+                query: masked_prompt.clone(),
+                focus: input.focus.clone(),
+                open_files: input.open_files.clone(),
+                recent_queries: recent,
+                already_sent: input.context_items.iter().filter_map(|i| i.path.clone()).collect(),
+                local: !cloud,
+            };
+            let (pack, pack_local) = self.context_pack(&req, policy, &budget.reserving(reserve), cloud, &mut cx, &settings, &mut found);
+            labels.extend(pack.items.iter().enumerate().map(|(i, it)| ContextLabel {
+                id: format!("smart-{i}"),
+                kind: format!("smart:{:?}", it.kind).to_lowercase(),
+                source: Some(it.source.clone()),
+                tokens: it.tokens,
+                redactions: 0,
+            }));
+            for s in pack_local {
+                if !local_items.contains(&s) {
+                    local_items.push(s);
+                }
+            }
+            pack_text = pack.render();
+        }
+        // Who changed the lines in focus (signed provenance): paths and agent
+        // names only, never content; local-only files are left out for cloud.
+        let mut who_text = String::new();
+        if let Some(h) = self.provenance.lock().unwrap().clone() {
+            let mut paths: Vec<String> = Vec::new();
+            for p in input.focus.iter().map(|f| f.path.clone()).chain(input.open_files.iter().cloned()) {
+                if paths.len() >= 3 || p.trim().is_empty() || paths.contains(&p) {
+                    continue;
+                }
+                if !policy.verdict(&self.root, &p).allowed || (cloud && policy.is_local_only(&p)) {
+                    continue;
+                }
+                paths.push(p);
+            }
+            if !paths.is_empty() {
+                let who = h.attribution(&paths, if engine_model { 600 } else { 1500 });
+                if !who.trim().is_empty() {
+                    let who = guard::inbound(&who, &mn_guard::Source::ProjectFile { path: "provenance".into() }, &mut cx, &settings, &mut found);
+                    labels.push(ContextLabel { id: "smart-provenance".into(), kind: "smart:provenance".into(), source: Some(paths.join(", ")), tokens: mn_privacy::estimate_tokens(&who), redactions: 0 });
+                    who_text = format!("## Who changed these lines (signed provenance)\n{who}");
+                }
+            }
+        }
+        let wire = [pack_text.as_str(), who_text.as_str(), rendered.as_str(), masked_prompt.as_str()].iter().filter(|s| !s.trim().is_empty()).copied().collect::<Vec<_>>().join("\n");
+
+        // 4. Thread bookkeeping (user message is stored before streaming so a cancel keeps it).
         let cancel = CancellationToken::new();
         {
             let mut a = self.active.lock().unwrap();
@@ -744,29 +1308,35 @@ impl AiService {
             }
             a.insert(input.thread_id.clone(), cancel.clone());
         }
-        let result = self.run_turn(&pool, input, policy_title(&prompt), wire, prompt, labels, local_items, notices, dest_class, cancel, emit).await;
+        let turn = Turn {
+            title: policy_title(&prompt),
+            input,
+            wire,
+            prompt,
+            query: masked_prompt,
+            labels,
+            local_items,
+            notices,
+            dest_class,
+            cancel,
+            cx,
+            settings,
+            found,
+            engine_model,
+            budget,
+            local_cfg,
+        };
+        let result = self.run_turn(&pool, turn, emit).await;
         self.active.lock().unwrap().remove(&result.0);
         result.1
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn run_turn(
-        self: &Arc<Self>,
-        pool: &Arc<Pool>,
-        input: ChatInput,
-        title: String,
-        wire: String,
-        prompt: String,
-        labels: Vec<ContextLabel>,
-        local_items: Vec<String>,
-        notices: Vec<String>,
-        dest_class: DestinationClass,
-        cancel: CancellationToken,
-        emit: &(dyn Fn(ChatEvent) + Send + Sync),
-    ) -> (String, Result<(), String>) {
+    async fn run_turn(self: &Arc<Self>, pool: &Arc<Pool>, turn: Turn, emit: &(dyn Fn(ChatEvent) + Send + Sync)) -> (String, Result<(), String>) {
+        let Turn { input, title, wire, prompt, query, labels, local_items, notices, dest_class, cancel, mut cx, settings, mut found, engine_model, budget, local_cfg } = turn;
+        let cloud = dest_class == DestinationClass::Cloud;
         let tid = input.thread_id.clone();
         let user_id = new_id("m");
-        let history: Vec<Message> = {
+        let stored_history: Vec<(bool, String)> = {
             let mut t = self.threads.lock().unwrap();
             self.sync_threads(&mut t);
             let th = t.map.entry(tid.clone()).or_insert_with(|| Thread {
@@ -783,7 +1353,7 @@ impl AiService {
                 .messages
                 .iter()
                 .filter(|m| !m.text.is_empty() && m.error.is_none())
-                .map(|m| if m.role == "user" { Message::user(m.wire.clone().unwrap_or_else(|| m.text.clone())) } else { Message::assistant(m.text.clone()) })
+                .map(|m| (m.role == "user", if m.role == "user" { m.wire.clone().unwrap_or_else(|| m.text.clone()) } else { m.text.clone() }))
                 .collect();
             th.model_ref = input.model_ref.clone();
             th.messages.push(StoredMessage {
@@ -807,25 +1377,103 @@ impl AiService {
         };
         emit(ChatEvent::Accepted { message_id: user_id, dest_class: class_str(dest_class).into(), context: labels, notices: notices.clone() });
 
-        let mut messages = history;
-        messages.push(Message::user(wire));
+        // History: guarded again as history (cleans anything stored before the guard existed);
+        // compacted for local models.
+        let mut history: Vec<(bool, String)> = stored_history
+            .into_iter()
+            .map(|(u, t)| (u, guard::inbound(&t, &mn_guard::Source::History, &mut cx, &settings, &mut found)))
+            .collect();
+        if engine_model {
+            let hm: Vec<mn_context::HistMsg> = history
+                .iter()
+                .map(|(u, t)| mn_context::HistMsg { role: if *u { mn_context::Role::User } else { mn_context::Role::Assistant }, text: t.clone(), pinned: false })
+                .collect();
+            history = mn_context::compact_history(&hm, budget.history_tokens()).into_iter().map(|m| (m.role == mn_context::Role::User, m.text)).collect();
+        }
+        let mut messages: Vec<Message> = history.into_iter().map(|(u, t)| if u { Message::user(t) } else { Message::assistant(t) }).collect();
+
+        // Tools, system prompt, sampling.
         let router = self.tools.lock().unwrap().clone();
-        let tool_defs = router.as_ref().map(|r| r.tools()).unwrap_or_default();
+        let all_tools = router.as_ref().map(|r| r.tools()).unwrap_or_default();
+        let model_label = tuning::model_name(&input.model_ref).to_string();
+        let profile = mn_tune::profile::profile_for(&model_label, None);
+        let intent = mn_context::classify(&query, None);
+        let mut tool_defs = all_tools.clone();
+        if engine_model && !tool_defs.is_empty() {
+            let advice = mn_tune::scorecard::Scorecard::open(tuning::scorecard_path(&self.root)).map(|s| s.advice(&model_label)).unwrap_or_default();
+            let r = router.clone();
+            let sc = move |n: &str| r.as_ref().is_none_or(|r| r.state_changing(n));
+            tool_defs = tuning::narrow_tools(&query, intent, tool_defs, &budget, &advice.hide_tools, &sc);
+            // Small local models degrade past their tool-count hint; the list is ranked, so keep the head.
+            tool_defs = profile.fit_tools(tool_defs, |_| false);
+        }
+        let delegate = self.delegate_hook.lock().unwrap().clone();
+        if let Some(d) = &delegate {
+            d.begin_turn(&tid);
+            if let Some(def) = d.tool_def(&input.model_ref, cloud) {
+                tool_defs.retain(|t| t.name != def.name);
+                tool_defs.push(def);
+            }
+        }
+        let grammar_on = engine_model && local_cfg.structured_tools && !tool_defs.is_empty();
+        let mut addons = Vec::new();
+        if engine_model {
+            addons.push(tuning::data_handling_addon());
+        }
+        let mut grammar: Option<String> = None;
+        if grammar_on {
+            let (addon, g) = tuning::grammar_mode(&tool_defs, profile.tool_style);
+            addons.push(addon);
+            grammar = Some(g);
+        }
+        let hook = self.prompt_hook.lock().unwrap().clone();
+        let mut core = tuning::core_system(&system_prompt(&self.root));
+        if let Some(h) = &hook {
+            let pre = h.core_prefix();
+            if !pre.trim().is_empty() {
+                core = format!("{}\n\n{core}", pre.trim_end());
+            }
+            let mut hook_addons: Vec<tuning::AddOn> = h
+                .addons_for(&query, &model_label, (budget.available() as usize) / 20, cloud)
+                .into_iter()
+                .map(|(title, text)| tuning::AddOn { title, text })
+                .collect();
+            hook_addons.append(&mut addons);
+            addons = hook_addons;
+        }
+        let system = tuning::compose_system(&core, &addons, &mn_guard::canary_line(&canary_of(&cx)));
+        let extra = engine_model.then(|| tuning::extra_body(&profile, grammar.as_deref()));
+        // Few-shot examples for local models: in the final user message only (never stored).
+        let mut final_user = wire.clone();
+        if engine_model && local_cfg.fewshot && !tool_defs.is_empty() {
+            if let Ok(store) = mn_tune::fewshot::ExampleStore::open(tuning::fewshot_path(&self.root), 256 * 1024) {
+                let offered: Vec<&str> = tool_defs.iter().map(|t| t.name.as_str()).collect();
+                let ex = store.pick(&query, &offered, 2, 300);
+                if !ex.is_empty() {
+                    final_user = format!("Examples of earlier tool use:\n{}\n\n{wire}", mn_tune::fewshot::render(&ex, profile.tool_style));
+                }
+            }
+        }
+        messages.push(Message::user(final_user));
 
         let started = Instant::now();
         let mut first_token: Option<Instant> = None;
         let mut text = String::new();
+        let mut streamed = String::new();
         let mut notes: Vec<String> = notices;
         let mut info: Option<(String, String, String)> = None;
         let (mut tin, mut tout) = (0u64, 0u64);
         let mut outcome: Result<(), String> = Ok(());
         let mut cancelled = false;
+        let mut scores: Vec<(String, mn_tune::scorecard::Outcome)> = Vec::new();
+        let mut good_calls: Vec<(String, Value)> = Vec::new();
 
         'rounds: for _ in 0..MAX_TOOL_ROUNDS {
             let mut req = ChatRequest::new(input.model_ref.clone(), dest_class);
-            req.system = Some(SYSTEM_PROMPT.into());
+            req.system = Some(system.clone());
             req.messages = messages.clone();
-            req.tools = tool_defs.clone();
+            req.tools = if grammar_on { Vec::new() } else { tool_defs.clone() };
+            req.extra = extra.clone();
             let mut stream = match pool.chat(req, cancel.clone()).await {
                 Ok(s) => s,
                 Err(e) => {
@@ -847,6 +1495,7 @@ impl AiService {
                     StreamEvent::TextDelta { text: d } => {
                         first_token.get_or_insert_with(Instant::now);
                         round_text.push_str(&d);
+                        streamed.push_str(&d);
                         emit(ChatEvent::Text { delta: d });
                     }
                     StreamEvent::ToolCallDelta { index, id, name, arguments_delta } => {
@@ -882,36 +1531,118 @@ impl AiService {
                     }
                 }
             }
-            text.push_str(&round_text);
             tin += r_in;
             tout += if r_out > 0 { r_out } else { round_text.chars().count() as u64 / 4 };
+            // Grammar mode: the calls come back as text.
+            let raw_round = round_text.clone();
+            let mut repaired: HashMap<u32, bool> = HashMap::new();
+            if grammar_on {
+                let (visible, parsed) = tuning::parse_text_calls(&round_text, profile.tool_style, &tool_defs);
+                for (i, c) in parsed.into_iter().enumerate() {
+                    repaired.insert(i as u32, c.repaired);
+                    calls.insert(i as u32, (format!("call-{i}"), c.name, c.args.to_string()));
+                }
+                round_text = visible;
+            }
+            text.push_str(&round_text);
             if calls.is_empty() || router.is_none() {
                 break;
             }
-            // Tool round trip through the gateway (approvals happen there).
+            // Tool round trip: guard check, then the gateway (approvals happen there).
             let router = router.as_ref().expect("checked");
             let mut parts = Vec::new();
             let mut results = Vec::new();
+            let mut text_results = Vec::new();
             if !round_text.is_empty() {
                 parts.push(ContentPart::Text { text: round_text });
             }
-            for (_, (id, name, args)) in calls {
+            for (idx, (id, name, args)) in calls {
                 let input_json: Value = serde_json::from_str(if args.trim().is_empty() { "{}" } else { &args }).unwrap_or(Value::Null);
                 parts.push(ContentPart::ToolUse { id: id.clone(), name: name.clone(), input: input_json.clone() });
                 emit(ChatEvent::Tool { name: name.clone(), status: "calling".into(), detail: String::new() });
-                let (content, is_error) = match router.call(&name, input_json).await {
-                    Ok(s) => (s, false),
-                    Err(e) => (e, true),
+                let offered = tool_defs.iter().any(|t| t.name == name);
+                let is_delegate = name == "delegate" && delegate.is_some();
+                let call = mn_guard::ToolCall { name: &name, args: &input_json, state_changing: is_delegate || router.state_changing(&name) };
+                let (mut verdict, vf) = mn_guard::check_tool_call(&call, &mut cx, &settings);
+                found.extend(vf.into_iter().map(|finding| guard::Noted { finding, source: format!("tool call {name}") }));
+                // The assistant's constitution reviews the call too; the strictest verdict wins.
+                // (A delegation is reviewed as an agent spawn by the delegate hook.)
+                let reviewer = self.tool_reviewer.lock().unwrap().clone().filter(|_| !is_delegate);
+                if let (Some(r), false) = (reviewer, matches!(verdict, mn_guard::Verdict::Deny { .. })) {
+                    verdict = combine_verdicts(verdict, r.review(&name, &input_json));
+                }
+                // Who made this call (the model that answered this round).
+                let actor = {
+                    let (p, m) = match &info {
+                        Some((p, _, m)) => (p.clone(), m.clone()),
+                        None => input.model_ref.split_once('/').map(|(p, m)| (p.to_string(), m.to_string())).unwrap_or_default(),
+                    };
+                    self.actor_for(&p, &m, Some(format!("chat:{tid}")))
                 };
+                let prov = self.provenance.lock().unwrap().clone();
+                if let (Some(h), mn_guard::Verdict::Deny { reason }) = (&prov, &verdict) {
+                    if !is_delegate {
+                        h.blocked(&actor, &name, &input_json, reason);
+                    }
+                }
+                let res = if let (true, Some(d)) = (is_delegate, &delegate) {
+                    match verdict {
+                        mn_guard::Verdict::Deny { reason } => Err(format!("Blocked by the guard: {reason}. The call was not run; tell the user what you wanted to do and why.")),
+                        v => {
+                            let force_approval = match v {
+                                mn_guard::Verdict::RequireApproval { reason } => Some(reason),
+                                _ => None,
+                            };
+                            let parent_tools = tool_defs.iter().map(|t| t.name.clone()).filter(|n| n != "delegate").collect();
+                            d.delegate(DelegateCall { thread_id: tid.clone(), from_model: input.model_ref.clone(), cloud_parent: cloud, args: input_json.clone(), parent_tools, force_approval }).await
+                        }
+                    }
+                } else {
+                    match verdict {
+                    mn_guard::Verdict::Deny { reason } => Err(format!("Blocked by the guard: {reason}. The call was not run; tell the user what you wanted to do and why.")),
+                    mn_guard::Verdict::RequireApproval { reason } => {
+                        router.call_with(&name, input_json.clone(), &ToolCallOpts { force_approval: true, reason: Some(reason), cloud, actor: Some(actor.clone()) }).await
+                    }
+                    mn_guard::Verdict::Allow => router.call_with(&name, input_json.clone(), &ToolCallOpts { force_approval: false, reason: None, cloud, actor: Some(actor.clone()) }).await,
+                    }
+                };
+                scores.push((name.clone(), tuning::outcome_of(&res, offered, repaired.get(&idx).copied().unwrap_or(false))));
+                let (content, is_error) = match &res {
+                    Ok(s) => {
+                        good_calls.push((name.clone(), input_json.clone()));
+                        (s.clone(), false)
+                    }
+                    Err(e) => (e.clone(), true),
+                };
+                let g = guard::guard_tool_result(&name, &input_json, &content, &mut cx, &settings);
+                found.extend(g.findings);
+                let content = g.text;
                 emit(ChatEvent::Tool { name: name.clone(), status: if is_error { "error" } else { "ok" }.into(), detail: content.chars().take(200).collect() });
+                text_results.push(format!("[{name}{}]\n{content}", if is_error { " error" } else { "" }));
                 results.push(ContentPart::ToolResult { tool_use_id: id, content, is_error });
             }
-            messages.push(Message { role: Role::Assistant, content: parts });
-            messages.push(Message { role: Role::User, content: results });
+            if grammar_on {
+                messages.push(Message::assistant(raw_round));
+                messages.push(Message::user(format!("Tool results:\n{}", text_results.join("\n\n"))));
+            } else {
+                messages.push(Message { role: Role::Assistant, content: parts });
+                messages.push(Message { role: Role::User, content: results });
+            }
             if stop != StopReason::ToolUse && stop != StopReason::EndTurn {
                 break;
             }
         }
+
+        // Outbound guard on the whole reply.
+        let out = mn_guard::outbound_text(&text, &cx, &settings);
+        found.extend(out.findings.into_iter().map(|finding| guard::Noted { finding, source: "reply".into() }));
+        let text = out.text;
+        let guard_notes = guard::notices(&found);
+        guard::append_log(&self.root, &tid, &found, now_ms());
+        if text != streamed || !guard_notes.is_empty() {
+            emit(ChatEvent::Guard { text: (text != streamed).then(|| text.clone()), notices: guard_notes.clone() });
+        }
+        notes.extend(guard_notes);
 
         // Attribution + persistence.
         let total_ms = started.elapsed().as_millis() as u64;
@@ -921,6 +1652,28 @@ impl AiService {
             (tout > 0 && secs > 0.0).then(|| tout as f64 / secs)
         });
         let (provider, credential, model) = info.unwrap_or_default();
+        // Scorecard and few-shot memory (queries are guard-redacted).
+        let score_model = if model.is_empty() { model_label.clone() } else { model.clone() };
+        if !scores.is_empty() {
+            if let Ok(mut sc) = mn_tune::scorecard::Scorecard::open(tuning::scorecard_path(&self.root)) {
+                for (tool, o) in &scores {
+                    sc.record(&score_model, tool, *o);
+                }
+                let _ = sc.save();
+            }
+        }
+        if outcome.is_ok() && !cancelled && !good_calls.is_empty() {
+            if let Ok(mut store) = mn_tune::fewshot::ExampleStore::open(tuning::fewshot_path(&self.root), 256 * 1024) {
+                let _ = store.record(mn_tune::fewshot::Example {
+                    query: query.chars().take(400).collect(),
+                    intent: format!("{intent:?}").to_lowercase(),
+                    tool_calls: good_calls,
+                    ok: true,
+                    model: score_model,
+                    ts: 0,
+                });
+            }
+        }
         let attribution = Attribution {
             class: class_str(if provider.is_empty() { dest_class } else { self.provider_class(&provider) }).into(),
             provider,
@@ -932,11 +1685,25 @@ impl AiService {
             output_tokens: tout,
             total_ms,
         };
+        // A run that ends with no text and no error would leave nothing to show:
+        // the reply bubble vanishes when the thread reloads. Say what happened.
+        if text.is_empty() && !cancelled && outcome.is_ok() {
+            outcome = Err(format!(
+                "The model finished without any reply text ({tout} output tokens). A thinking model may have spent its whole token limit on hidden reasoning: turn thinking off (Models column settings) or pick a non-thinking model."
+            ));
+        }
+        let reply_id = new_id("m");
+        if !text.is_empty() && !cancelled && outcome.is_ok() {
+            if let Some(h) = self.provenance.lock().unwrap().clone() {
+                let actor = self.actor_for(&attribution.provider, &attribution.model, Some(format!("chat:{tid}")));
+                h.chat_reply(&actor, &tid, &reply_id, &text);
+            }
+        }
         if !text.is_empty() || cancelled || outcome.is_err() {
             let mut t = self.threads.lock().unwrap();
             if let Some(th) = t.map.get_mut(&tid) {
                 th.messages.push(StoredMessage {
-                    id: new_id("m"),
+                    id: reply_id,
                     role: "assistant".into(),
                     text: text.clone(),
                     wire: None,
@@ -1017,6 +1784,18 @@ impl AiService {
         };
         let dest = if dest_class == DestinationClass::Cloud { Destination::Cloud } else { Destination::Local };
         let redactions = payload.items.iter().filter(|i| i.blocked.is_none()).map(|i| i.findings.len()).sum();
+        // Guard (cheap settings): the user's own files are cleaned and their
+        // secrets masked, without the untrusted-data envelope.
+        let gsettings = guard::load_settings(&self.root);
+        let mut gcx = mn_guard::TurnState::new();
+        let mut gfound: Vec<guard::Noted> = Vec::new();
+        for it in payload.items[..n_ctx].iter_mut().filter(|i| i.blocked.is_none()) {
+            let src = match it.source.as_deref() {
+                Some(p) => mn_guard::Source::ProjectFile { path: p.to_string() },
+                None => mn_guard::Source::User,
+            };
+            it.content = guard::inbound(&it.content, &src, &mut gcx, &gsettings, &mut gfound);
+        }
         let prompt_item = payload.items.split_off(n_ctx);
         let rendered = payload.render_for(dest).map_err(|e| e.to_string())?;
         let instruction = prompt_item.first().map(|i| i.content.clone()).unwrap_or_default();
@@ -1082,6 +1861,10 @@ impl AiService {
         if cancel.is_cancelled() {
             return Ok(None);
         }
+        let out = mn_guard::outbound_text(&text, &gcx, &gsettings);
+        gfound.extend(out.findings.into_iter().map(|finding| guard::Noted { finding, source: format!("{} reply", input.slot) }));
+        guard::append_log(&self.root, &format!("oneshot:{}", input.slot), &gfound, now_ms());
+        let text = out.text;
         let tout = if tout > 0 { tout } else { text.chars().count() as u64 / 4 };
         let (provider, credential, model) = info.unwrap_or_default();
         let attribution = Attribution {
@@ -1101,6 +1884,66 @@ impl AiService {
         Ok(Some(OneShot { text, attribution, omitted, redactions }))
     }
 
+    /// One plain completion for a step of an orchestrated run (`mn-loop`):
+    /// no tools, no thread, no history. `allow_cloud: false` refuses a
+    /// reference that resolves only to cloud models.
+    #[allow(clippy::too_many_arguments)] // one request's fields
+    pub async fn complete_raw(
+        &self,
+        model_ref: &str,
+        system: Option<String>,
+        messages: Vec<Message>,
+        max_tokens: u32,
+        temperature: Option<f32>,
+        extra: Option<Value>,
+        allow_cloud: bool,
+        cancel: CancellationToken,
+    ) -> Result<RawReply, String> {
+        self.reload_if_changed()?;
+        let pool = self.pool().ok_or("no provider configured: add one in Settings > AI")?;
+        let (has_cloud, has_local, usable) = self.reference_classes(model_ref);
+        if !usable {
+            return Err(format!("no credential is configured for model '{model_ref}'"));
+        }
+        let dest_class = match (allow_cloud, has_cloud, has_local) {
+            (false, true, false) => return Err(format!("'{model_ref}' is a cloud model but this run must stay local. Nothing was sent.")),
+            (true, true, _) => DestinationClass::Cloud,
+            _ => DestinationClass::Local,
+        };
+        let mut req = ChatRequest::new(model_ref.to_string(), dest_class);
+        req.system = system;
+        req.messages = messages;
+        req.max_tokens = Some(max_tokens);
+        req.temperature = temperature;
+        req.extra = extra;
+        let mut stream = pool.chat(req, cancel).await.map_err(|e| e.to_string())?;
+        let mut out = RawReply { class: class_str(dest_class).into(), ..Default::default() };
+        while let Some(ev) = stream.next().await {
+            match ev {
+                StreamEvent::Started { provider, model, .. } => {
+                    out.class = class_str(self.provider_class(&provider)).into();
+                    out.provider = provider;
+                    out.model = model;
+                }
+                StreamEvent::TextDelta { text } => out.text.push_str(&text),
+                StreamEvent::Usage { input_tokens, output_tokens } => {
+                    out.input_tokens = Some(input_tokens as u32);
+                    out.output_tokens = Some(output_tokens as u32);
+                }
+                StreamEvent::Error { error } => return Err(error.message),
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether a model reference resolves only to cloud models (`Some(true)`),
+    /// to something local (`Some(false)`), or to nothing usable (`None`).
+    pub fn is_cloud_ref(&self, model_ref: &str) -> Option<bool> {
+        let (cloud, local, usable) = self.reference_classes(model_ref);
+        usable.then_some(cloud && !local)
+    }
+
     /// Adapter for `{{ ai.prompt(...) }}` in templates. Local-only by default
     /// because templates embed project files. `None` when nothing is configured.
     pub fn template_provider(&self, handle: tokio::runtime::Handle, default_model: &str) -> Option<Arc<dyn mn_template::AiProvider>> {
@@ -1109,9 +1952,58 @@ impl AiService {
     }
 }
 
+/// Everything one turn carries from [`AiService::chat`] into the stream loop.
+struct Turn {
+    input: ChatInput,
+    title: String,
+    wire: String,
+    prompt: String,
+    /// The guard-cleaned, masked prompt (tool selection, few-shot, scorecard).
+    query: String,
+    labels: Vec<ContextLabel>,
+    local_items: Vec<String>,
+    notices: Vec<String>,
+    dest_class: DestinationClass,
+    cancel: CancellationToken,
+    cx: mn_guard::TurnState,
+    settings: mn_guard::Settings,
+    found: Vec<guard::Noted>,
+    engine_model: bool,
+    budget: mn_context::Budget,
+    local_cfg: tuning::LocalSettings,
+}
+
+/// The guard's verdict and the constitution's review: the strictest wins.
+pub fn combine_verdicts(guard: mn_guard::Verdict, review: ReviewVerdict) -> mn_guard::Verdict {
+    use mn_guard::Verdict as V;
+    match (guard, review) {
+        (d @ V::Deny { .. }, _) => d,
+        (_, ReviewVerdict::Refuse(why)) => V::Deny { reason: format!("refused by the assistant's constitution: {why}") },
+        (V::RequireApproval { reason }, ReviewVerdict::Ask(why)) => V::RequireApproval { reason: format!("{reason}; {why}") },
+        (V::RequireApproval { reason }, ReviewVerdict::Allow) => V::RequireApproval { reason },
+        (V::Allow, ReviewVerdict::Ask(why)) => V::RequireApproval { reason: why },
+        (V::Allow, ReviewVerdict::Allow) => V::Allow,
+    }
+}
+
+fn canary_of(cx: &mn_guard::TurnState) -> String {
+    cx.canary().unwrap_or_default().to_string()
+}
+
 fn policy_title(prompt: &str) -> String {
     let t: String = prompt.lines().next().unwrap_or("").chars().take(60).collect();
     if t.trim().is_empty() { "New chat".into() } else { t }
+}
+
+/// What [`AiService::complete_raw`] returns.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RawReply {
+    pub text: String,
+    pub input_tokens: Option<u32>,
+    pub output_tokens: Option<u32>,
+    pub provider: String,
+    pub model: String,
+    pub class: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -1,0 +1,273 @@
+# ESP32 Arduino sketch (core 3.x, built-in WebServer, no extra libraries).
+# {{x}} is a C string escape, {{{x}}} is generated code.
+%%% sketch
+---
+{{{header}}}
+//
+// {{{title_comment}}}: a web dashboard served by the ESP32.
+// Open http://<board-ip>/ (printed on the serial monitor at 115200 baud), or
+// join the Wi-Fi network "{{{ap_comment}}}" when station mode fails and open http://192.168.4.1/.
+//
+// API (same on every device target):
+//   GET  /api/state                 -> {"var": value, ...}
+//   POST /api/set?name=<var>&value=<v>
+//   POST /api/event?h=<handler>&v=<v>
+
+#include <WiFi.h>
+#include <WebServer.h>
+#include <math.h>
+#include "secrets.h"
+#include "ui_html.h"
+// <user-code id=includes>
+// </user-code>
+
+#ifndef AP_NAME
+#define AP_NAME "{{ap_name}}"
+#endif
+#ifndef AP_PASS
+#define AP_PASS ""
+#endif
+
+WebServer server(80);
+
+// ---- state (the page shows and edits these)
+{{{state_decls}}}
+// ---- timers
+{{{timer_decls}}}
+// <user-code id=globals>
+// </user-code>
+
+// ---- handlers
+{{{protos}}}
+
+static String jsonStr(const String &s) {
+  String o = "\"";
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\') {
+      o += '\\';
+      o += c;
+    } else if (c == '\n') {
+      o += "\\n";
+    } else if ((uint8_t)c < 0x20) {
+      char buf[8];
+      snprintf(buf, sizeof buf, "\\u%04x", c);
+      o += buf;
+    } else {
+      o += c;
+    }
+  }
+  return o + "\"";
+}
+
+static String jsonNum(double v, int decimals) {
+  if (!isfinite(v)) return "0";
+  return String(v, decimals);
+}
+
+String stateJson() {
+  String j = "{";
+{{{json_body}}}  j += "}";
+  return j;
+}
+
+static bool truthy(const String &v) {
+  return v == "1" || v == "true" || v == "on";
+}
+
+bool setState(const String &name, const String &v) {
+{{{set_body}}}  return false;
+}
+
+{{{handler_defs}}}
+bool runHandler(const String &id, const String &v) {
+{{{run_body}}}  return false;
+}
+
+static void sendState() {
+  server.sendHeader("Access-Control-Allow-Origin", "*");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", stateJson());
+}
+
+static void connectWiFi() {
+  if (strlen(WIFI_SSID) > 0) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setHostname(AP_NAME);
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    unsigned long start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
+      delay(250);
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.print("Open http://");
+      Serial.println(WiFi.localIP());
+      return;
+    }
+    Serial.println("Wi-Fi: could not join, starting an access point");
+  }
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_NAME, strlen(AP_PASS) >= 8 ? AP_PASS : NULL);
+  Serial.print("Join Wi-Fi \"" AP_NAME "\" and open http://");
+  Serial.println(WiFi.softAPIP());
+}
+
+void setup() {
+  Serial.begin(115200);
+{{{pin_setup}}}{{{boot_writes}}}  connectWiFi();
+  server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", UI_HTML, UI_HTML_LEN); });
+  server.on("/api/state", HTTP_GET, sendState);
+  server.on("/api/set", HTTP_POST, []() {
+    const String name = server.arg("name");
+    const String v = server.arg("value");
+    if (!setState(name, v)) {
+      server.send(404, "text/plain", "unknown variable");
+      return;
+    }
+    // <user-code id=on_set>
+    // </user-code>
+    sendState();
+  });
+  server.on("/api/event", HTTP_POST, []() {
+    if (!runHandler(server.arg("h"), server.arg("v"))) {
+      server.send(404, "text/plain", "unknown handler");
+      return;
+    }
+    sendState();
+  });
+  server.onNotFound([]() { server.send(404, "text/plain", "not found"); });
+  server.begin();
+  // <user-code id=setup>
+  // </user-code>
+}
+
+void loop() {
+  server.handleClient();
+  const unsigned long now = millis();
+  (void)now;
+{{{timer_body}}}  // <user-code id=loop>
+  // </user-code>
+  delay(1);
+}
+%%% ui_html.h
+---
+{{{header}}}
+// The dashboard page, kept in flash.
+#pragma once
+#include <pgmspace.h>
+
+static const char UI_HTML[] PROGMEM = R"MNUI({{{html}}})MNUI";
+static const size_t UI_HTML_LEN = sizeof(UI_HTML) - 1;
+%%% secrets.h
+---
+{{{header}}}
+// Wi-Fi settings. Written once and never overwritten: keep this file out of
+// git (add it to .gitignore).
+#pragma once
+#define WIFI_SSID ""  // your network; empty = always start an access point
+#define WIFI_PASS ""
+// #define AP_PASS "8+ characters"  // password for the fallback access point
+%%% state.bool
+---
+bool s_{{{name}}} = {{{value}}};
+%%% state.int
+---
+long s_{{{name}}} = {{{value}}};
+%%% state.number
+---
+float s_{{{name}}} = {{{value}}};
+%%% state.string
+---
+String s_{{{name}}} = "{{value}}";
+%%% json.bool
+---
+  j += "{{{comma}}}\"{{{name}}}\":";
+  j += s_{{{name}}} ? "true" : "false";
+%%% json.int
+---
+  j += "{{{comma}}}\"{{{name}}}\":";
+  j += String(s_{{{name}}});
+%%% json.number
+---
+  j += "{{{comma}}}\"{{{name}}}\":";
+  j += jsonNum(s_{{{name}}}, 3);
+%%% json.string
+---
+  j += "{{{comma}}}\"{{{name}}}\":";
+  j += jsonStr(s_{{{name}}});
+%%% set.bool
+---
+  if (name == "{{{name}}}") { s_{{{name}}} = truthy(v); return true; }
+%%% set.int
+---
+  if (name == "{{{name}}}") { s_{{{name}}} = v.toInt(); return true; }
+%%% set.number
+---
+  if (name == "{{{name}}}") { s_{{{name}}} = v.toFloat(); return true; }
+%%% set.string
+---
+  if (name == "{{{name}}}") { s_{{{name}}} = v; return true; }
+%%% proto
+---
+void h_{{{id}}}(const String &v);
+%%% run
+---
+  if (id == "{{{id}}}") { h_{{{id}}}(v); return true; }
+%%% gpio_write.digital
+---
+// gpio_write: GPIO {{{pin}}} on/off from {{{source}}}
+void h_{{{id}}}(const String &v) {
+  (void)v;
+  digitalWrite({{{pin}}}, ({{{expr}}}) ? HIGH : LOW);
+}
+%%% gpio_write.pwm
+---
+// gpio_write: PWM on GPIO {{{pin}}} ({{{freq}}} Hz, {{{resolution}}} bit) from {{{source}}}
+void h_{{{id}}}(const String &v) {
+  (void)v;
+  long duty = {{{expr}}};
+  ledcWrite({{{pin}}}, (uint32_t)constrain(duty, 0L, {{{max_duty}}}L));
+}
+%%% gpio_read.digital
+---
+// gpio_read: GPIO {{{pin}}} into {{{var}}}
+void h_{{{id}}}(const String &v) {
+  (void)v;
+  {{{assign}}}
+}
+%%% gpio_read.analog
+---
+// gpio_read: analog GPIO {{{pin}}} (0-4095) into {{{var}}}
+void h_{{{id}}}(const String &v) {
+  (void)v;
+  {{{assign}}}
+}
+%%% custom_code
+---
+// custom_code: v is the event's value; state is s_<name>; other handlers are h_<id>(v).
+void h_{{{id}}}(const String &v) {
+  (void)v;
+  // <user-code id={{{id}}}>
+{{{code}}}  // </user-code>
+}
+%%% setup.output
+---
+  pinMode({{{pin}}}, OUTPUT);
+%%% setup.pwm
+---
+  ledcAttach({{{pin}}}, {{{freq}}}, {{{resolution}}});
+%%% setup.input
+---
+  pinMode({{{pin}}}, {{{mode}}});
+%%% boot
+---
+  h_{{{id}}}("");  // outputs start from the state's defaults
+%%% timer.decl
+---
+unsigned long t_{{{id}}} = 0;
+%%% timer.check
+---
+  if (now - t_{{{id}}} >= {{{interval}}}UL) {  // timer {{{id}}}
+    t_{{{id}}} = now;
+    h_{{{run}}}("");
+  }

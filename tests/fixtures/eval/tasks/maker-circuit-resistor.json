@@ -1,0 +1,29 @@
+{
+  "id": "maker-circuit-resistor",
+  "family": "maker",
+  "prompt": "In circuits/doorbell.circuit.json, what is the value of the resistor in series with the LED? Answer only with JSON: {\"ohms\": <number>}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines",
+    "circuit_summary"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "ohms": {
+          "eq": 220
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

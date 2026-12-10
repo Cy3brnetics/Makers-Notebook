@@ -23,7 +23,7 @@ pub struct Bundle {
 
 fn refs(text: &str) -> Vec<(bool, String)> {
     // (is_scad, target)
-    let re = regex::Regex::new(r#"(?m)\b(?:include|use)\s*<([^>\n]+)>|\bimport\s*\(\s*(?:file\s*=\s*)?"([^"\n]+)""#).expect("valid regex");
+    let re = regex::Regex::new(r#"(?ms)//[^\n]*|/\*.*?(?:\*/|$)|"(?:\\.|[^"\\])*"|\b(?:include|use)\s*<([^>\n]+)>|\bimport\s*\(\s*(?:file\s*=\s*)?"([^"\n]+)""#).expect("valid regex");
     let mut out = Vec::new();
     for c in re.captures_iter(text) {
         if let Some(m) = c.get(1) {
@@ -52,9 +52,23 @@ fn clean(p: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
+mod revision;
+pub use revision::collect_revision;
+
 /// `project` files appear under `/project/…`; library `n` under `/lib{n}/…`.
 /// Resolution never leaves its root, so `../../etc/passwd` is unresolved.
 pub fn collect(project: &Path, main_rel: &str, libraries: &[PathBuf]) -> Bundle {
+    collect_inner(project, main_rel, None, libraries)
+}
+
+/// Like [`collect`], but the main file's text is given (it need not exist on
+/// disk), so its own includes are followed: the design workspace renders
+/// each part from a snippet placed at a virtual path beside the design.
+pub fn collect_text(project: &Path, main_rel: &str, main_text: &str, libraries: &[PathBuf]) -> Bundle {
+    collect_inner(project, main_rel, Some(main_text.as_bytes()), libraries)
+}
+
+fn collect_inner(project: &Path, main_rel: &str, main_text: Option<&[u8]>, libraries: &[PathBuf]) -> Bundle {
     let mut b = Bundle::default();
     let roots: Vec<(String, PathBuf)> = std::iter::once(("/project".to_string(), project.to_path_buf()))
         .chain(libraries.iter().enumerate().map(|(i, p)| (format!("/lib{i}"), p.clone())))
@@ -75,7 +89,11 @@ pub fn collect(project: &Path, main_rel: &str, libraries: &[PathBuf]) -> Bundle 
             b.unresolved.push(format!("{key} (bundle limit reached)"));
             break;
         }
-        let Ok(bytes) = std::fs::read(roots[ri].1.join(&rel)) else {
+        let given = match main_text {
+            Some(t) if ri == 0 && format!("/project/{}", rel.to_string_lossy()) == b.main => Some(t.to_vec()),
+            _ => None,
+        };
+        let Some(bytes) = given.or_else(|| std::fs::read(roots[ri].1.join(&rel)).ok()) else {
             b.unresolved.push(key);
             continue;
         };
@@ -118,6 +136,19 @@ mod tests {
         let f = p.join(rel);
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         std::fs::write(f, t).unwrap();
+    }
+
+    #[test]
+    fn given_main_text_need_not_exist_and_its_includes_are_followed() {
+        let proj = tempfile::tempdir().unwrap();
+        let lib = tempfile::tempdir().unwrap();
+        w(proj.path(), "cad/parts/bracket.scad", "module bracket(){}\n");
+        w(lib.path(), "BOSL2/std.scad", "module cuboid(){}\n");
+        let b = collect_text(proj.path(), "cad/.blade-part.scad", "include <BOSL2/std.scad>\nuse <parts/bracket.scad>\nbracket();\n", &[lib.path().to_path_buf()]);
+        let keys: Vec<_> = b.files.keys().cloned().collect();
+        assert_eq!(keys, ["/lib0/BOSL2/std.scad", "/project/cad/.blade-part.scad", "/project/cad/parts/bracket.scad"]);
+        assert!(b.unresolved.is_empty(), "{:?}", b.unresolved);
+        assert!(!proj.path().join("cad/.blade-part.scad").exists());
     }
 
     #[test]

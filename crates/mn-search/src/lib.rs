@@ -63,10 +63,9 @@ impl SearchIndex {
     }
 
     fn init(conn: Connection) -> Result<Self, SearchError> {
+        mn_sqlite::tune(&conn)?;
         conn.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             PRAGMA synchronous=NORMAL;
-             CREATE TABLE IF NOT EXISTS files(
+            "CREATE TABLE IF NOT EXISTS files(
                path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL);
              CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
                path UNINDEXED, body, tokenize='trigram');",

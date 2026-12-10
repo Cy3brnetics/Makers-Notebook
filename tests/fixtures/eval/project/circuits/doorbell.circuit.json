@@ -1,0 +1,180 @@
+{
+  "breadboard": {
+    "boards": [],
+    "wires": []
+  },
+  "links": [
+    {
+      "a": "U1.34",
+      "b": "R1.1",
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      }
+    },
+    {
+      "a": "R1.2",
+      "b": "D1.2",
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      }
+    },
+    {
+      "a": "D1.1",
+      "b": "U1.14",
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      }
+    },
+    {
+      "a": "U1.32",
+      "b": "SW1.1a",
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      }
+    },
+    {
+      "a": "SW1.2a",
+      "b": "U1.14",
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      }
+    },
+    {
+      "a": "U1.9",
+      "b": "BZ1.1",
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      }
+    },
+    {
+      "a": "BZ1.2",
+      "b": "U1.14",
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      }
+    }
+  ],
+  "name": "Doorbell",
+  "parts": [
+    {
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      },
+      "part": "buzzer",
+      "ref": "BZ1",
+      "sch": {
+        "origin": {
+          "kind": "manual",
+          "who": "eval"
+        },
+        "rot": 0,
+        "x": 160.02,
+        "y": 144.78
+      },
+      "value": ""
+    },
+    {
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      },
+      "part": "led-5mm",
+      "ref": "D1",
+      "sch": {
+        "origin": {
+          "kind": "manual",
+          "who": "eval"
+        },
+        "rot": 0,
+        "x": 160.02,
+        "y": 96.52
+      },
+      "value": "red"
+    },
+    {
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      },
+      "part": "resistor",
+      "ref": "R1",
+      "sch": {
+        "origin": {
+          "kind": "manual",
+          "who": "eval"
+        },
+        "rot": 0,
+        "x": 160.02,
+        "y": 111.76
+      },
+      "value": "220Ω"
+    },
+    {
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      },
+      "part": "button-6mm",
+      "ref": "SW1",
+      "sch": {
+        "origin": {
+          "kind": "manual",
+          "who": "eval"
+        },
+        "rot": 0,
+        "x": 160.02,
+        "y": 129.54
+      },
+      "value": ""
+    },
+    {
+      "origin": {
+        "kind": "manual",
+        "who": "eval"
+      },
+      "part": "esp32-devkitc",
+      "ref": "U1",
+      "sch": {
+        "origin": {
+          "kind": "manual",
+          "who": "eval"
+        },
+        "rot": 0,
+        "x": 43.18,
+        "y": 58.42
+      },
+      "value": "ESP32-DevKitC"
+    }
+  ],
+  "pcb": {
+    "pours": [],
+    "rules": {
+      "clearance": 0.2,
+      "edge_clearance": 0.5,
+      "mask_expansion": 0.05,
+      "min_annular": 0.13,
+      "min_drill": 0.3,
+      "min_width": 0.15,
+      "power_width": 0.5,
+      "signal_width": 0.25,
+      "via_diameter": 0.6,
+      "via_drill": 0.3
+    },
+    "traces": [],
+    "vias": []
+  },
+  "rev": 12,
+  "schema_version": 1,
+  "schematic": {
+    "labels": [],
+    "wires": []
+  }
+}

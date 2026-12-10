@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, onBus, onSerial } from "../api";
   import { PlotModel, niceStep } from "../plot";
   import { app, errorText, refreshPorts, toast } from "../state.svelte";
+  import { configBaud } from "../appevents";
 
   const MAX_LINES = 2000;
   const COLORS = ["#22d3ee", "#a3e635", "#f59e0b", "#c084fc", "#f472b6", "#60a5fa", "#34d399", "#fbbf24"];
@@ -16,7 +17,13 @@
   let probing = $state(false);
   let names = $state<string[]>([]);
   let connected = $state(false);
-  let baud = $state(115200);
+  // Starts at the project's serial.baud (Settings) and follows it while disconnected.
+  const cfgBaud = $derived(configBaud(app.project?.loaded.config));
+  let baud = $state(configBaud(app.project?.loaded.config));
+  $effect(() => {
+    const b = cfgBaud;
+    if (!untrack(() => connected)) baud = b;
+  });
   let input = $state("");
   let logPath = $state<string | null>(null);
   let canvas: HTMLCanvasElement | undefined = $state();
@@ -238,6 +245,7 @@
 
     <select bind:value={baud} disabled={connected} title="Baud rate">
       {#each BAUDS as b (b)}<option value={b}>{b}</option>{/each}
+      {#if !BAUDS.includes(baud)}<option value={baud}>{baud}</option>{/if}
     </select>
 
     {#if !connected}

@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { errorText, toast } from "../../state.svelte";
+  import { tryTwice } from "../../appevents";
 
   // Ham station: rig (rigctld) with a hold-to-talk PTT and watchdog, rotator
   // (rotctld), satellite passes and tracking, ADIF logbook, space weather.
@@ -63,9 +64,14 @@
     return () => {
       clearInterval(beat);
       clearInterval(poll);
-      void invoke("rig_ptt", { on: false, confirmed: false }).catch(() => {});
-      void invoke("sat_track_stop");
-      void invoke("rig_disconnect");
+      // Release PTT before disconnecting, retrying once. If it still fails the
+      // transmitter may be keyed: say so loudly instead of swallowing it.
+      const wasKeyed = keyed;
+      void tryTwice(() => invoke("rig_ptt", { on: false, confirmed: false })).then((e) => {
+        if (e && wasKeyed) toast(`${e}. The transmitter may still be keyed: check the radio now.`, "error", 10 * 60_000);
+        void invoke("sat_track_stop").catch(() => {});
+        void invoke("rig_disconnect").catch(() => {});
+      });
       u1.then((f) => f());
       u2.then((f) => f());
     };
@@ -99,7 +105,9 @@
 
   function pttUp(): void {
     clearInterval(beat);
-    void invoke("rig_ptt", { on: false, confirmed: false });
+    void tryTwice(() => invoke("rig_ptt", { on: false, confirmed: false })).then((e) => {
+      if (e) toast(`${e}. The transmitter may still be keyed: check the radio now.`, "error", 10 * 60_000);
+    });
   }
 
   const connectRot = () => guard(async () => (rot = await invoke<number[]>("rot_connect", { addr: rotAddr })));

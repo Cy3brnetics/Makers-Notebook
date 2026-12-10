@@ -213,6 +213,12 @@
       {#if data.overdue.length}
         <div class="notice err">{data.overdue.length} overdue: {data.overdue.slice(0, 4).map((e) => e.title).join(", ")}{data.overdue.length > 4 ? "…" : ""}</div>
       {/if}
+      {#if data.import_warnings?.length}
+        <details class="notice warn">
+          <summary>calendar-import.ics: {data.import_warnings.length} item{data.import_warnings.length === 1 ? "" : "s"} not read exactly</summary>
+          <ul>{#each data.import_warnings as w, i (i)}<li>{w}</li>{/each}</ul>
+        </details>
+      {/if}
 
       {#if view === "month"}
         <div class="grid">

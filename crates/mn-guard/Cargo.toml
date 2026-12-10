@@ -1,0 +1,14 @@
+[package]
+name = "mn-guard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic guard between the app and the AI model: cleans and envelopes everything sent to a model, checks replies and tool calls coming back. No model calls, no network"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mn-privacy = { path = "../mn-privacy" }
+regex = "1"
+url = "2"

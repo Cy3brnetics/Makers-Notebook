@@ -10,4 +10,10 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+chrono-tz = "0.10"
 mn-markdown = { path = "../mn-markdown" }
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }

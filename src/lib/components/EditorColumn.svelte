@@ -9,29 +9,64 @@
   import { pathItems } from "../filemenu";
   import { headingLevel, linkAt, locate, setHeading, table, taskState, toggleTask, toggleWrap } from "../mdedit";
   import { api, type FileView } from "../api";
-  import { createEditor, languageFor, markFindings, revealLine } from "../editor";
-  import { app, discarding, errorText, mdDefault, openCad, openFile, openInspector, openKanban, openMindmap, openWorkbench, savers, setMdDefault, toast, type Column, type MdMode, closeColumn } from "../state.svelte";
+  import { createEditor, LANGUAGE_NAMES, markFindings, revealLine, setEditorLanguage, type LanguageId } from "../editor";
+  import { COMMON_LANGUAGES, detectLanguage, resolveLanguage, setOverride, type Detection } from "../langdetect";
+  import { setStructureTintLevel, structureTintLevel, TINT_LEVELS } from "../editor/structure"; // mn hook: structure tints menu
+  import { showWhoChanged, whoChanged } from "../editor/whochanged";
+  import { provApi, runLink } from "../provapi";
+  import { detectIndent, formatBytes, gzipSize, minPath, runBuiltin, toolsFor, type FormatAction, type FormatTool } from "../format/index";
+  import { formatApi } from "../format/api";
+  import type { Compartment } from "@codemirror/state";
+  import { indentUnit } from "@codemirror/language";
+  import { app, discarding, errorText, mdDefault, openCad, openFile, openInspector, openKanban, openMindmap, openSingleton, openWorkbench, savers, setMdDefault, toast, type Column, type MdMode, closeColumn } from "../state.svelte";
+  import { insertionChanges, library, type InsertDetail } from "../library.svelte";
   import { ai, askAi } from "../ai.svelte";
   import { aiApi, type FileMeta } from "../aiapi";
   import { ghostOptions } from "../assist.svelte";
   import { ghostText } from "../ghost";
   import { partHover } from "../parthover";
-  import { clangd, lspEnabled } from "../lsp";
-  import { isCFamily } from "../codeapi";
+  import { hasLanguageServer, languageServer, lspEnabled } from "../lsp";
   import { Debouncer } from "../autosave";
   import { lockNotes, promptSecure, registerDecrypted, secure, unregisterDecrypted } from "../secure.svelte";
   import { makeThrottle } from "../secure";
   import { ScadSymbols } from "../scad";
   import DiffView from "./DiffView.svelte";
   import { classifyHref, createRenderer, resolveRelative } from "../markdown";
+  import { decorate, newPreviewUi, richChange, richClick, richInput, type PreviewHost } from "../md/interact";
+  import { replaceDraw } from "../md/fields";
+  import { parseSketch, sketchId, type Sketch } from "../md/sketch";
+  import { slashMenu } from "../md/slash";
+  import SketchPad from "./md/SketchPad.svelte";
+  import NotebookDashboard from "./NotebookDashboard.svelte";
+  import { nbApi, nbRunning, runAll, runCellAt } from "../notebook.svelte";
   import type { FileDiff, HistoryVersion } from "../api";
+  import { noteEditorFocus, registerEditor, unregisterEditor } from "../editorfocus";
 
   let { column, index }: { column: Extract<Column, { kind: "editor" }>; index: number } = $props();
 
   let host: HTMLDivElement | undefined = $state();
   let scad: ScadSymbols | undefined;
   let view: EditorView | undefined = $state.raw();
+  // "Who changed this" overlay (signed provenance), toggled from the editor menu.
+  let who = $state(false);
+  async function refreshWho(): Promise<void> {
+    if (!view) return;
+    if (!who) return showWhoChanged(view, null);
+    try {
+      showWhoChanged(view, await provApi.whoChanged(column.path));
+    } catch (e) {
+      who = false;
+      showWhoChanged(view, null);
+      toast(`Who changed this: ${errorText(e)}`, "error", 6000);
+    }
+  }
+  // Language: detected from the name, shebang, modeline or content; the chip overrides it.
+  let detection = $state<Detection | null>(null);
+  let langCompartment: Compartment | undefined;
+  let installedTools = $state<Set<string>>(new Set());
+  void formatApi.tools().then((t) => (installedTools = t));
   let file = $state<FileView | null>(null);
+  let hexOffer = $state(false);
   let error = $state<string | null>(null);
   let dirty = $state(false);
   let saving = $state(false);
@@ -76,6 +111,10 @@
 
   const name = $derived(column.path.split("/").pop() ?? column.path);
   const focused = $derived(app.columns[app.focused]?.id === column.id);
+  // The focused editor's file details for the status bar.
+  $effect(() => {
+    if (focused && file && file.text !== null) app.activeFile = { path: column.path, encoding: file.encoding, lineEnding: file.line_ending, findings: file.findings.length };
+  });
 
   $effect(() => {
     app.dirty[column.id] = dirty;
@@ -118,6 +157,7 @@
       savedAt = Date.now();
       saveError = null;
       window.dispatchEvent(new CustomEvent("mn:file-changed", { detail: { path: column.path, from: "editor" } }));
+      if (who) void refreshWho();
       if (!silent) toast(`Saved ${column.path}`, "ok", 1500);
     } catch (e) {
       saveError = errorText(e);
@@ -150,6 +190,115 @@
     if (!preview || !view) return;
     renderer ??= createRenderer();
     html = renderer.render(view.state.doc.toString());
+    void tick().then(() => {
+      void loadImages();
+      const article = previewEl?.querySelector<HTMLElement>("article.md");
+      if (article) decorate(article, previewUi);
+    });
+  }
+
+  // ---- rich Markdown (docs/markdown.md): controls, tabs, folds, path links, sketches
+  const previewUi = newPreviewUi();
+  const noteDir = () => (column.path.includes("/") ? column.path.slice(0, column.path.lastIndexOf("/") + 1) : "");
+  const previewHost: PreviewHost = {
+    lineCount: () => view?.state.doc.lines ?? 0,
+    lineText: (n) => view?.state.doc.line(n + 1).text ?? "",
+    setLine: (n, text) => setLine(n, text),
+    openPath: (p, line, col) => openFile(p.startsWith("./") || p.startsWith("../") ? resolveRelative(column.path, p) : p, { line, column: col }),
+    editSketch: (src) => void editSketch(src),
+    drawAt: (line, nth) => (sketch = { path: `${noteDir()}attachments/sketch-${sketchId()}.svg`, initial: null, line, nth }),
+  };
+  /** The open sketch pad: the file it saves to, and for a new sketch the `{{draw}}` it replaces. */
+  let sketch = $state<{ path: string; initial: Sketch | null; line?: number; nth?: number } | null>(null);
+  async function editSketch(src: string): Promise<void> {
+    for (const p of [resolveRelative(column.path, src), src.replace(/^\/+/, "")]) {
+      try {
+        const f = await api.readFile(p);
+        const initial = f.text ? parseSketch(f.text) : null;
+        if (!initial) toast("That SVG is not a sketch made here; starting a blank drawing will replace it on save.", "info", 6000);
+        sketch = { path: p, initial };
+        return;
+      } catch {
+        continue;
+      }
+    }
+    sketch = { path: resolveRelative(column.path, src), initial: null };
+  }
+  /** Ctrl+Alt+D or `/draw`: a `{{draw}}` at the cursor, then the pad. */
+  function drawAtCursor(v: EditorView, inserted = false): void {
+    if (!inserted) {
+      const { from, to } = v.state.selection.main;
+      v.dispatch({ changes: { from, to, insert: "{{draw}}" }, selection: { anchor: from + 8 } });
+    }
+    const head = v.state.selection.main.head;
+    const line = v.state.doc.lineAt(head);
+    const nth = (line.text.slice(0, Math.max(0, head - line.from - 8)).match(/\{\{\s*draw\s*\}\}/g) ?? []).length;
+    previewHost.drawAt(line.number - 1, nth);
+  }
+  async function saveSketch(svg: string): Promise<void> {
+    if (!sketch || !view) return;
+    const { path, line, nth } = sketch;
+    try {
+      await api.createFile(path).catch(() => undefined); // creates attachments/ the first time
+      await api.writeFile(path, svg, "utf-8", "lf");
+    } catch (e) {
+      toast(`Could not save the sketch: ${errorText(e)}`, "error");
+      return;
+    }
+    const old = imageUrls.get(path);
+    if (old) URL.revokeObjectURL(old);
+    imageUrls.delete(path);
+    if (line !== undefined) {
+      const dir = noteDir();
+      const rel = path.startsWith(dir) ? path.slice(dir.length) : path;
+      const link = `![sketch](${rel.split("/").map(encodeURIComponent).join("/")})`;
+      const lines = view.state.doc.lines;
+      const at = line >= 0 && line < lines && replaceDraw(view.state.doc.line(line + 1).text, nth ?? 0, link) !== null ? line : [...Array(lines).keys()].find((i) => replaceDraw(view!.state.doc.line(i + 1).text, 0, link) !== null);
+      if (at !== undefined) setLine(at, replaceDraw(view.state.doc.line(at + 1).text, at === line ? (nth ?? 0) : 0, link)!);
+      else insert(`\n${link}\n`);
+      window.dispatchEvent(new CustomEvent("mn:tree-refresh"));
+    }
+    sketch = null;
+    html = ""; // same Markdown, new file: force the image to reload
+    await tick();
+    renderPreview();
+  }
+
+  // Project images in the preview (`![](img.png)`, `![[img.png]]`): read through the app, shown as blob URLs.
+  const imageUrls = new Map<string, string>();
+  async function loadImages(): Promise<void> {
+    const imgs = previewEl?.querySelectorAll<HTMLImageElement>("img[data-mn-src]") ?? [];
+    for (const img of imgs) {
+      const src = img.dataset.mnSrc ?? "";
+      const tries = [resolveRelative(column.path, src), src.replace(/^\/+/, "")];
+      for (const p of tries) {
+        let url = imageUrls.get(p);
+        if (!url) {
+          try {
+            const bytes = await api.readBytes(p);
+            url = URL.createObjectURL(new Blob([bytes]));
+            imageUrls.set(p, url);
+          } catch {
+            continue;
+          }
+        }
+        img.src = url;
+        img.removeAttribute("data-mn-src");
+        break;
+      }
+      if (img.dataset.mnSrc) img.classList.add("missing");
+    }
+  }
+
+  // Library inserts (ADR 0029): text at the cursor, missing includes at the top, one undo step.
+  function onInsert(e: Event): void {
+    const d = (e as CustomEvent<InsertDetail>).detail;
+    if (!view || d.path !== column.path || d.handled) return;
+    d.handled = true;
+    const doc = view.state.doc.toString();
+    const changes = insertionChanges(doc, view.state.selection.main.head, d.text, d.includes ?? []);
+    view.dispatch({ changes, scrollIntoView: true, userEvent: "input.paste" });
+    view.focus();
   }
 
   async function setMode(m: MdMode, focusEditor = false): Promise<void> {
@@ -179,7 +328,7 @@
 
   /** Double-click in the rendered view: edit at that spot. */
   async function editAt(e: MouseEvent): Promise<void> {
-    if (!view || (e.target as HTMLElement).closest("a, input, button")) return;
+    if (!view || (e.target as HTMLElement).closest("a, input, button, select, .mdin, .mdtabbar, .mdprog")) return;
     const block = (e.target as HTMLElement).closest<HTMLElement>("[data-line]");
     const from = block ? Number(block.dataset.line) : 0;
     const blocks = [...(previewEl?.querySelectorAll<HTMLElement>("[data-line]") ?? [])].map((b) => Number(b.dataset.line));
@@ -222,7 +371,63 @@
     previewEl.scrollTop = best ? best.offsetTop - previewEl.offsetTop : 0;
   }
 
+  // ---- executable cells (Phase 12)
+  let dashboard = $state(false);
+  let notebookText = $state("");
+  const hasCells = (): boolean => !!view && /^ {0,3}(`{3,}|~{3,})[^\n]*\{[^}\n]*\brun\b/m.test(view.state.doc.toString());
+  const docText = (): string => view?.state.doc.toString() ?? "";
+  /** Replace the note's text, touching only the changed middle (keeps the cursor and undo sane). */
+  function setDocText(t: string): void {
+    if (!view) return;
+    const old = view.state.doc.toString();
+    if (old === t) return;
+    let a = 0;
+    while (a < old.length && a < t.length && old[a] === t[a]) a++;
+    let b = 0;
+    while (b < old.length - a && b < t.length - a && old[old.length - 1 - b] === t[t.length - 1 - b]) b++;
+    view.dispatch({ changes: { from: a, to: old.length - b, insert: t.slice(a, t.length - b) } });
+  }
+  const runLine = (line: number) => runCellAt(column.path, line, docText, setDocText);
+  /** Shift+Enter in the source: run the cell the cursor is in. */
+  function runCellAtCursor(v: EditorView): boolean {
+    if (!isMd) return false;
+    const cur = v.state.doc.lineAt(v.state.selection.main.head).number - 1;
+    void nbApi.info(column.path, v.state.doc.toString()).then((info) => {
+      const c = info.cells.find((c) => cur >= c.line && cur < c.end);
+      if (c) void runLine(c.line);
+    });
+    return hasCells();
+  }
+  // Show which cells are running on their buttons.
+  $effect(() => {
+    const lines = nbRunning[column.path] ?? [];
+    void html;
+    for (const b of previewEl?.querySelectorAll<HTMLButtonElement>("button.nbrun") ?? []) {
+      const busy = lines.includes(Number(b.dataset.cellLine));
+      b.disabled = busy;
+      b.textContent = busy ? "Running…" : "▶ Run";
+    }
+  });
+  function notebookItems() {
+    if (!isMd || !hasCells()) return [];
+    return [
+      "separator" as const,
+      { label: "Run all cells", action: () => runAll(column.path, docText, setDocText) },
+      { label: "Clear outputs", action: async () => setDocText(await nbApi.clear(docText())) },
+      { label: "Restart kernels", action: async () => (await nbApi.restart(column.path), toast("Kernels restarted: variables are cleared.", "ok")) },
+      { label: "Forget capability approval", action: async () => (await nbApi.revoke(column.path), toast("Approval removed; the next run asks again.", "ok")) },
+    ];
+  }
+
   async function onPreviewClick(e: MouseEvent): Promise<void> {
+    const run = (e.target as HTMLElement).closest<HTMLButtonElement>("button.nbrun");
+    if (run) {
+      e.preventDefault();
+      e.stopPropagation();
+      void runLine(Number(run.dataset.cellLine));
+      return;
+    }
+    if (richClick(e, previewHost, previewUi)) return;
     const box = (e.target as HTMLElement).closest<HTMLInputElement>("input.task");
     if (box) {
       e.preventDefault();
@@ -249,6 +454,10 @@
         }
         return;
       }
+      case "tag":
+        library.tab = "notes";
+        library.tag = decodeURIComponent(href.slice("mn-tag:".length));
+        return openSingleton("library");
       case "note":
         return openFile(resolveRelative(column.path, href));
       case "external":
@@ -316,6 +525,8 @@
     try {
       const f = await api.readFile(column.path);
       if (f.text === null || dirty || !view) return;
+      // Our own save coming back from the watcher: nothing to do (and no cursor jump).
+      if (f.text === view.state.doc.toString()) return;
       reloading = true;
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: f.text } });
       reloading = false;
@@ -359,10 +570,13 @@
     return keymap.of([
       { key: "Escape", run: (v) => (isMd && cameFromRead && mdMode === "edit" && !searchPanelOpen(v.state) ? (void setMode("read"), true) : false) },
       { key: "Mod-e", run: () => (isMd ? (void setMode(mdMode === "edit" ? "read" : "edit"), true) : false) },
+      { key: "Shift-Enter", run: (v) => runCellAtCursor(v) },
+      { key: "Mod-Alt-d", run: (v) => (isMd ? (drawAtCursor(v), true) : false) },
     ]);
   }
 
   function previewKey(e: KeyboardEvent): void {
+    if ((e.target as HTMLElement).closest("input, select, textarea")) return; // typing into a note control
     if ((e.key === "e" || e.key === "Enter") && !e.ctrlKey && !e.metaKey && !e.altKey && mdMode === "read") {
       e.preventDefault();
       void setMode("edit", true);
@@ -470,7 +684,11 @@
         ],
       },
       !isMd && { label: "Toggle comment", shortcut: "Ctrl+/", action: () => toggleComment(v) },
-      isCFamily(column.path) && lspEnabled() && { label: "Go to definition", shortcut: "F12", action: () => (v.focus(), v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "F12", bubbles: true }))) },
+      hasLanguageServer(column.path) && lspEnabled() && { label: "Go to definition", shortcut: "F12", action: () => (v.focus(), v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "F12", bubbles: true }))) },
+      // mn hook: structure tints (src/lib/editor/structure.ts), one setting for every editor and the rendered view
+      { label: "Who changed this", checked: who, action: () => ((who = !who), void refreshWho()) },
+      { label: "Structure tints", children: TINT_LEVELS.map((l) => ({ label: l[0].toUpperCase() + l.slice(1), checked: structureTintLevel() === l, action: () => setStructureTintLevel(l) })) },
+      ...notebookItems(),
       isMd && { label: "Show rendered", shortcut: "Ctrl+E", action: () => setMode("read") },
       isMd && { label: mdMode === "split" ? "Hide rendered" : "Show rendered beside", action: () => setMode(mdMode === "split" ? "edit" : "split") },
       "separator",
@@ -498,6 +716,7 @@
       sel && { label: `Search the project for "${sel.length > 30 ? sel.slice(0, 30) + "…" : sel}"`, action: () => ((app.searchSeed = sel.slice(0, 200)), (app.searchOpen = true)) },
       sel && !encrypted && { label: "Ask AI about this", action: () => askAi(column.path, sel, n + 1, false) },
       { label: "Copy all as Markdown", action: () => view && copyText(view.state.doc.toString()) },
+      ...notebookItems(),
       "separator",
       { label: "Read", checked: mdMode === "read", action: () => setMode("read") },
       { label: "Edit", checked: mdMode === "edit", shortcut: "Ctrl+E", action: () => setMode("edit", true) },
@@ -515,14 +734,16 @@
 
   async function begin(f: FileView): Promise<void> {
     if (f.text === null) {
-      error = `Binary file (${f.kind}, ${f.size.toLocaleString()} bytes). The hex viewer ships in a later phase.`;
+      error = `Binary file (${f.kind}, ${f.size.toLocaleString()} bytes): not shown as text.`;
+      hexOffer = true;
       return;
     }
     if (f.encoding === "latin-1") {
       toast(`${column.path} is not valid UTF-8; opened as Latin-1 so it can be saved back unchanged.`, "info", 6000);
     }
     if (!host) return;
-    const lang = languageFor(column.path);
+    detection = resolveLanguage(column.path, f.text);
+    const lang = detection.id;
     if (lang === "scad") {
       scad = new ScadSymbols((src) => api.cadSymbols(column.path, src));
       void scad.refresh(f.text);
@@ -530,6 +751,7 @@
     const created = createEditor({
       doc: f.text,
       language: lang,
+      path: column.path, // mn hook: lets standard syntax pick comment styles by extension
       scad,
       // Ghost text never runs in an encrypted note (the backend refuses it as well).
       extra: [
@@ -538,13 +760,23 @@
         : [
             ghostText(ghostOptions(column.path)),
             ...(lang === "markdown" ? [partHover()] : []),
-            ...(isCFamily(column.path) && lspEnabled() ? [clangd({ path: column.path, open: (p, line, col) => (p.startsWith("/") ? toast(`Defined outside the project: ${p}:${line}`, "info", 6000) : openFile(p, { line, column: col })) })] : []),
+            ...(hasLanguageServer(column.path) && lspEnabled() ? [languageServer({ path: column.path, open: (p, line, col) => (p.startsWith("/") ? toast(`Defined outside the project: ${p}:${line}`, "info", 6000) : openFile(p, { line, column: col })) })] : []),
           ]),
         mdKeys(),
+        whoChanged((sp) => {
+          const l = runLink(sp.by.run);
+          if (l.kind === "chat") openSingleton("chat");
+          else if (l.kind === "run") openSingleton("runs");
+          else if (l.kind === "agent") openSingleton("claude");
+          toast(`${sp.by.display_name}${sp.by.run ? ` · run ${sp.by.run}` : ""}${sp.by.commit ? ` · commit ${sp.by.commit}` : ""}`, "info", 5000);
+        }),
+        ...(lang === "markdown" ? [slashMenu((v) => drawAtCursor(v, true))] : []),
+        keymap.of([{ key: "Shift-Alt-f", run: () => (void formatBest("beautify"), true) }]),
         EditorView.domEventHandlers({ contextmenu: (e, v) => (editorMenu(e, v), true) }),
       ],
       parent: host,
       onChange: (doc) => {
+        if (isMd) notebookText = doc;
         scad?.schedule(doc);
         if (preview) {
           clearTimeout(renderTimer);
@@ -557,6 +789,8 @@
       },
     });
     view = created.view;
+    if (isMd) notebookText = docText();
+    langCompartment = created.language;
     // Markdown opens rendered unless asked otherwise, it is empty, or a search hit points into it.
     if (isMd) {
       const want = column.mode ?? (column.reveal || !f.text?.trim() ? "edit" : mdDefault());
@@ -565,6 +799,95 @@
     view.scrollDOM.addEventListener("scroll", syncScroll, { passive: true });
     markFindings(view, f.findings);
     savers.set(column.id, (silent?: boolean) => save(silent));
+    // Focus for the AI (chat turns, context preview). Encrypted notes are never offered.
+    registerEditor(column.id, () => {
+      if (!view || encrypted || awaitingKey) return null;
+      const sel = view.state.selection.main;
+      return { path: column.path, cursor_line: view.state.doc.lineAt(sel.head).number, selection: sel.empty ? null : view.state.sliceDoc(sel.from, sel.to) };
+    });
+  }
+
+  // ---- language chip and Format menu
+
+  function chooseLanguage(id: LanguageId | null): void {
+    setOverride(column.path, id);
+    detection = resolveLanguage(column.path, view?.state.doc.toString() ?? "");
+    if (view && langCompartment) setEditorLanguage(view, langCompartment, detection.id);
+  }
+
+  function languageMenu(e: MouseEvent): void {
+    const auto = detectLanguage(column.path, view?.state.doc.toString() ?? "");
+    const how = auto.by === "none" ? "nothing matched" : `from the ${auto.by}`;
+    showMenu(e, [
+      { label: `Auto: ${LANGUAGE_NAMES[auto.id]} (${how})`, checked: detection?.by !== "override", action: () => chooseLanguage(null) },
+      "separator",
+      ...COMMON_LANGUAGES.map((id) => ({ label: LANGUAGE_NAMES[id], checked: detection?.by === "override" && detection.id === id, action: () => chooseLanguage(id) })),
+    ]);
+  }
+
+  function baseName(p: string): string {
+    return p.split("/").pop() ?? p;
+  }
+
+  async function runFormat(action: FormatAction, tool: FormatTool, mode: "in-place" | "copy"): Promise<void> {
+    if (!view || !detection || !file) return;
+    const lang = detection.id;
+    const text = view.state.doc.toString();
+    try {
+      const unit = detectIndent(text, view.state.facet(indentUnit).length >= 2 ? "    " : view.state.facet(indentUnit));
+      const out = tool.kind === "builtin" ? runBuiltin(lang, action, text, unit) : await formatApi.external(tool.id, action, lang, column.path, text);
+      const before = new TextEncoder().encode(text).length;
+      const after = new TextEncoder().encode(out).length;
+      const pct = before ? Math.round(((after - before) * 100) / before) : 0;
+      const sizes = `${formatBytes(before)} → ${formatBytes(after)} (${pct > 0 ? "+" : ""}${pct}%)`;
+      if (mode === "copy") {
+        const target = minPath(column.path);
+        await api.writeFile(target, out, "utf-8", "lf");
+        window.dispatchEvent(new CustomEvent("mn:tree-refresh"));
+        const gz = await gzipSize(out).catch(() => null);
+        toast(`Wrote ${baseName(target)} with ${tool.label}: ${sizes}${gz !== null ? `, ${formatBytes(gz)} gzipped` : ""}. The source is unchanged.`, "ok", 8000);
+        return;
+      }
+      if (out === text) {
+        toast(action === "beautify" ? "Already formatted." : "Nothing left to minify.", "info");
+        return;
+      }
+      const head = Math.min(view.state.selection.main.head, out.length);
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: out }, selection: { anchor: head }, userEvent: "input.format", scrollIntoView: true });
+      toast(`${action === "beautify" ? "Beautified" : "Minified"} with ${tool.label}: ${sizes}. Ctrl+Z undoes it.`, "ok", 6000);
+    } catch (e) {
+      toast(`${tool.label}: ${errorText(e)}`, "error", 9000);
+    }
+  }
+
+  /** Shift+Alt+F: the best available tool. */
+  async function formatBest(action: FormatAction): Promise<void> {
+    const tools = toolsFor(detection?.id ?? "plain", action, installedTools);
+    if (!tools.length) {
+      toast(`No ${action === "beautify" ? "formatter" : "minifier"} for ${LANGUAGE_NAMES[detection?.id ?? "plain"]}. Pick the language from the chip if it is wrong.`, "info", 6000);
+      return;
+    }
+    await runFormat(action, tools[0], "in-place");
+  }
+
+  function formatMenu(e: MouseEvent): void {
+    const id = detection?.id ?? "plain";
+    const name = LANGUAGE_NAMES[id];
+    const b = toolsFor(id, "beautify", installedTools);
+    const m = toolsFor(id, "minify", installedTools);
+    const target = baseName(minPath(column.path));
+    showMenu(e, [
+      b.length
+        ? { label: `Beautify: readable (${b[0].label})`, shortcut: "Shift+Alt+F", action: () => runFormat("beautify", b[0], "in-place") }
+        : { label: `Beautify: no formatter for ${name}`, disabled: true },
+      b.length > 1 && { label: "Beautify with", children: b.map((t) => ({ label: t.label, action: () => runFormat("beautify", t, "in-place") })) },
+      "separator",
+      m.length
+        ? { label: `Minify to ${target}: for shipping (${m[0].label})`, action: () => runFormat("minify", m[0], "copy") }
+        : { label: id === "plain" ? "Minify: pick a language first" : `Minify: not offered for ${name}`, disabled: true },
+      m.length > 0 && { label: `Minify in place (${m[0].label})`, action: () => runFormat("minify", m[0], "in-place") },
+      m.length > 1 && { label: "Minify with", children: m.map((t) => ({ label: t.label, action: () => runFormat("minify", t, "copy") })) },
+    ]);
   }
 
   /** Encrypted note: ask for the passphrase, decrypt in memory, then open the editor. */
@@ -624,6 +947,7 @@
 
   onMount(async () => {
     window.addEventListener("mn:file-changed", onChanged);
+    window.addEventListener("mn:insert", onInsert);
     try {
       const f = await api.readFile(column.path);
       file = f;
@@ -636,6 +960,8 @@
       if (f.text !== null) meta = await aiApi.metaGet(column.path).catch(() => null);
     } catch (e) {
       error = errorText(e);
+      // Too large for the text editor: the hex view pages through any size.
+      hexOffer = /hex view/i.test(error);
     }
   });
 
@@ -648,14 +974,19 @@
     discarding.delete(column.id);
     auto.cancel();
     window.removeEventListener("mn:file-changed", onChanged);
+    window.removeEventListener("mn:insert", onInsert);
+    for (const u of imageUrls.values()) URL.revokeObjectURL(u);
     savers.delete(column.id);
+    unregisterEditor(column.id);
     delete app.dirty[column.id];
     unregisterDecrypted(column.id);
+    if (app.activeFile?.path === column.path) app.activeFile = null;
     view?.destroy();
   });
 </script>
 
-<section class="col" class:focused style:--col-w="{column.path.endsWith('.md') ? 560 : 680}px" onfocusin={() => (app.focused = index)} onfocusout={onFocusOut}>
+<svelte:window onkeydown={e => { if (focused && isMd && hasCells() && e.metaKey && e.key.toLowerCase() === "d") { e.preventDefault(); dashboard = !dashboard; } }} />
+<section class="col" class:focused style:--col-w="{column.path.endsWith('.md') ? 560 : 680}px" onfocusin={() => ((app.focused = index), noteEditorFocus(column.id))} onfocusout={onFocusOut}>
   <header>
     <span class="name" title={column.path}>{name}{dirty ? " •" : ""}</span>
     {#if file && file.text !== null}
@@ -664,8 +995,19 @@
         {#if !["utf-8", "utf-8-bom", "utf-16le", "utf-16be", "latin-1"].includes(file.encoding)}<option value={file.encoding}>{file.encoding_label}</option>{/if}
       </select>
       <span class="faint">{file.line_ending.toUpperCase()}</span>
+      {#if detection}
+        <button class="ghost lang-chip" data-lang={detection.id} onclick={languageMenu} title="Language {detection.by === "override" ? "(chosen by you)" : `(detected from the ${detection.by === "none" ? "fallback" : detection.by})`}. Click to change.">
+          {LANGUAGE_NAMES[detection.id]}{#if detection.by !== "extension" && detection.by !== "override"}<span class="faint"> · auto</span>{/if}
+        </button>
+      {/if}
+    {/if}
+    {#if isMd && view && /\{[^}\n]*\brun\b/.test(notebookText)}
+      <button class="ghost" aria-pressed={dashboard} onclick={() => dashboard = !dashboard}>Dashboard</button>
     {/if}
     <span class="spacer"></span>
+    {#if file && file.text !== null && view}
+      <button class="ghost" onclick={formatMenu} data-format-menu title="Beautify (readable) or minify (for shipping). Shift+Alt+F beautifies.">Format</button>
+    {/if}
     {#if column.path.toLowerCase().endsWith(".md") && !encrypted && can("markdownViews")}
       <button class="ghost" onclick={() => openKanban(column.path)} title="Show as Kanban board (## columns, - [ ] cards)">Board</button>
       <button class="ghost" onclick={() => openMindmap(column.path)} title="Show headings and lists as a mindmap">Map</button>
@@ -719,7 +1061,10 @@
     </div>
   {/if}
   {#if error}
-    <div class="notice err">{error}</div>
+    <div class="notice err">
+      {error}
+      {#if hexOffer}<button class="ghost" onclick={() => openInspector(column.path, "hex")} title="Hex view, entropy and type inspector">Open in hex view</button>{/if}
+    </div>
   {/if}
   {#if awaitingKey}
     <div class="notice warn">
@@ -746,11 +1091,13 @@
     </div>
   {/if}
   <div class="body">
-    <div class="host" class:hidden={isMd && mdMode === "read"} bind:this={host}></div>
-    {#if preview}
+    <div class="host" class:hidden={dashboard || (isMd && mdMode === "read")} bind:this={host}></div>
+    {#if dashboard && view && !awaitingKey}
+      <NotebookDashboard path={column.path} text={notebookText} change={setDocText} run={runLine} />
+    {:else if preview}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <div class="preview" class:full={mdMode === "read"} tabindex="0" bind:this={previewEl} onclick={onPreviewClick} ondblclick={editAt} oncontextmenu={previewMenu} onkeydown={previewKey} title={mdMode === "read" ? "Double-click to edit" : undefined}>
+      <div class="preview" class:full={mdMode === "read"} tabindex="0" bind:this={previewEl} onclick={onPreviewClick} ondblclick={editAt} oncontextmenu={previewMenu} onkeydown={previewKey} oninput={richInput} onchange={(e) => richChange(e, previewHost)} title={mdMode === "read" ? "Double-click to edit" : undefined}>
         <article class="md">{@html html}</article>
         {#if backlinks.length}
           <section class="backlinks">
@@ -786,6 +1133,9 @@
       </aside>
     {/if}
   </div>
+  {#if sketch}
+    <SketchPad initial={sketch.initial} title={sketch.path.split("/").pop()?.replace(/\.svg$/, "") ?? "sketch"} onsave={saveSketch} oncancel={() => (sketch = null)} />
+  {/if}
 </section>
 
 <style>
@@ -864,6 +1214,64 @@
     list-style: none;
     margin-left: -1.2em;
   }
+  .md :global(.frontmatter) {
+    white-space: pre-wrap;
+    font-family: var(--mono, monospace);
+    font-size: 11px;
+    color: var(--fg-dim);
+    border-left: 2px solid var(--border-strong);
+    padding: 2px 8px;
+    margin-bottom: 0.8em;
+  }
+  /* Executable cells (Phase 12) */
+  .md :global(.nbcell) {
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    margin: 0.8em 0 0.3em;
+    overflow: hidden;
+  }
+  .md :global(.nbcell pre) {
+    margin: 0;
+    border: none;
+    border-radius: 0;
+  }
+  .md :global(.nbbar) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 2px 10px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border-strong);
+    font-size: 11px;
+    color: var(--fg-dim);
+  }
+  .md :global(button.nbrun) {
+    font-size: 11px;
+    padding: 1px 8px;
+  }
+  .md :global(.nbout) {
+    position: relative;
+    margin: 0 0 0.8em;
+    border-left: 3px solid var(--green);
+  }
+  .md :global(.nbout.err) {
+    border-left-color: var(--red);
+  }
+  .md :global(.nbout pre) {
+    margin: 0;
+    max-height: 360px;
+    overflow: auto;
+  }
+  .md :global(.nbbadge) {
+    position: absolute;
+    top: 2px;
+    right: 6px;
+    font-size: 10px;
+    color: var(--green);
+  }
+  .md :global(.nbout.err .nbbadge) {
+    color: var(--red);
+  }
   .md :global(input.task) {
     cursor: pointer;
     margin-right: 4px;
@@ -889,6 +1297,78 @@
   }
   .md :global(a.wiki) {
     text-decoration-style: dotted;
+  }
+  /* Obsidian-style callouts, tags, highlights and embeds (ADR 0029) */
+  .md :global(.callout) {
+    --c: var(--accent);
+    margin: 10px 0;
+    padding: 6px 10px 6px 12px;
+    border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+    border-left: 3px solid var(--c);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--c) 8%, transparent);
+    color: inherit;
+    font-style: normal;
+  }
+  .md :global(.callout-info),
+  .md :global(.callout-note) {
+    --c: var(--accent);
+  }
+  .md :global(.callout-tip),
+  .md :global(.callout-success) {
+    --c: var(--ok-fg, #4caf50);
+  }
+  .md :global(.callout-warning),
+  .md :global(.callout-question) {
+    --c: var(--warn-fg, #e0a020);
+  }
+  .md :global(.callout-danger) {
+    --c: var(--err-fg, #e05050);
+  }
+  .md :global(.callout-example),
+  .md :global(.callout-abstract),
+  .md :global(.callout-quote) {
+    --c: var(--fg-dim);
+  }
+  .md :global(.callout-title) {
+    font-weight: 600;
+    color: var(--c);
+    margin-bottom: 2px;
+  }
+  .md :global(summary.callout-title) {
+    cursor: pointer;
+  }
+  .md :global(.callout > p:last-child) {
+    margin-bottom: 2px;
+  }
+  .md :global(a.tag) {
+    font-size: 0.9em;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .md :global(mark) {
+    background: color-mix(in srgb, var(--warn-fg, #e0c020) 35%, transparent);
+    color: inherit;
+    padding: 0 2px;
+    border-radius: 2px;
+  }
+  .md :global(a.wiki.embed) {
+    display: inline-block;
+    padding: 2px 8px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+  }
+  .md :global(img) {
+    max-width: 100%;
+    border-radius: var(--radius);
+  }
+  .md :global(img.missing) {
+    min-width: 120px;
+    min-height: 40px;
+    border: 1px dashed var(--err-fg, var(--border-strong));
   }
   .md :global(code) {
     font-family: var(--mono);
@@ -976,5 +1456,420 @@
   }
   .host :global(.cm-editor) {
     height: 100%;
+  }
+  .lang-chip {
+    padding: 0 6px;
+    font-size: 11px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  /* ---- rich Markdown (src/lib/md/, docs/markdown.md). Palette names map to a
+     hue; text and fills mix it with the design's own tokens, so every colour
+     follows the active design and its light or dark scheme. */
+  .md :global(.c-red) { --hue: #e5484d; }
+  .md :global(.c-orange) { --hue: #f76b15; }
+  .md :global(.c-yellow) { --hue: #e2a336; }
+  .md :global(.c-green) { --hue: #30a46c; }
+  .md :global(.c-teal) { --hue: #12a594; }
+  .md :global(.c-blue) { --hue: #0090ff; }
+  .md :global(.c-purple) { --hue: #8e4ec6; }
+  .md :global(.c-pink) { --hue: #d6409f; }
+  .md :global(.c-gray) { --hue: #8b8d98; }
+  .md :global(.c-ok) { --hue: var(--green); }
+  .md :global(.c-warn) { --hue: var(--amber); }
+  .md :global(.c-error) { --hue: var(--red); }
+  .md :global(.c-info) { --hue: var(--accent); }
+  .md :global(.c-muted) { --hue: var(--fg-dim); }
+  .md :global(.mc) {
+    color: color-mix(in srgb, var(--hue) 75%, var(--fg));
+  }
+  .md :global(mark[class*="c-"]) {
+    background: color-mix(in srgb, var(--hue) 30%, transparent);
+    color: inherit;
+  }
+  .md :global(.callout[class*=" c-"]) {
+    --c: color-mix(in srgb, var(--hue) 80%, var(--fg));
+  }
+  .md :global(td.cell),
+  .md :global(th.cell) {
+    background: color-mix(in srgb, var(--hue) 16%, transparent);
+  }
+  .md :global(.badge) {
+    display: inline-block;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 0.82em;
+    line-height: 1.55;
+    font-weight: 600;
+    vertical-align: 0.05em;
+    background: color-mix(in srgb, var(--hue, var(--fg-dim)) 18%, transparent);
+    color: color-mix(in srgb, var(--hue, var(--fg-dim)) 70%, var(--fg));
+    border: 1px solid color-mix(in srgb, var(--hue, var(--fg-dim)) 40%, transparent);
+  }
+  .md :global(.swatch) {
+    display: inline-block;
+    width: 0.85em;
+    height: 0.85em;
+    margin-right: 3px;
+    border-radius: 3px;
+    vertical-align: -0.1em;
+    background: var(--sw);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .md :global(.mdprog) {
+    position: relative;
+    display: inline-flex;
+    width: 120px;
+    height: 16px;
+    font-size: 12px;
+    font-weight: normal;
+    vertical-align: middle;
+    overflow: hidden;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-2);
+  }
+  .md :global(.mdprog[data-kind="progress"]) {
+    cursor: pointer;
+  }
+  .md :global(.mdprog .bar) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  .md :global(.mdprog.full .bar) {
+    background: color-mix(in srgb, var(--green) 55%, transparent);
+  }
+  .md :global(.mdprog .ptxt) {
+    position: relative;
+    margin: auto;
+    padding: 0 6px;
+    font-size: 0.72em;
+    line-height: 1.6;
+    color: var(--fg);
+    font-family: var(--mono);
+  }
+  .md :global(.hprog) {
+    font-size: 12px;
+    font-weight: normal;
+    margin-left: 6px;
+  }
+  .md :global(.hprog .mdprog) {
+    width: 72px;
+  }
+  .md :global(button.hfold) {
+    width: 1.1em;
+    margin-left: -1.1em;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-faint);
+    font-size: 0.6em;
+    vertical-align: middle;
+    cursor: pointer;
+    opacity: 0.5;
+  }
+  .md :global(:is(h1, h2, h3, h4, h5, h6):hover > button.hfold),
+  .md :global(.folded > button.hfold) {
+    opacity: 1;
+  }
+  .md :global(.mdin),
+  .md :global(.mdvar) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--panel-2);
+    font-size: 0.9em;
+    vertical-align: middle;
+  }
+  .md :global(.mdin.bad) {
+    border-color: var(--red);
+  }
+  .md :global(.mdin-name) {
+    font-family: var(--mono);
+    color: var(--fg-dim);
+  }
+  .md :global(.mdin input[type="range"]) {
+    width: 140px;
+    accent-color: var(--accent);
+  }
+  .md :global(.mdin output) {
+    min-width: 2.5em;
+    font-family: var(--mono);
+    text-align: right;
+  }
+  .md :global(.mdin input[type="text"]),
+  .md :global(.mdin select) {
+    padding: 1px 4px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: inherit;
+  }
+  .md :global(input.mdswitch) {
+    appearance: none;
+    position: relative;
+    width: 28px;
+    height: 16px;
+    margin: 0;
+    border-radius: 999px;
+    background: var(--border-strong);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .md :global(input.mdswitch::before) {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--fg);
+    transition: transform 0.15s;
+  }
+  .md :global(input.mdswitch:checked) {
+    background: var(--green);
+  }
+  .md :global(input.mdswitch:checked::before) {
+    transform: translateX(12px);
+    background: var(--on-accent);
+  }
+  .md :global(.mdexpr) {
+    padding: 0 4px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    background: var(--cyan-dim);
+    color: var(--accent-fg);
+  }
+  .md :global(.mdexpr.err) {
+    background: color-mix(in srgb, var(--red) 15%, transparent);
+    color: var(--red);
+  }
+  .md :global(a.pathref) {
+    font-family: var(--mono);
+    font-size: 0.92em;
+  }
+  .md :global(.codewrap) {
+    position: relative;
+  }
+  .md :global(button.mdcopy),
+  .md :global(button.sketch-edit) {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 2px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--panel);
+    color: var(--fg-dim);
+    font-size: 11px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .md :global(.codewrap:hover > button.mdcopy),
+  .md :global(.mdsketch:hover > button.sketch-edit),
+  .md :global(button.mdcopy:focus-visible),
+  .md :global(button.sketch-edit:focus-visible) {
+    opacity: 1;
+  }
+  .md :global(.mdsketch) {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+  }
+  .md :global(button.mddraw) {
+    padding: 10px 18px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--panel-2);
+    color: var(--fg-dim);
+    cursor: pointer;
+  }
+  .md :global(.mdtabs) {
+    margin: 0.8em 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .md :global(.mdtabbar) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .md :global(button.mdtab) {
+    padding: 5px 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--fg-dim);
+    cursor: pointer;
+  }
+  .md :global(button.mdtab.on) {
+    color: var(--fg);
+    border-bottom-color: var(--accent);
+  }
+  .md :global(.mdtabpanel) {
+    padding: 2px 12px;
+  }
+  .md :global(.mdflowwrap) {
+    margin: 0.8em 0;
+    overflow-x: auto;
+  }
+  .md :global(svg.mdflow) {
+    max-width: 100%;
+    height: auto;
+  }
+  .md :global(.fl-node) {
+    fill: var(--panel-2);
+    stroke: var(--accent);
+    stroke-width: 1.4;
+  }
+  .md :global(.fl-label) {
+    fill: var(--fg);
+    font: 12px var(--ui-font);
+    text-anchor: middle;
+  }
+  .md :global(.fl-edge) {
+    fill: none;
+    stroke: var(--fg-dim);
+    stroke-width: 1.4;
+  }
+  .md :global(.fl-edge.dashed) {
+    stroke-dasharray: 5 4;
+  }
+  .md :global(.fl-head) {
+    fill: var(--fg-dim);
+  }
+  .md :global(.fl-lbg) {
+    fill: var(--panel);
+  }
+  .md :global(.fl-elabel) {
+    fill: var(--fg-dim);
+    font: 11px var(--ui-font);
+    text-anchor: middle;
+  }
+  .md :global(.mdpinout) {
+    display: inline-block;
+    max-width: 100%;
+    margin: 0.8em 0;
+    padding: 8px 10px;
+    overflow-x: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--panel-2);
+    font-size: 12px;
+  }
+  .md :global(.pohead) {
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  .md :global(.pobody) {
+    display: flex;
+  }
+  .md :global(.pocol),
+  .md :global(.polist) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .md :global(.pocol li) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 19px;
+  }
+  .md :global(.pocol.l li) {
+    justify-content: flex-end;
+  }
+  .md :global(.pocol.r .pdot) {
+    order: -1;
+  }
+  .md :global(.pochip) {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    margin: 0 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--fg) 10%, var(--panel));
+    color: var(--fg-dim);
+    font-size: 11px;
+    writing-mode: vertical-rl;
+  }
+  .md :global(.pdot) {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--border-strong);
+  }
+  .md :global(.pin.on .pdot) {
+    background: var(--hue);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--hue) 35%, transparent);
+  }
+  .md :global(.plabel) {
+    min-width: 2.6em;
+    font-family: var(--mono);
+    text-align: center;
+  }
+  .md :global(.pin.power .plabel) {
+    color: var(--red);
+  }
+  .md :global(.pin.gnd .plabel),
+  .md :global(.pin.ctrl .plabel) {
+    color: var(--fg-faint);
+  }
+  .md :global(.ptag:not(.none)) {
+    padding: 0 6px;
+    border-radius: 999px;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--hue) 22%, transparent);
+    color: color-mix(in srgb, var(--hue) 75%, var(--fg));
+  }
+  .md :global(.ponote.warn) {
+    margin-top: 6px;
+    color: var(--red);
+  }
+  .md :global(.wire) {
+    display: inline-block;
+    width: 34px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 4px;
+    vertical-align: middle;
+    background: var(--w);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 25%, transparent);
+  }
+  .md :global(.wire.striped) {
+    background: repeating-linear-gradient(45deg, var(--w) 0 5px, var(--w2) 5px 10px);
+  }
+  .md :global(.wire.none) {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .md :global(.wname) {
+    color: var(--fg-dim);
+    font-size: 0.9em;
+  }
+  .md :global(table.mdwiring),
+  .md :global(table.mdbom) {
+    margin: 0.8em 0;
+  }
+  .md :global(.mdbom .num) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .md :global(.mdbom tfoot td) {
+    font-weight: 600;
+    border-top: 2px solid var(--border-strong);
   }
 </style>

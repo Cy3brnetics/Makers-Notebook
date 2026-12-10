@@ -1,0 +1,586 @@
+# Svelte 5 (runes) skeletons. Plain JavaScript so they drop into JS or TS projects.
+%%% UiApp.svelte
+---
+{{{header}}}
+<script>
+  // {{{title_comment}}}: mount with mount(UiApp, { target }) or use <UiApp /> in a page.
+  import "./ui.css";
+  import { onMount } from "svelte";
+  import { ui, nav, device, set, API_BASE } from "./ui-state.svelte.js";
+  import { run, start } from "./ui-handlers.js";
+  import { go, show } from "./ui-routes.js";
+{{{imports}}}
+  // Inputs that are not bound to a state variable keep their value here.
+  const loc = $state({{{loc}}});
+  const tabsel = $state({});
+  const fmt = (v, d) => (typeof v !== "number" ? String(v) : d !== undefined && d !== null ? v.toFixed(d) : String(Math.round(v * 100) / 100));
+  const split = (s) => String(s).split(",").map((x) => x.trim()).filter(Boolean);
+  const rows = (csv) => String(csv).split("\n").filter((l) => l.trim()).map((l) => l.split(",").map((c) => c.trim()));
+  const local = (name, v) => set(name, v, "local");
+  void [ui, loc, tabsel, fmt, split, rows, local, run, show, go];
+  onMount(start);
+  // <user-code id=script>
+  // </user-code>
+</script>
+
+<div class="mn-app">
+{{#topbar}}<div class="mn-topbar">{{#nav}}<nav class="mn-nav" aria-label="Pages">{{{nav}}}</nav>{{/nav}}{#if API_BASE}<span class="mn-status" class:mn-ok={device.online === true} class:mn-off={device.online === false}>{device.online ? "connected" : device.online === false ? "offline" : "connecting"}</span>{/if}</div>
+{{/topbar}}{{{shell_header}}}<div class="mn-shell-body">
+{{{shell_sidebar}}}<main id="mn-main" class="mn-main" tabindex="-1">
+{{{pages}}}</main>
+</div>
+{{{shell_footer}}}<!-- <user-code id=markup> -->
+<!-- </user-code> -->
+</div>
+{#if !API_BASE}<div class="mn-simlog" role="log" aria-label="Simulated device">{#each device.log as line, i (i)}<div>{line}</div>{/each}</div>{/if}
+%%% ui-state.svelte.js
+---
+{{{header}}}
+// The UI's state: one reactive object, plus an optional link to a device
+// running this design's ESP32, MicroPython or Python output (same JSON API).
+
+/** A device to talk to, e.g. "http://192.168.4.1"; "" simulates GPIO in the browser. */
+export const API_BASE = "{{api_base}}";
+const POLL_MS = {{{poll_ms}}};
+const TYPES = {{{types}}};
+
+export const ui = $state({{{defaults}}});
+export const nav = $state({ page: "{{first_page}}", params: {} });
+export const device = $state({ online: null, log: [] });
+
+function coerce(t, v) {
+  if (t === "list") return Array.isArray(v) ? v : [];
+  if (t === "record") return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  if (t === "bool") return v === true || v === "true" || v === 1 || v === "1" || v === "on";
+  if (t === "int") return Math.round(Number(v)) || 0;
+  if (t === "number") return Number(v) || 0;
+  return v == null ? "" : String(v);
+}
+const wire = (v) => (typeof v === "boolean" ? (v ? "1" : "0") : String(v));
+
+function applyState(obj) {
+  if (!obj || typeof obj !== "object") return;
+  device.online = true;
+  for (const k of Object.keys(obj)) if (k in TYPES) ui[k] = coerce(TYPES[k], obj[k]);
+}
+
+let queue = Promise.resolve();
+/** POST to the device, in order; its reply is the new state. */
+export function post(path) {
+  queue = queue
+    .then(() => fetch(API_BASE + path, { method: "POST" }))
+    .then((r) => (r.ok ? r.json() : null))
+    .then(applyState)
+    .catch(() => (device.online = false));
+  return queue;
+}
+
+/** from: "ui" (also sent to the device), "local" (not sent), "device". */
+export function set(name, v, from = "ui") {
+  if (!(name in TYPES)) return;
+  ui[name] = coerce(TYPES[name], v);
+  if (API_BASE && from === "ui" && typeof ui[name] !== "object") post("/api/set?name=" + encodeURIComponent(name) + "&value=" + encodeURIComponent(wire(ui[name])));
+}
+
+export function log(msg) {
+  console.info("[device] " + msg);
+  device.log = [...device.log.slice(-39), msg];
+}
+
+/** Poll the device's state; returns a stop function. */
+export function startSync() {
+  if (!API_BASE) return () => {};
+  let stopped = false;
+  const tick = () =>
+    fetch(API_BASE + "/api/state")
+      .then((r) => r.json())
+      .then(applyState)
+      .catch(() => (device.online = false))
+      .then(() => !stopped && setTimeout(tick, POLL_MS));
+  tick();
+  return () => (stopped = true);
+}
+%%% ui-handlers.js
+---
+{{{header}}}
+// Handlers: what events do. GPIO handlers go to the device when API_BASE is
+// set, otherwise they are simulated (see the log in the corner).
+import { ui, set, post, log, API_BASE, startSync } from "./ui-state.svelte.js";
+import { api, validate, SCHEMA } from "./ui-api.js";
+import { go, href, param } from "./ui-routes.js";
+
+const HANDLERS = {{{handlers}}};
+
+// custom_code handlers: value is the event's value; read ui.<name>, change
+// state with set(name, value), run other handlers with run(id, value).
+const custom = {
+{{{custom}}}};
+
+// <user-code id=helpers>
+// </user-code>
+
+/** INTEGRATION POINT (auth): replace with your sign-in service. The stub accepts any email with a 4+ character password. */
+export const auth = {
+  async login(email, password, name = "") {
+    // <user-code id=auth_login>
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("Enter a valid email address.");
+    if (password.length < 4) throw new Error("Wrong email or password.");
+    return { email, name: name || email.split("@")[0] };
+    // </user-code>
+  },
+  async logout() {
+    // <user-code id=auth_logout>
+    // </user-code>
+  },
+};
+
+export function toast(message, tone = "info") {
+  let area = document.querySelector(".mn-toasts");
+  if (!area) {
+    area = document.createElement("div");
+    area.className = "mn-toasts mn-toasts-bottom-right";
+    area.setAttribute("role", "status");
+    document.body.appendChild(area);
+  }
+  const t = document.createElement("div");
+  t.className = "mn-toast mn-tone-" + tone;
+  t.textContent = message;
+  area.appendChild(t);
+  setTimeout(() => t.remove(), 4000);
+}
+const errorText = (e) => (e && e.errors ? Object.entries(e.errors).map(([k, v]) => k + " " + v).join("; ") : String(e && e.message ? e.message : e));
+
+const wire = (v) => (typeof v === "boolean" ? (v ? "1" : "0") : String(v));
+const simRaw = {};
+function simulate(id, h, value) {
+  const p = h.params;
+  if (h.kind === "gpio_write") {
+    const v = p.var ? ui[p.var] : p.value !== undefined ? p.value : value;
+    log((p.mode === "pwm" ? "PWM GPIO " + p.pin + " duty " : "GPIO " + p.pin + " = ") + wire(v));
+  } else if (h.kind === "gpio_read") {
+    const last = simRaw[id] === undefined ? 2048 : simRaw[id];
+    const raw = p.mode === "analog" ? Math.max(0, Math.min(4095, Math.round(last + (Math.random() - 0.5) * 400))) : Math.random() < 0.5 ? 0 : 1;
+    simRaw[id] = raw;
+    set(p.var, raw * (p.scale === undefined ? 1 : p.scale) + (p.offset || 0), "device");
+  } else log("handler " + id + " runs on the device");
+}
+
+const sockets = {};
+function socket(url) {
+  let s = sockets[url];
+  if (s && s.readyState <= 1) return s;
+  s = sockets[url] = new WebSocket(url);
+  s.onmessage = (e) => {
+    try {
+      const m = JSON.parse(e.data);
+      if (m && m.set) for (const k of Object.keys(m.set)) set(k, m.set[k], "device");
+    } catch {
+      /* not for us */
+    }
+  };
+  return s;
+}
+
+export function run(id, value) {
+  const h = HANDLERS[id];
+  if (!h) return;
+  const p = h.params;
+  if (h.side === "device" || h.kind === "gpio_write" || h.kind === "gpio_read") {
+    if (API_BASE) post("/api/event?h=" + encodeURIComponent(id) + "&v=" + encodeURIComponent(value === undefined ? "" : wire(value)));
+    else simulate(id, h, value);
+    return;
+  }
+  switch (h.kind) {
+    case "set_state": {
+      const op = p.op || (p.value !== undefined ? "set" : "from_event");
+      const step = p.step === undefined ? 1 : Number(p.step);
+      if (op === "toggle") set(p.var, !ui[p.var]);
+      else if (op === "inc") set(p.var, Number(ui[p.var]) + step);
+      else if (op === "dec") set(p.var, Number(ui[p.var]) - step);
+      else if (op === "set") set(p.var, p.value);
+      else set(p.var, value);
+      break;
+    }
+    case "navigate": {
+      const ps = {};
+      for (const [k, v] of Object.entries(p.params || {})) ps[k] = ui[v];
+      go(p.page, ps);
+      break;
+    }
+    case "crud": {
+      const rec = p.record_var ? ui[p.record_var] : value && typeof value === "object" ? value : {};
+      const idOf = () => (p.id_var ? ui[p.id_var] : p.id_param ? param(p.id_param) : rec.id);
+      const a = p.action;
+      const job = a === "list" ? api.list(p.collection) : a === "get" ? api.get(p.collection, idOf()) : a === "create" ? api.create(p.collection, rec) : a === "update" ? api.update(p.collection, idOf() ?? rec.id, rec) : api.remove(p.collection, idOf() ?? rec.id);
+      job.then(
+        (v) => {
+          if (p.var) set(p.var, v);
+          document.querySelectorAll('[collection="' + p.collection + '"]').forEach((el) => el.render && el.render());
+        },
+        (e) => toast(errorText(e), "danger"),
+      );
+      break;
+    }
+    case "validate": {
+      const errs = validate(p.collection, ui[p.record_var] || {});
+      if (p.errors_var) set(p.errors_var, Object.entries(errs).map(([k, v]) => k + " " + v).join("\n"));
+      break;
+    }
+    case "toast":
+      toast(p.message, p.tone || "info");
+      break;
+    case "auth_login": {
+      const v = value && typeof value === "object" ? value : {};
+      const email = p.email_var ? String(ui[p.email_var] ?? "") : v.email || "";
+      const pass = p.password_var ? String(ui[p.password_var] ?? "") : v.password || "";
+      auth.login(email, pass, v.name || "").then(
+        (user) => {
+          if (p.user_var) set(p.user_var, typeof ui[p.user_var] === "object" ? user : user.email);
+          if (p.then) go(p.then);
+        },
+        (e) => toast(errorText(e), "danger"),
+      );
+      break;
+    }
+    case "auth_logout":
+      auth.logout().then(() => {
+        if (p.user_var) set(p.user_var, typeof ui[p.user_var] === "object" ? {} : "");
+        if (p.then) go(p.then);
+      });
+      break;
+    case "fetch_json":
+      fetch(p.url)
+        .then((r) => r.json())
+        .then((j) => {
+          let x = j;
+          for (const k of String(p.path || "").split(".").filter(Boolean)) x = x && typeof x === "object" ? x[k] : undefined;
+          const map = p.map || {};
+          const pick = (o) => {
+            if (!Object.keys(map).length) return o;
+            const out = {};
+            for (const [k, path] of Object.entries(map)) {
+              let y = o;
+              for (const s of String(path).split(".").filter(Boolean)) y = y && typeof y === "object" ? y[s] : undefined;
+              out[k] = y;
+            }
+            return out;
+          };
+          set(p.var, Array.isArray(x) ? x.map(pick) : x && typeof x === "object" ? pick(x) : x);
+        })
+        .catch((e) => log("fetch_json " + id + ": " + e));
+      break;
+    case "http_call": {
+      const init = { method: p.method || "GET" };
+      if (p.body_var && init.method !== "GET") init.body = String(ui[p.body_var]);
+      fetch(p.url, init)
+        .then((r) => r.text())
+        .then((t) => p.var && set(p.var, t))
+        .catch((e) => log("http_call " + id + ": " + e));
+      break;
+    }
+    case "ws_send": {
+      const s = socket(p.url);
+      const msg = JSON.stringify({ handler: id, value, state: ui });
+      if (s.readyState === 1) s.send(msg);
+      else s.addEventListener("open", () => s.send(msg), { once: true });
+      break;
+    }
+    case "custom_code":
+      custom[id]?.(value);
+      break;
+  }
+}
+
+/** Start client timers and the device link; returns a stop function. */
+export function start() {
+  window.MN_HOST = { schema: SCHEMA, ...api, href, go: (pg, ps) => go(pg, ps), param };
+  const timers = [];
+  for (const h of Object.values(HANDLERS)) {
+    if (h.kind === "timer" && (h.side === "client" || !API_BASE)) timers.push(setInterval(() => run(h.params.run), Math.max(20, h.params.interval_ms)));
+  }
+  const stop = startSync();
+  return () => {
+    timers.forEach(clearInterval);
+    stop();
+  };
+}
+%%% custom
+---
+  {{{id}}}(value) {
+    // <user-code id={{{id}}}>
+{{{code}}}    // </user-code>
+  },
+%%% ui-routes.svelte.js
+---
+{{{header}}}
+// Pages and in-app navigation (no router dependency: the embedded app switches pages itself).
+import { nav } from "./ui-state.svelte.js";
+
+export const PAGES = {{{pages}}};
+const fill = (path, ps) => path.replace(/:([a-z_][a-z0-9_]*)/g, (_, k) => encodeURIComponent(ps && ps[k] !== undefined ? String(ps[k]) : ""));
+export const href = (page, params = {}) => "#" + fill((PAGES.find((p) => p.id === page) || { path: "/" }).path, params);
+export function go(page, params = {}, e) {
+  if (e) e.preventDefault();
+  nav.page = page;
+  nav.params = params;
+}
+export const show = (page) => go(page);
+export const current = (id) => nav.page === id;
+export const param = (k) => nav.params[k];
+export function navPages(ids) {
+  const list = Array.isArray(ids) ? ids : String(ids || "").split(",").filter(Boolean);
+  return list.length ? PAGES.filter((p) => list.includes(p.id)) : PAGES.filter((p) => !p.hidden && !p.path.includes(":"));
+}
+%%% ui-routes.kit.js
+---
+{{{header}}}
+// Pages and navigation through SvelteKit's router.
+import { goto } from "$app/navigation";
+import { page as kit } from "$app/state";
+
+export const PAGES = {{{pages}}};
+const fill = (path, ps) => path.replace(/:([a-z_][a-z0-9_]*)/g, (_, k) => encodeURIComponent(ps && ps[k] !== undefined ? String(ps[k]) : ""));
+export const href = (page, params = {}) => fill((PAGES.find((p) => p.id === page) || { path: "/" }).path, params);
+export function go(page, params = {}, e) {
+  if (e) e.preventDefault();
+  goto(href(page, params));
+}
+export const show = (page) => go(page);
+const matches = (path, url) => {
+  const a = path.split("/");
+  const b = url.split("/");
+  return a.length === b.length && a.every((s, i) => s.startsWith(":") || s === b[i]);
+};
+export const current = (id) => {
+  const p = PAGES.find((x) => x.id === id);
+  return !!p && matches(p.path, kit.url.pathname);
+};
+export const param = (k) => kit.params[k];
+export function navPages(ids) {
+  const list = Array.isArray(ids) ? ids : String(ids || "").split(",").filter(Boolean);
+  return list.length ? PAGES.filter((p) => list.includes(p.id)) : PAGES.filter((p) => !p.hidden && !p.path.includes(":"));
+}
+%%% ui-api.js
+---
+{{{header}}}
+// One API client for the collections: {{{mode_comment}}}
+export const SCHEMA = {{{schema}}};
+const SEED = {{{seed}}};
+export const DATA_MODE = "{{{mode}}}";
+const BASE = (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_API_BASE) || "/api";
+
+/** Field rules → messages (the backends use the same rules and words). */
+export function validate(coll, rec) {
+  const errs = {};
+  for (const f of (SCHEMA.collections[coll] || { fields: [] }).fields) {
+    const v = rec[f.name];
+    if (v === undefined || v === null || v === "") {
+      if (f.required) errs[f.name] = "is required";
+      continue;
+    }
+    if (f.type === "int" || f.type === "number" || f.type === "ref") {
+      if (typeof v !== "number" || Number.isNaN(v)) errs[f.name] = "must be a number";
+      else if (f.type !== "number" && !Number.isInteger(v)) errs[f.name] = "must be a whole number";
+      else if (f.min !== undefined && v < f.min) errs[f.name] = "must be at least " + f.min;
+      else if (f.max !== undefined && v > f.max) errs[f.name] = "must be at most " + f.max;
+      continue;
+    }
+    if (f.type === "bool") {
+      if (typeof v !== "boolean") errs[f.name] = "must be true or false";
+      continue;
+    }
+    const s = String(v);
+    if (f.min !== undefined && s.length < f.min) errs[f.name] = "must be at least " + f.min + " characters";
+    else if (f.max !== undefined && s.length > f.max) errs[f.name] = "must be at most " + f.max + " characters";
+    else if (f.type === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) errs[f.name] = "must be an email address";
+    else if (f.type === "url" && !/^https?:\/\//.test(s)) errs[f.name] = "must be a URL (http:// or https://)";
+    else if (f.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(s)) errs[f.name] = "must be a date (YYYY-MM-DD)";
+    else if (f.type === "datetime" && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) errs[f.name] = "must be a date and time (YYYY-MM-DDTHH:MM)";
+    else if (f.type === "enum" && !(f.options || []).includes(s)) errs[f.name] = "must be one of: " + (f.options || []).join(", ");
+  }
+  return errs;
+}
+function check(c, r) {
+  const e = validate(c, r);
+  if (Object.keys(e).length) throw Object.assign(new Error("invalid"), { errors: e });
+}
+const key = (c) => "mn:{{{slug}}}:" + c;
+function table(c) {
+  try {
+    const t = JSON.parse(localStorage.getItem(key(c)) || "null");
+    if (t) return t;
+  } catch {
+    /* blocked storage */
+  }
+  return JSON.parse(JSON.stringify(SEED[c] || []));
+}
+function store(c, t) {
+  try {
+    localStorage.setItem(key(c), JSON.stringify(t));
+  } catch {
+    /* blocked storage */
+  }
+}
+const local = {
+  async list(c) {
+    return table(c);
+  },
+  async get(c, id) {
+    const r = table(c).find((x) => String(x.id) === String(id));
+    if (!r) throw new Error("not found");
+    return r;
+  },
+  async create(c, r) {
+    check(c, r);
+    const t = table(c);
+    const out = { ...r, id: t.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1 };
+    store(c, [...t, out]);
+    return out;
+  },
+  async update(c, id, r) {
+    check(c, r);
+    const t = table(c);
+    const i = t.findIndex((x) => String(x.id) === String(id));
+    if (i < 0) throw new Error("not found");
+    t[i] = { ...r, id: t[i].id };
+    store(c, t);
+    return t[i];
+  },
+  async remove(c, id) {
+    store(
+      c,
+      table(c).filter((x) => String(x.id) !== String(id)),
+    );
+  },
+};
+async function call(method, path, body) {
+  const r = await fetch(BASE + path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 422) throw Object.assign(new Error("invalid"), { errors: (await r.json()).errors });
+  if (!r.ok) throw new Error(r.status + " " + r.statusText);
+  return r.status === 204 ? undefined : r.json();
+}
+const rest = {
+  list: (c) => call("GET", "/" + c),
+  get: (c, id) => call("GET", "/" + c + "/" + encodeURIComponent(id)),
+  create: async (c, r) => (check(c, r), call("POST", "/" + c, r)),
+  update: async (c, id, r) => (check(c, r), call("PUT", "/" + c + "/" + encodeURIComponent(id), r)),
+  remove: (c, id) => call("DELETE", "/" + c + "/" + encodeURIComponent(id)),
+};
+export const api = DATA_MODE === "rest" ? rest : local;
+%%% kit.page
+---
+{{{header}}}
+<script>
+  import { ui, set } from "$lib/mnui/ui-state.svelte.js";
+  import { run } from "$lib/mnui/ui-handlers.js";
+  import { go, show } from "$lib/mnui/ui-routes.js";
+{{{imports}}}  // Inputs that are not bound to a state variable keep their value here.
+  const loc = $state({{{loc}}});
+  const tabsel = $state({});
+  const fmt = (v, d) => (typeof v !== "number" ? String(v) : d !== undefined && d !== null ? v.toFixed(d) : String(Math.round(v * 100) / 100));
+  const split = (s) => String(s).split(",").map((x) => x.trim()).filter(Boolean);
+  const rows = (csv) => String(csv).split("\n").filter((l) => l.trim()).map((l) => l.split(",").map((c) => c.trim()));
+  const local = (name, v) => set(name, v, "local");
+  void [ui, loc, tabsel, fmt, split, rows, local, run, show, go];
+  // <user-code id=script>
+  // </user-code>
+</script>
+
+<svelte:head>
+  <title>{{title}}</title>
+  {{#description}}<meta name="description" content="{{description}}" />{{/description}}
+</svelte:head>
+
+{{{markup}}}
+%%% kit.layout
+---
+{{{header}}}
+<script>
+  import "$lib/mnui/ui.css";
+  import { onMount } from "svelte";
+  import { page } from "$app/state";
+  import { ui, set } from "$lib/mnui/ui-state.svelte.js";
+  import { run, start } from "$lib/mnui/ui-handlers.js";
+  import { go, show } from "$lib/mnui/ui-routes.js";
+{{{imports}}}  let { children } = $props();
+  const loc = $state({{{loc}}});
+  const tabsel = $state({});
+  const NO_LAYOUT = {{{no_layout}}};
+  const layout = $derived(!NO_LAYOUT.some((p) => p.split("/").length === page.url.pathname.split("/").length && p.split("/").every((s, i) => s.startsWith(":") || s === page.url.pathname.split("/")[i])));
+  const fmt = (v, d) => (typeof v !== "number" ? String(v) : d !== undefined && d !== null ? v.toFixed(d) : String(Math.round(v * 100) / 100));
+  const local = (name, v) => set(name, v, "local");
+  void [ui, loc, tabsel, fmt, local, run, show, go];
+  onMount(start);
+</script>
+
+<div class="mn-app" data-layout={String(layout)}>
+<a class="mn-skip" href="#mn-main">Skip to content</a>
+{{{shell_header}}}<div class="mn-shell-body">
+{{{shell_sidebar}}}<main id="mn-main" class="mn-main" tabindex="-1">
+{@render children()}
+</main>
+</div>
+{{{shell_footer}}}</div>
+%%% kit.app.html
+---
+{{{header}}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{{title}}</title>
+%sveltekit.head%
+</head>
+<body data-sveltekit-preload-data="hover">
+<div style="display: contents">%sveltekit.body%</div>
+</body>
+</html>
+%%% kit.svelte.config.js
+---
+{{{header}}}
+import adapter from "@sveltejs/adapter-static";
+
+/** @type {import('@sveltejs/kit').Config} */
+export default {
+  kit: {
+    // A client-rendered app: every route falls back to index.html, so it also runs from static hosting.
+    adapter: adapter({ fallback: "index.html" }),
+  },
+  compilerOptions: { customElement: false },
+};
+%%% kit.vite.config.js
+---
+{{{header}}}
+import { sveltekit } from "@sveltejs/kit/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [sveltekit()],
+  server: {
+    port: 5173,{{#proxy}}
+    // The paired backend serves the collections.
+    proxy: { "/api": "http://127.0.0.1:{{{proxy}}}" },{{/proxy}}
+  },
+});
+%%% kit.package.json
+---
+{
+  "name": "{{{slug}}}",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Generated by Maker's Notebook UI builder",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "^3.0.8",
+    "@sveltejs/kit": "^2.21.0",
+    "@sveltejs/vite-plugin-svelte": "^5.0.3",
+    "svelte": "^5.33.0",
+    "vite": "^6.3.0"
+  }
+}

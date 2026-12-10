@@ -236,13 +236,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(project UNINDEXED, path, symbo
 ";
 
 /// Encode a path component for FAT (plain layout): `%XX` for characters
-/// FAT can't hold, `%` itself, and trailing dots/spaces.
+/// FAT can't hold (including anything outside the BMP), `%` itself, and
+/// trailing dots/spaces.
 pub fn fat_component(c: &str) -> String {
     let mut out = String::new();
     let chars: Vec<char> = c.chars().collect();
     for (i, ch) in chars.iter().enumerate() {
         let trailing = i == chars.len() - 1 && (*ch == '.' || *ch == ' ');
-        if "\"*/:<>?\\|%".contains(*ch) || (*ch as u32) < 0x20 || trailing {
+        // Outside the BMP (emoji...) needs UTF-16 surrogates, which the FAT
+        // driver refuses (found by the round-trip property test).
+        if "\"*/:<>?\\|%".contains(*ch) || (*ch as u32) < 0x20 || (*ch as u32) > 0xFFFF || trailing {
             for b in ch.to_string().bytes() {
                 out.push_str(&format!("%{b:02X}"));
             }
@@ -514,6 +517,21 @@ impl Vault {
         let mut pg = Progress { total_files: items.iter().filter(|i| i.2.is_file()).count() as u64, total_bytes: items.iter().filter(|i| i.2.is_file()).map(|i| i.2.len()).sum(), ..Default::default() };
 
         let layout = self.header.layout;
+        if layout == Layout::Plain {
+            // FAT is case-insensitive: `Readme.md` and `README.md` are one
+            // entry, and the second write used to overwrite the first
+            // (found by the round-trip property test). Refuse before
+            // writing anything.
+            let mut seen: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
+            for (rel, _, _) in &items {
+                let key = rel.split('/').map(|c| fat_component(c).to_lowercase()).collect::<Vec<_>>().join("/");
+                if let Some(other) = seen.insert(key, rel) {
+                    return Err(Error::Invalid(format!(
+                        "'{other}' and '{rel}' differ only in letter case, which the plain (FAT) layout can't hold: use the packed layout"
+                    )));
+                }
+            }
+        }
         if layout == Layout::Plain {
             self.fs().root_dir().open_dir("projects")?.create_dir(&fat_component(name))?;
         }

@@ -18,6 +18,24 @@ struct Staged {
     staged_ms: u64,
     /// BLAKE3 of the working file when this was staged; `None` = the file did not exist.
     base: Option<String>,
+    /// Who proposed it (provenance), set only by the app itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<StagedOrigin>,
+}
+
+/// Where a staged proposal came from: an agent (a `sandbox_run` the app
+/// recorded) or a chat thread (checked against the thread when applied).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct StagedOrigin {
+    #[serde(default)]
+    pub agent: Option<mn_provenance::AgentSpec>,
+    #[serde(default)]
+    pub run: Option<String>,
+    #[serde(default)]
+    pub thread: Option<String>,
+    /// What produced it, for the review list (`sandbox_run: $ npm test`).
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -36,6 +54,9 @@ pub struct Entry {
     /// The working file changed (or appeared, or vanished) since staging.
     pub base_changed: bool,
     pub bytes: u64,
+    /// What produced it (`sandbox_run: …`, a chat thread), when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 pub struct Sandbox {
@@ -106,8 +127,22 @@ impl Sandbox {
         std::fs::read(self.root.join(rel)).ok().map(|b| hash(&b))
     }
 
-    /// Stage the complete proposed content of one file. Staging the same path again replaces it.
+    /// Stage the complete proposed content of one file, with no origin (tests;
+    /// the app stages through [`Sandbox::stage_from`]). Staging the same path again replaces it.
+    #[cfg(test)]
     pub fn stage(&self, path: &str, text: &str) -> Result<Entry, String> {
+        self.stage_from(path, text, None)
+    }
+
+    /// Who proposed the staged content of `path`, if the app recorded it.
+    pub fn origin(&self, path: &str) -> Option<StagedOrigin> {
+        let rel = safe_rel(path).ok()?;
+        self.load().files.into_iter().find(|f| f.path == rel).and_then(|f| f.origin)
+    }
+
+    /// Stage the complete proposed content of one file, recording who proposed
+    /// it. Staging the same path again replaces it.
+    pub fn stage_from(&self, path: &str, text: &str, origin: Option<StagedOrigin>) -> Result<Entry, String> {
         let rel = safe_rel(path)?;
         let dest = self.file_path(&rel);
         if let Some(d) = dest.parent() {
@@ -117,7 +152,7 @@ impl Sandbox {
         let mut m = self.load();
         m.project = self.root.to_string_lossy().into_owned();
         m.files.retain(|f| f.path != rel);
-        m.files.push(Staged { path: rel.clone(), staged_ms: now_ms(), base: self.working_hash(&rel) });
+        m.files.push(Staged { path: rel.clone(), staged_ms: now_ms(), base: self.working_hash(&rel), origin });
         self.save(&m)?;
         self.list().into_iter().find(|e| e.path == rel).ok_or_else(|| "staging failed".to_string())
     }
@@ -130,7 +165,8 @@ impl Sandbox {
             .filter_map(|f| {
                 let bytes = std::fs::metadata(self.file_path(&f.path)).ok()?.len();
                 let base_changed = self.working_hash(&f.path) != f.base;
-                Some(Entry { new_file: f.base.is_none(), base_changed, bytes, path: f.path, staged_ms: f.staged_ms })
+                let from = f.origin.as_ref().and_then(|o| o.label.clone().or_else(|| o.thread.as_ref().map(|t| format!("chat {t}"))));
+                Some(Entry { new_file: f.base.is_none(), base_changed, bytes, path: f.path, staged_ms: f.staged_ms, from })
             })
             .collect();
         out.sort_by(|a, b| a.path.cmp(&b.path));

@@ -1,0 +1,18 @@
+[package]
+name = "mn-workflow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Plans shared by the human and the AI: a hand-editable Markdown plan file, hard-coded rules for who may do which step, dependency-aware next actions, handoff briefings and permission-checked operations"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+mn-sqlite = { path = "../mn-sqlite" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -20,7 +20,7 @@ use minijinja::value::{Kwargs, Object, Value};
 use minijinja::{Environment, Error, ErrorKind, State, UndefinedBehavior};
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub mod builtin;
@@ -76,18 +76,6 @@ pub fn estimate_tokens(text: &str) -> u32 {
 /// Shared with the privacy firewall (`mn-privacy`), which adds the
 /// non-overridable hard denies (`.env*`, keys, credentials, `.git`, vault).
 pub use mn_privacy::Boundary;
-
-struct Matcher(mn_privacy::Policy);
-
-impl Matcher {
-    fn new(b: &Boundary) -> Result<Self, String> {
-        mn_privacy::Policy::from_boundary(b).map(Matcher).map_err(|e| e.to_string())
-    }
-
-    fn permits(&self, rel: &str) -> bool {
-        self.0.permits(rel)
-    }
-}
 
 // ---------------------------------------------------------------- result
 
@@ -173,7 +161,7 @@ struct Log {
 
 struct Shared {
     root: PathBuf,
-    matcher: Matcher,
+    policy: mn_privacy::Policy,
     provider: Arc<dyn AiProvider>,
     dry_run: bool,
     log: Mutex<Log>,
@@ -181,21 +169,9 @@ struct Shared {
 
 impl Shared {
     fn check_path(&self, rel: &str) -> Result<PathBuf, Error> {
-        let p = Path::new(rel);
-        if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir | Component::Prefix(_))) {
-            return Err(Error::new(ErrorKind::InvalidOperation, format!("{rel} is outside the project")));
-        }
-        let norm = rel.trim_start_matches("./");
-        if !self.matcher.permits(norm) {
-            return Err(Error::new(ErrorKind::InvalidOperation, format!("{rel} is outside the template context boundary")));
-        }
-        let full = self.root.join(norm);
-        let canon = full.canonicalize().map_err(|e| Error::new(ErrorKind::InvalidOperation, format!("{rel}: {e}")))?;
-        let root = self.root.canonicalize().map_err(|e| Error::new(ErrorKind::InvalidOperation, e.to_string()))?;
-        if !canon.starts_with(&root) {
-            return Err(Error::new(ErrorKind::InvalidOperation, format!("{rel} resolves outside the project")));
-        }
-        Ok(canon)
+        self.policy.resolve(&self.root, rel)
+            .map(|(_, path)| path)
+            .map_err(|e| Error::new(ErrorKind::InvalidOperation, e.to_string()))
     }
 
     fn read(&self, rel: &str) -> Result<String, Error> {
@@ -231,7 +207,7 @@ impl Shared {
             }
             let Ok(rel) = e.path().strip_prefix(&self.root) else { continue };
             let rel = rel.to_string_lossy().replace('\\', "/");
-            if g.is_match(&rel) && self.matcher.permits(&rel) {
+            if g.is_match(&rel) && self.policy.permits(&rel) {
                 out.push(rel);
                 if out.len() >= MAX_MATCHES {
                     break;
@@ -387,6 +363,23 @@ fn to_json(v: &Value) -> Option<serde_json::Value> {
     serde_json::to_value(v).ok()
 }
 
+fn input_field(shared: &Shared, value: Value, label: Option<String>, default: Option<Value>, choices: Option<Value>) -> Result<Value, Error> {
+    let Some(missing) = value.downcast_object_ref::<MissingInput>() else {
+        return Ok(value);
+    };
+    let name = missing.0.clone();
+    let mut log = shared.log.lock().unwrap();
+    if !log.fields.iter().any(|f| f.name == name) {
+        log.fields.push(Field {
+            label: label.unwrap_or_else(|| name.clone()),
+            name,
+            default: default.as_ref().and_then(to_json),
+            choices: choices.as_ref().and_then(to_json).and_then(|v| v.as_array().cloned()),
+        });
+    }
+    Ok(default.unwrap_or_else(|| Value::from("")))
+}
+
 fn environment(shared: Arc<Shared>) -> Environment<'static> {
     let mut env = Environment::new();
     env.set_fuel(Some(FUEL));
@@ -397,21 +390,32 @@ fn environment(shared: Arc<Shared>) -> Environment<'static> {
     env.add_filter("prompt", move |value: Value, label: Option<String>, kw: Kwargs| -> Result<Value, Error> {
         let default: Option<Value> = kw.get("default")?;
         let choices: Option<Value> = kw.get("choices")?;
+        let kind: Option<String> = kw.get("type")?;
         kw.assert_all_used()?;
-        let Some(missing) = value.downcast_object_ref::<MissingInput>() else {
-            return Ok(value);
-        };
-        let name = missing.0.clone();
-        let mut log = sh.log.lock().unwrap();
-        if !log.fields.iter().any(|f| f.name == name) {
-            log.fields.push(Field {
-                label: label.unwrap_or_else(|| name.clone()),
-                name,
-                default: default.as_ref().and_then(to_json),
-                choices: choices.as_ref().and_then(to_json).and_then(|v| v.as_array().cloned()),
-            });
+        let default = default.or_else(|| match kind.as_deref() {
+            Some("number") => Some(Value::from(0)),
+            Some("boolean") => Some(Value::from(false)),
+            _ => None,
+        });
+        input_field(&sh, value, label, default, choices)
+    });
+    let sh = shared.clone();
+    env.add_filter("toggle", move |value: Value, label: Option<String>, kw: Kwargs| {
+        let default = kw.get::<Option<bool>>("default")?.unwrap_or(false);
+        kw.assert_all_used()?;
+        input_field(&sh, value, label, Some(Value::from(default)), None)
+    });
+    let sh = shared.clone();
+    env.add_filter("select", move |state: &State, value: Value, args: minijinja::value::Rest<Value>| {
+        if args.first().is_some_and(|choices| choices.kind() == minijinja::value::ValueKind::Seq) {
+            let (choices, kw): (Vec<Value>, Kwargs) = minijinja::value::from_args(&args)?;
+            let default: Option<Value> = kw.get("default")?;
+            kw.assert_all_used()?;
+            let default = default.or_else(|| choices.first().cloned());
+            return input_field(&sh, value, None, default, Some(Value::from(choices)));
         }
-        Ok(default.unwrap_or_else(|| Value::from("")))
+        let (test, rest) = minijinja::value::from_args(&args)?;
+        minijinja::filters::select(state, value, test, rest).map(Value::from)
     });
     env.add_filter("csv_rows", |text: String| -> Result<Value, Error> {
         let mut rd = csv::ReaderBuilder::new().flexible(true).trim(csv::Trim::All).from_reader(text.as_bytes());
@@ -467,9 +471,16 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 /// Render a template source string.
 pub fn render(source: &str, opts: Options) -> Result<Rendered, TemplateError> {
+    let policy = mn_privacy::Policy::from_boundary(&opts.boundary)
+        .map_err(|e| TemplateError { message: e.to_string(), line: None })?;
+    render_with_policy(source, opts, policy)
+}
+
+/// Render with the active project policy, including its configured allow and deny rules.
+pub fn render_with_policy(source: &str, opts: Options, policy: mn_privacy::Policy) -> Result<Rendered, TemplateError> {
     let shared = Arc::new(Shared {
         root: opts.root,
-        matcher: Matcher::new(&opts.boundary).map_err(|m| TemplateError { message: m, line: None })?,
+        policy,
         provider: opts.provider,
         dry_run: opts.dry_run,
         log: Mutex::new(Log::default()),
@@ -535,6 +546,16 @@ mod tests {
     }
 
     #[test]
+    fn typed_fields_and_standard_sequence_select() {
+        let d = project();
+        let source = r#"{{ input.mcu | select(["ESP", "Pico"]) }}/{{ input.on | toggle("Battery", default=true) }}/{{ input.v | prompt("Voltage", type="number", default=3.3) }}/{{ [0,1,2] | select | list | length }}"#;
+        let result = render(source, Options::new(d.path())).unwrap();
+        assert_eq!(result.output, "ESP/True/3.3/2");
+        assert_eq!(result.fields[0].choices, Some(vec!["ESP".into(), "Pico".into()]));
+        assert_eq!(result.fields[1].default, Some(true.into()));
+    }
+
+    #[test]
     fn transclusion_within_boundary() {
         let d = project();
         let r = render(r#"{{ file.read("docs/a.md") }}{% for f in files.match("docs/*.md") %}[{{ f.name }}:{{ f.content | trim }}]{% endfor %}"#, Options::new(d.path())).unwrap();
@@ -556,6 +577,17 @@ mod tests {
         o.boundary.allow = vec!["docs/sub/**".into()];
         assert!(render(r#"{{ file.read("docs/a.md") }}"#, o).is_err());
         assert_eq!(render(r#"{{ file.exists("docs/a.md") }}|{{ file.exists("nope") }}"#, Options::new(d.path())).unwrap().output, "True|False");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_policy_applies_to_resolved_paths() {
+        let d = project();
+        std::os::unix::fs::symlink("docs/a.md", d.path().join("alias.md")).unwrap();
+        let ai = serde_json::json!({"context_boundary":{"blacklist":["docs/a.md"]}});
+        let policy = mn_privacy::Policy::from_ai_config(Some(&ai)).unwrap();
+        let result = render_with_policy(r#"{{ file.exists("alias.md") }}"#, Options::new(d.path()), policy).unwrap();
+        assert_eq!(result.output, "False");
     }
 
     #[test]

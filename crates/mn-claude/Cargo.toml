@@ -1,0 +1,20 @@
+[package]
+name = "mn-claude"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Claude Code headless runs: argument builder, stream-json event parser, run history, permission-prompt tool, per-run baselines and review"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mn-mcp = { path = "../mn-mcp" }
+mn-privacy = { path = "../mn-privacy" }
+globset = "0.4"
+blake3 = "1"
+similar = "2"
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"

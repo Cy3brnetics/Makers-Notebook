@@ -91,6 +91,13 @@ const TEST_REPORT: &str = r#"# Hardware test report: {{ input.device | prompt("D
 | Idle current | | | ☐ |
 | Self-test | PASS | | ☐ |
 
+{% set captures = files.match(input.captures | prompt("Measurement CSV glob", default="measurements/**/*.csv")) -%}
+{% for capture in captures -%}
+### Measurements from `{{ capture.path }}`
+
+{{ capture.content | code("csv") }}
+
+{% endfor -%}
 ## Result
 
 **{{ input.verdict | prompt("Overall verdict", default="PASS", choices=["PASS", "FAIL", "CONDITIONAL"]) }}**
@@ -131,7 +138,7 @@ const BOM: &str = r#"# Bill of materials: {{ project.name }}
 {% endfor -%}
 | **Total** | **{{ ns.qty }}** | | | **{{ "%.2f" | format(ns.cost) }}** |
 
-Prices come from the CSV. Live distributor pricing arrives with the inventory engine (Phase 9).
+Unit prices come from the CSV.
 {% else -%}
 `{{ path }}` not found. Create a CSV with columns `ref, qty, part, unit_cost`.
 {% endif -%}

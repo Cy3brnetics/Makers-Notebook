@@ -1,0 +1,28 @@
+{
+  "id": "code-explain-debounce",
+  "family": "code",
+  "prompt": "Explain what debounceRead in sketch/doorbell/doorbell.ino does.",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Five reads, 10 ms apart, majority vote.",
+  "checks": [
+    {
+      "kind": "facts",
+      "patterns": [
+        "(?i)\\b(5|five)\\b",
+        "(?i)10\\s*ms|10\\s*milli|ten milli|delay\\(10\\)",
+        "(?i)majority|most|more than half|at least (3|three)|three or more|3 or more"
+      ]
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

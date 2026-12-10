@@ -8,7 +8,16 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 /// Folders that are rebuilt from source and would bloat every snapshot.
-pub const DEFAULT_EXCLUDES: &[&str] = &["target", "node_modules", "dist", "build", ".pio", ".cache", "__pycache__", ".venv"];
+/// A plain name is skipped at any depth; an entry with a `/` is one folder,
+/// relative to the project root. `.maker/cache` is the app's own cache
+/// (search index, Claude Code run baselines, which are copies of project
+/// files): safe to delete, rebuilt on demand, never part of a snapshot.
+pub const DEFAULT_EXCLUDES: &[&str] = &["target", "node_modules", "dist", "build", ".pio", ".cache", "__pycache__", ".venv", ".maker/cache"];
+
+/// True when the folder at project-relative `rel` is left out by `excludes`.
+pub fn excluded(rel: &Path, excludes: &[&str]) -> bool {
+    excludes.iter().any(|x| if x.contains('/') { rel == Path::new(x) } else { rel.file_name().is_some_and(|n| n == *x) })
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Snapshot {
@@ -44,7 +53,7 @@ pub fn create(project: &Path, dir: &Path, label: &str, excludes: &[&str]) -> Res
     tar.follow_symlinks(false);
     let (mut files, mut source_bytes) = (0usize, 0u64);
     let walker = walkdir::WalkDir::new(project).follow_links(false).into_iter().filter_entry(|e| {
-        e.depth() == 0 || !(e.file_type().is_dir() && excludes.iter().any(|x| e.file_name() == *x))
+        e.depth() == 0 || !(e.file_type().is_dir() && e.path().strip_prefix(project).is_ok_and(|rel| excluded(rel, excludes)))
     });
     for e in walker {
         let e = e.map_err(|e| HistoryError::Io(std::io::Error::other(e.to_string())))?;
@@ -162,6 +171,10 @@ mod tests {
         w(proj.path(), "src/main.ino", "void setup(){}\n");
         w(proj.path(), "target/huge.bin", "x");
         w(proj.path(), "node_modules/m/index.js", "x");
+        // The app's cache holds copies of project files (run baselines) and
+        // the search index; the rest of `.maker` is the project's own.
+        w(proj.path(), ".maker/cache/claude-baselines/objects/ab/abcd", "copy of a file");
+        w(proj.path(), ".maker/cache/search.db", "x");
         let c = create(proj.path(), store.path(), "before switch!", DEFAULT_EXCLUDES).unwrap();
         assert_eq!(c.files, 2);
         assert_eq!(c.snapshot.label, "before-switch");
@@ -177,6 +190,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(target.join("notes/a.md")).unwrap(), "hello\n");
         assert!(restore_all(&c.snapshot.path, &target).is_err(), "never overwrites");
         assert_eq!(list(store.path()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_cache_is_left_out_but_the_rest_of_dot_maker_is_kept() {
+        let proj = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        w(proj.path(), ".maker/config.json", "{}");
+        w(proj.path(), ".maker/ai/tool_audit.jsonl", "{}\n");
+        w(proj.path(), ".maker/cache/claude-runs.json", "[]");
+        w(proj.path(), ".maker/cache/claude-baselines/manifest.json", "{}");
+        // Only the project's own `.maker/cache`: the same names elsewhere are content.
+        w(proj.path(), "docs/.maker/cache/kept.txt", "x");
+        w(proj.path(), "cache/kept.txt", "x");
+        w(proj.path(), "sub/target/dropped.bin", "x");
+        let c = create(proj.path(), store.path(), "s", DEFAULT_EXCLUDES).unwrap();
+        let mut f: Vec<String> = files(&c.snapshot.path).unwrap().into_iter().map(|x| x.0).collect();
+        f.sort();
+        assert_eq!(f, [".maker/ai/tool_audit.jsonl", ".maker/config.json", "cache/kept.txt", "docs/.maker/cache/kept.txt"]);
+        assert!(DEFAULT_EXCLUDES.contains(&".maker/cache"));
+        assert!(excluded(Path::new(".maker/cache"), DEFAULT_EXCLUDES) && excluded(Path::new("a/b/node_modules"), DEFAULT_EXCLUDES));
+        assert!(!excluded(Path::new(".maker"), DEFAULT_EXCLUDES) && !excluded(Path::new("x/.maker/cache"), DEFAULT_EXCLUDES));
+        // Without excludes everything is archived.
+        assert_eq!(create(proj.path(), store.path(), "all", &[]).unwrap().files, 7);
     }
 
     #[test]

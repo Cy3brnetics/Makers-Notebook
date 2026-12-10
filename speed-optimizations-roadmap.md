@@ -628,8 +628,8 @@ Maker's Notebook automatically detects host hardware capabilities and applies ta
 This optimization schedule is indicative and does not replace the phase plan. Workstreams S1–S5 run inside the phases that own their subsystems in [`roadmap-detailed.md`](roadmap-detailed.md):
 
 ### Workstream S1: Shared Core Substrates & Memory Architecture (indicative, not scheduled)
-- [ ] Configure `mimalloc` as the global Rust memory allocator.
-- [ ] Implement `StorageCore` SQLite pool with `WAL`, `synchronous=NORMAL`, and `mmap_size=256MB`.
+- [x] Configure `mimalloc` as the global Rust memory allocator. *Done: the desktop app and `mn-server` binaries.*
+- [ ] Implement `StorageCore` SQLite pool with `WAL`, `synchronous=NORMAL`, and `mmap_size=256MB`. *Partly done: `mn-sqlite::tune` applies WAL, `synchronous=NORMAL`, 256 MiB mmap, `temp_store=MEMORY` and a 5 s busy timeout to every file-backed store (search, index, inventory, plans, assistant memory). No connection pool yet: each store still owns one connection.*
 - [ ] Integrate `sonic-rs` as the universal project JSON parsing library.
 - [ ] Implement `CircularStreamPipeline` with cache-line-padded SPSC lock-free ring buffers (`rtrb`).
 - [ ] Benchmark baseline typing latency and verify sub-8ms editor keystroke loop.
@@ -658,8 +658,8 @@ This optimization schedule is indicative and does not replace the phase plan. Wo
 ### Workstream S5: Hardware Tuning & Automated Continuous Benchmarking (indicative, not scheduled)
 - [ ] Implement zero-copy binary IPC stream between Tauri Rust backend and frontend webview.
 - [ ] Deploy hardware profile auto-detection (Workstation, Laptop, Mobile, PWA, Server).
-- [ ] Configure continuous performance benchmarking in GitHub Actions / CI using `criterion.rs`.
-- [ ] Enforce automated regression alerts: any PR increasing keystroke latency by >1ms or RAM by >5MB fails CI.
+- [ ] Configure continuous performance benchmarking in GitHub Actions / CI using `criterion.rs`. *Status (2026-12-09): partly done, without criterion. The CI `bench` job runs `mn-bench --check crates/mn-bench/budgets.json` (six backend hot paths: file sniffing/profiling, config load, trigram search, event publish, serial framing) and uploads the JSON as an artifact. It fails only when a p95 passes a generous ceiling set for slow CI runners; results are not tracked over time, and nothing measures the frontend.*
+- [ ] Enforce automated regression alerts: any PR increasing keystroke latency by >1ms or RAM by >5MB fails CI. *Status: not built. The bench budgets are absolute ceilings, not a per-PR comparison; keystroke latency and RAM are not measured in CI.*
 - [ ] Conduct final 7.1 Performance & Latency Benchmark audit per [`roadmap-detailed.md`](roadmap-detailed.md#71-performance--latency-benchmarks).
 
 ---

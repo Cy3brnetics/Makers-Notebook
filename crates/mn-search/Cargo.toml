@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 rusqlite.workspace = true
+mn-sqlite = { path = "../mn-sqlite" }
 thiserror.workspace = true
 mn-file-engine = { path = "../mn-file-engine" }
 mn-privacy = { path = "../mn-privacy" }

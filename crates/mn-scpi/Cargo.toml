@@ -11,3 +11,6 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 serialport.workspace = true
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }

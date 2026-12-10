@@ -1,8 +1,3 @@
-// Custom box outlines for Box studio (§3.12.5): read the first closed shape
-// of an SVG or DXF file and turn it into polygon points in 0..1 of the
-// bounding box, y up (as in OpenSCAD). The box is then scaled to the
-// studio's width and depth.
-
 export type Pt = [number, number];
 
 /** Drop points closer than `eps` to the previous one, and a closing duplicate. */
@@ -55,57 +50,104 @@ export function aspect(raw: Pt[]): number {
   return (Math.max(...xs) - Math.min(...xs)) / Math.max(1e-9, Math.max(...ys) - Math.min(...ys));
 }
 
-/**
- * Sample the first closed shape of an SVG (path, polygon, rect, circle,
- * ellipse) in the webview: curves are followed with `getPointAtLength`, so
- * arcs and Béziers come out as fine polylines. Transforms on the element are applied.
- */
-export function svgPoints(svgText: string, samples = 240): Pt[] {
-  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
-  if (doc.querySelector("parsererror")) throw new Error("not a valid SVG file");
-  const host = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  host.setAttribute("style", "position:absolute;left:-10000px;top:0;width:10px;height:10px;visibility:hidden");
-  document.body.appendChild(host);
-  try {
-    const src = doc.querySelector("path, polygon, rect, circle, ellipse, polyline");
-    if (!src) throw new Error("the SVG has no path, polygon, rect, circle or ellipse");
-    const el = document.importNode(src, true) as unknown as SVGGeometryElement;
-    host.appendChild(el);
-    const len = el.getTotalLength();
-    if (!(len > 0)) throw new Error("the SVG shape is empty");
-    const m = el.getCTM?.() ?? null;
-    const local = host.getCTM?.() ?? null;
-    const inv = local ? local.inverse() : null;
-    const out: Pt[] = [];
-    for (let i = 0; i < samples; i++) {
-      let p = el.getPointAtLength((len * i) / samples) as DOMPoint;
-      if (m && inv) p = new DOMPoint(p.x, p.y).matrixTransform(inv.multiply(m));
-      out.push([p.x, p.y]);
-    }
-    return out;
-  } finally {
-    host.remove();
-  }
+/** Split closed subpaths before sampling so moveto never becomes a polygon edge. */
+function subpaths(data: string): string[] {
+  const paths = data.trim().match(/[Mm][^Mm]*/g) ?? [];
+  let x = 0, y = 0;
+  return paths.map(path => {
+    const start = /^([Mm])\s*([-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?)\s*,?\s*([-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?)/i.exec(path);
+    if (!start || !/[zZ]\s*$/.test(path)) throw new Error("SVG paths must be closed");
+    const relative = start[1] === "m";
+    x = Number(start[2]) + (relative ? x : 0);
+    y = Number(start[3]) + (relative ? y : 0);
+    const rest = path.slice(start[0].length).trim().replace(/^,\s*/, "");
+    const implicitLine = /^[+.\-\d]/.test(rest) ? (relative ? "l" : "L") : "";
+    return `M${x} ${y} ${implicitLine}${rest}`;
+  });
 }
 
-/**
- * Vertices of the first LWPOLYLINE (or old-style POLYLINE) in an ASCII DXF.
- * Bulges (arcs) are approximated with 8 segments each.
- */
-export function dxfPoints(text: string): Pt[] {
-  const lines = text.split(/\r?\n/).map((l) => l.trim());
+function svgRings(text: string): Pt[][] {
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  if (doc.querySelector("parsererror")) throw new Error("not a valid SVG file");
+  const ns = "http://www.w3.org/2000/svg";
+  const host = document.createElementNS(ns, "svg");
+  host.style.cssText = "position:absolute;visibility:hidden";
+  document.body.appendChild(host);
+  const rings: Pt[][] = [];
+  try {
+    for (const src of doc.querySelectorAll("path,polygon,polyline,rect,circle,ellipse")) {
+      if (src.closest("defs,clipPath,mask,symbol,pattern,marker")) continue;
+      const transforms = [];
+      for (let node: Element | null = src; node; node = node.parentElement) {
+        if (node.hasAttribute("transform")) transforms.unshift(node.getAttribute("transform"));
+      }
+      const el = document.createElementNS(ns, src.localName) as SVGGeometryElement;
+      for (const key of ["x","y","width","height","rx","ry","cx","cy","r","points"]) {
+        if (src.hasAttribute(key)) el.setAttribute(key, src.getAttribute(key)!);
+      }
+      el.setAttribute("transform", transforms.join(" "));
+      host.appendChild(el);
+      for (const path of src.localName === "path" ? subpaths(src.getAttribute("d") ?? "") : [null]) {
+        if (path !== null) el.setAttribute("d", path);
+        const matrix = host.getCTM()!.inverse().multiply(el.getCTM()!);
+        let points: DOMPoint[];
+        if (src.localName === "polygon" || src.localName === "polyline") {
+          points = Array.from((el as SVGPolygonElement).points, p => new DOMPoint(p.x, p.y));
+          if (src.localName === "polyline" && (points[0]?.x !== points.at(-1)?.x || points[0]?.y !== points.at(-1)?.y)) throw new Error("SVG polyline must be closed");
+        } else {
+          const length = el.getTotalLength();
+          points = Array.from({length: 240}, (_, i) => el.getPointAtLength(length * i / 240));
+        }
+        rings.push(points.map(p => { const q = p.matrixTransform(matrix); return [q.x, q.y]; }));
+      }
+      el.remove();
+    }
+    return rings;
+  } finally { host.remove(); }
+}
+
+function dxfRings(text: string): Pt[][] {
+  const lines = text.trim().split(/\r?\n/).map(l => l.trim());
   const pairs: [number, string][] = [];
-  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i], 10), lines[i + 1]]);
-  const start = pairs.findIndex(([c, v]) => c === 0 && (v === "LWPOLYLINE" || v === "POLYLINE"));
-  if (start < 0) throw new Error("no LWPOLYLINE or POLYLINE in the DXF");
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([Number(lines[i]), lines[i + 1]]);
+  const rings: Pt[][] = [];
+  const hasSections = pairs.some(([code, value]) => code === 0 && value === "SECTION");
+  let inEntities = !hasSections;
+  for (let i = 0; i < pairs.length; i++) {
+    const [code, entity] = pairs[i];
+    if (code === 0 && entity === "SECTION") {
+      inEntities = pairs[i + 1]?.[0] === 2 && pairs[i + 1][1] === "ENTITIES";
+    }
+    if (code === 0 && entity === "ENDSEC") inEntities = false;
+    if (!inEntities) continue;
+    if (code !== 0 || !["POLYLINE","LWPOLYLINE"].includes(entity)) continue;
+    let end = i + 1;
+    while (end < pairs.length && (pairs[end][0] !== 0 || pairs[end][1] === "VERTEX")) end++;
+    const body = pairs.slice(i + 1, end);
+    const vertex = body.findIndex(([c]) => c === 0);
+    const header = vertex < 0 ? body : body.slice(0, vertex);
+    const ring = dxfVertices(vertex < 0 ? body : body.slice(vertex));
+    const flags = Number(header.find(([c]) => c === 70)?.[1] ?? 0);
+    if (!(flags & 1) && (ring[0]?.[0] !== ring.at(-1)?.[0] || ring[0]?.[1] !== ring.at(-1)?.[1])) throw new Error("DXF polyline must be closed");
+    rings.push(ring);
+    i = end - 1;
+  }
+  return rings;
+}
+
+export function dxfPoints(text: string): Pt[] {
+  return dxfRings(text)[0] ?? [];
+}
+
+function dxfVertices(pairs: [number, string][]): Pt[] {
   const verts: { x: number; y: number; bulge: number }[] = [];
   let cur: { x: number; y: number; bulge: number } | null = null;
-  for (let i = start + 1; i < pairs.length; i++) {
+  for (let i = 0; i < pairs.length; i++) {
     const [c, v] = pairs[i];
     if (c === 0 && v !== "VERTEX") break;
     if (c === 10) {
       if (cur) verts.push(cur);
-      cur = { x: parseFloat(v), y: 0, bulge: 0 };
+      cur = { x: parseFloat(v), y: NaN, bulge: 0 };
     } else if (c === 20 && cur) cur.y = parseFloat(v);
     else if (c === 42 && cur) cur.bulge = parseFloat(v);
   }
@@ -134,8 +176,61 @@ export function dxfPoints(text: string): Pt[] {
   return out;
 }
 
-/** Read an SVG or DXF file's text into normalized points plus its aspect ratio. */
-export function outlineFrom(name: string, text: string): { points: Pt[]; aspect: number } {
-  const raw = /\.dxf$/i.test(name) ? dxfPoints(text) : svgPoints(text);
-  return { points: normalize(raw, !/\.dxf$/i.test(name)), aspect: aspect(raw) };
+export type Outline = Pt[] | Pt[][];
+export function contours(outline: Outline): Pt[][] {
+  if (!outline.length) return [];
+  return Array.isArray(outline[0][0]) ? outline as Pt[][] : [outline as Pt[]];
+}
+
+function cross(a: Pt, b: Pt, c: Pt): number {
+  return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0]);
+}
+
+function intersects(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  for (const i of [0, 1]) {
+    if (Math.max(a[i], b[i]) < Math.min(c[i], d[i]) || Math.max(c[i], d[i]) < Math.min(a[i], b[i])) return false;
+  }
+  return cross(a,b,c)*cross(a,b,d) <= 0 && cross(c,d,a)*cross(c,d,b) <= 0;
+}
+
+function inside([x,y]: Pt, ring: Pt[]): boolean {
+  let hit = false;
+  ring.forEach(([ax,ay], i) => {
+    const [bx,by] = ring[(i+1)%ring.length];
+    if ((ay > y) !== (by > y) && x < ax + (y-ay)*(bx-ax)/(by-ay)) hit = !hit;
+  });
+  return hit;
+}
+
+export function outlineFrom(name: string, text: string): { points: Outline; aspect: number } {
+  const svg = /\.svg$/i.test(name.trim());
+  if (!svg && !/\.dxf$/i.test(name.trim())) throw new Error("Choose an SVG or DXF outline");
+  const raw = svg ? svgRings(text) : dxfRings(text);
+  const all = raw.flat();
+  if (!all.length || all.length > 4000) throw new Error("An outline needs 3 to 4000 points");
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  const w = Math.max(...xs)-x0, h = Math.max(...ys)-y0;
+  const rings = raw.map(r => dedupe(r.map(([x,y]) => [
+    Math.round((x-x0)/w*10000), Math.round((svg ? 1-(y-y0)/h : (y-y0)/h)*10000)
+  ]), 0));
+  rings.sort((a,b) => Math.abs(area2(b))-Math.abs(area2(a)));
+  const edges: [Pt,Pt,number,number][] = [];
+  rings.forEach((ring, r) => {
+    if (ring.length < 3 || !Number.isFinite(area2(ring)) || !area2(ring)) throw new Error("Contour has no area");
+    ring.forEach((a,i) => {
+      const b = ring[(i+1)%ring.length], prev = ring[(i+ring.length-1)%ring.length];
+      if (!cross(prev,a,b) && (prev[0]-a[0])*(b[0]-a[0])+(prev[1]-a[1])*(b[1]-a[1]) > 0) throw new Error("Overlapping contour edges");
+      for (const [c,d,s,j] of edges) {
+        if (s === r && (j === i-1 || (j === 0 && i === ring.length-1))) continue;
+        if (intersects(a,b,c,d)) throw new Error("Contour edges cross or touch");
+      }
+      edges.push([a,b,r,i]);
+    });
+    if (r && !inside(ring[0], rings[0])) throw new Error("Expected one outer contour");
+    const depth = rings.slice(0,r).filter(parent => inside(ring[0], parent)).length;
+    if ((area2(ring) > 0) !== (depth % 2 === 0)) ring.reverse();
+  });
+  const normalized = rings.map(r => r.map(([x,y]): Pt => [x/10000,y/10000]));
+  return { points: normalized.length === 1 ? normalized[0] : normalized, aspect: w/h };
 }

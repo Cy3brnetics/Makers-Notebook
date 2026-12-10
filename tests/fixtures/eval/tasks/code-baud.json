@@ -1,0 +1,28 @@
+{
+  "id": "code-baud",
+  "family": "code",
+  "prompt": "What baud rate does the doorbell sketch use for serial? Answer only with JSON: {\"baud\": <number>}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "baud": {
+          "eq": 115200
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

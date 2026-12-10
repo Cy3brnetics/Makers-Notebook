@@ -1,0 +1,146 @@
+# Tauri 2 shell around the React frontend; collections in SQLite via Rust commands.
+%%% main.rs
+---
+{{{header}}}
+//
+// {{{title_comment}}}: a Tauri desktop app. The React frontend (../src) calls
+// these commands for the collections; data lives in SQLite in the app data folder.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod data;
+
+use rusqlite::Connection;
+use serde_json::Value;
+use std::sync::Mutex;
+use tauri::{Manager, State};
+// <user-code id=imports>
+// </user-code>
+
+struct Db(Mutex<Connection>);
+
+fn coll(name: &str) -> Result<&'static data::Coll, String> {
+    data::find(name).ok_or_else(|| format!("no collection {name}"))
+}
+
+fn errors(e: serde_json::Map<String, Value>) -> String {
+    e.iter().map(|(k, v)| format!("{k} {}", v.as_str().unwrap_or_default())).collect::<Vec<_>>().join("; ")
+}
+
+#[tauri::command]
+fn uib_list(db: State<Db>, collection: String) -> Result<Vec<Value>, String> {
+    let con = db.0.lock().map_err(|e| e.to_string())?;
+    data::list_rows(&con, coll(&collection)?, "", "", false).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn uib_get(db: State<Db>, collection: String, id: i64) -> Result<Value, String> {
+    let con = db.0.lock().map_err(|e| e.to_string())?;
+    data::get_one(&con, coll(&collection)?, id).map_err(|e| e.to_string())?.ok_or_else(|| "not found".to_string())
+}
+
+#[tauri::command]
+fn uib_create(db: State<Db>, collection: String, record: Value) -> Result<Value, String> {
+    let c = coll(&collection)?;
+    let rec = record.as_object().ok_or("the record must be an object")?;
+    let e = data::validate(c, rec);
+    if !e.is_empty() {
+        return Err(errors(e));
+    }
+    let con = db.0.lock().map_err(|e| e.to_string())?;
+    let id = data::insert(&con, c, rec).map_err(|e| e.to_string())?;
+    data::get_one(&con, c, id).map_err(|e| e.to_string())?.ok_or_else(|| "not found".to_string())
+}
+
+#[tauri::command]
+fn uib_update(db: State<Db>, collection: String, id: i64, record: Value) -> Result<Value, String> {
+    let c = coll(&collection)?;
+    let rec = record.as_object().ok_or("the record must be an object")?;
+    let e = data::validate(c, rec);
+    if !e.is_empty() {
+        return Err(errors(e));
+    }
+    let con = db.0.lock().map_err(|e| e.to_string())?;
+    data::update_row(&con, c, id, rec).map_err(|e| e.to_string())?;
+    data::get_one(&con, c, id).map_err(|e| e.to_string())?.ok_or_else(|| "not found".to_string())
+}
+
+#[tauri::command]
+fn uib_delete(db: State<Db>, collection: String, id: i64) -> Result<(), String> {
+    let con = db.0.lock().map_err(|e| e.to_string())?;
+    con.execute(&format!("DELETE FROM \"{}\" WHERE id = ?", coll(&collection)?.name), [id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// <user-code id=commands>
+// </user-code>
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let con = Connection::open(dir.join("app.db"))?;
+            data::init_db(&con)?;
+            app.manage(Db(Mutex::new(con)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![uib_list, uib_get, uib_create, uib_update, uib_delete])
+        .run(tauri::generate_context!())
+        .expect("error while running the app");
+}
+%%% build.rs
+---
+{{{header}}}
+fn main() {
+    tauri_build::build()
+}
+%%% Cargo.toml
+---
+{{{header_hash}}}
+[package]
+name = "{{{crate_name}}}"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# A standalone project, even when generated inside another Cargo workspace.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde_json = "1"
+
+# <user-code id=deps>
+# </user-code>
+%%% tauri.conf.json
+---
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "{{{title_json}}}",
+  "version": "0.1.0",
+  "identifier": "{{{identifier}}}",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "title": "{{{title_json}}}", "width": 1100, "height": 760 }],
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png"] }
+}
+%%% capabilities.json
+---
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window may call the app's commands.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

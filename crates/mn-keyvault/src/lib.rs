@@ -18,10 +18,42 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
-use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
+pub use ssh_key::PrivateKey;
+use ssh_key::{Algorithm, HashAlg, LineEnding};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use zeroize::{Zeroize, Zeroizing};
+
+/// Load an SSH private key file from disk (OpenSSH or PEM format), decrypting
+/// it with `passphrase` in memory when encrypted without storing the passphrase.
+/// Returns `(decrypted_private_key, public_openssh_line)`.
+pub fn load_private_key_file(
+    path: &Path,
+    passphrase: Option<&str>,
+) -> std::result::Result<(PrivateKey, String), VaultError> {
+    let raw = Zeroizing::new(std::fs::read_to_string(path)?);
+    let pass = passphrase.filter(|p| !p.is_empty());
+    let key = match PrivateKey::from_openssh(raw.trim()) {
+        Ok(mut k) => {
+            if k.is_encrypted() {
+                let p = pass.ok_or_else(|| {
+                    VaultError::Key("this SSH key is encrypted; enter its passphrase".into())
+                })?;
+                k = k
+                    .decrypt(p)
+                    .map_err(|_| VaultError::Key("wrong SSH key passphrase".into()))?;
+            }
+            k
+        }
+        Err(_) => russh::keys::decode_secret_key(raw.trim(), pass)
+            .map_err(|e| VaultError::Key(format!("{}: {e}", path.display())))?,
+    };
+    let public = key
+        .public_key()
+        .to_openssh()
+        .map_err(|e| VaultError::Key(e.to_string()))?;
+    Ok((key, public))
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {
@@ -80,6 +112,10 @@ struct Payload {
     keys: Vec<StoredKey>,
     /// Target (host profile id or Git remote URL) to key id.
     associations: BTreeMap<String, String>,
+    /// Named secrets that are not SSH keys (for example `channel:telegram`,
+    /// a bot token). Encrypted with the rest of the payload; wiped on lock.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    secrets: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -195,6 +231,11 @@ impl Vault {
 
     /// Wipe decrypted keys and the derived key from memory.
     pub fn lock(&mut self) {
+        if let Some(p) = self.payload.as_mut() {
+            for v in p.secrets.values_mut() {
+                v.zeroize();
+            }
+        }
         self.payload = None; // StoredKey zeroizes on drop
         self.key = None; // Zeroizing wipes on drop
     }
@@ -313,8 +354,13 @@ impl Vault {
     }
 
     /// Export the private key encrypted with a passphrase (OpenSSH format).
+    /// Refuses an empty or short passphrase (same 8-character rule as the
+    /// vault itself): an exported key must never leave unprotected.
     pub fn export_private(&self, id: &str, passphrase: &str) -> Result<Zeroizing<String>> {
         let k = self.private_key(id)?;
+        if passphrase.trim().chars().count() < 8 {
+            return Err(VaultError::WeakPassphrase);
+        }
         let enc = k.encrypt(&mut rand::rng(), passphrase).map_err(|e| VaultError::Key(e.to_string()))?;
         Ok(Zeroizing::new(enc.to_openssh(LineEnding::LF).map_err(|e| VaultError::Key(e.to_string()))?.to_string()))
     }
@@ -343,6 +389,41 @@ impl Vault {
     }
 }
 
+impl Vault {
+    /// Store a named secret (not an SSH key). Names are short ASCII ids.
+    pub fn set_secret(&mut self, name: &str, value: &str) -> Result<()> {
+        if name.is_empty() || name.len() > 64 || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_' | '.')) {
+            return Err(VaultError::Key(format!("bad secret name '{name}'")));
+        }
+        self.payload_mut()?.secrets.insert(name.to_string(), value.to_string());
+        self.save()
+    }
+
+    /// A named secret, if stored.
+    pub fn secret(&self, name: &str) -> Result<Option<Zeroizing<String>>> {
+        Ok(self.payload()?.secrets.get(name).map(|s| Zeroizing::new(s.clone())))
+    }
+
+    pub fn has_secret(&self, name: &str) -> Result<bool> {
+        Ok(self.payload()?.secrets.contains_key(name))
+    }
+
+    /// Remove a named secret; returns whether one existed.
+    pub fn remove_secret(&mut self, name: &str) -> Result<bool> {
+        let had = match self.payload_mut()?.secrets.remove(name) {
+            Some(mut v) => {
+                v.zeroize();
+                true
+            }
+            None => false,
+        };
+        if had {
+            self.save()?;
+        }
+        Ok(had)
+    }
+}
+
 impl Drop for Vault {
     fn drop(&mut self) {
         self.lock();
@@ -354,6 +435,24 @@ mod tests {
     use super::*;
 
     const PASS: &str = "correct horse battery";
+
+    #[test]
+    fn named_secrets_are_encrypted_and_survive_reopen() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("vault.json");
+        let mut v = Vault::create(&p, PASS).unwrap();
+        v.set_secret("channel:telegram", "123456:ABC-secret-token").unwrap();
+        assert!(v.set_secret("bad name!", "x").is_err());
+        drop(v);
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!text.contains("ABC-secret-token"));
+        let mut v = Vault::unlock(&p, PASS).unwrap();
+        assert_eq!(v.secret("channel:telegram").unwrap().unwrap().as_str(), "123456:ABC-secret-token");
+        assert!(v.remove_secret("channel:telegram").unwrap());
+        assert!(v.secret("channel:telegram").unwrap().is_none());
+        v.lock();
+        assert!(v.secret("x").is_err());
+    }
 
     #[test]
     fn create_unlock_and_reject_wrong_passphrase() {
@@ -419,6 +518,22 @@ mod tests {
         v.remove(&k.id).unwrap();
         assert!(v.key_for("host:bench-pi").unwrap().is_none(), "removing a key drops its associations");
         assert!(v.associations().unwrap().is_empty());
+    }
+
+    #[test]
+    fn export_refuses_empty_or_weak_passphrase() {
+        let d = tempfile::tempdir().unwrap();
+        let mut v = Vault::create(&d.path().join("v.json"), PASS).unwrap();
+        let k = v.generate(KeyKind::Ed25519, "a").unwrap();
+        // An exported private key must never leave unprotected or weakly protected.
+        assert!(matches!(v.export_private(&k.id, ""), Err(VaultError::WeakPassphrase)));
+        assert!(matches!(v.export_private(&k.id, "        "), Err(VaultError::WeakPassphrase)));
+        assert!(matches!(v.export_private(&k.id, "short"), Err(VaultError::WeakPassphrase)));
+        assert!(matches!(v.export_private("missing", "long enough pass"), Err(VaultError::NoKey(_))));
+        let out = v.export_private(&k.id, "long enough pass").unwrap();
+        assert!(PrivateKey::from_openssh(out.as_str()).unwrap().is_encrypted());
+        v.lock();
+        assert!(matches!(v.export_private(&k.id, "long enough pass"), Err(VaultError::Locked)));
     }
 
     #[test]

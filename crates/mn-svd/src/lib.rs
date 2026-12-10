@@ -84,12 +84,13 @@ fn fields(r: roxmltree::Node, access: &str) -> Vec<Field> {
             let (lsb, width) = if let (Some(o), Some(w)) = (text(f, "bitOffset").and_then(num), text(f, "bitWidth").and_then(num)) {
                 (o as u32, w as u32)
             } else if let (Some(l), Some(m)) = (text(f, "lsb").and_then(num), text(f, "msb").and_then(num)) {
-                (l as u32, (m - l + 1) as u32)
+                // msb below lsb is malformed: skip the field (found by fuzzing).
+                (l as u32, m.checked_sub(l)?.saturating_add(1) as u32)
             } else {
                 let br = text(f, "bitRange")?.trim_matches(|c| c == '[' || c == ']');
                 let (m, l) = br.split_once(':')?;
                 let (m, l) = (num(m)?, num(l)?);
-                (l as u32, (m - l + 1) as u32)
+                (l as u32, m.checked_sub(l)?.saturating_add(1) as u32)
             };
             let values = f
                 .children()
@@ -104,39 +105,54 @@ fn fields(r: roxmltree::Node, access: &str) -> Vec<Field> {
     out
 }
 
+/// Largest `dim` array accepted.
+pub const MAX_DIM: u64 = 4096;
+/// Registers kept per peripheral (nested cluster arrays multiply).
+pub const MAX_REGISTERS: usize = 100_000;
+
 /// Expand `dim` arrays: `NAME%s` with dimIndex (or 0..dim), stepping by dimIncrement.
 fn dims(n: roxmltree::Node) -> Vec<(String, u64)> {
     let name = text(n, "name").unwrap_or("?").to_string();
     let Some(dim) = text(n, "dim").and_then(num) else { return vec![(name, 0)] };
+    // Bounded: a hostile `<dim>4294967295</dim>` tried to allocate ~100 GB
+    // (found by fuzzing). Real devices stay far below this.
+    let dim = dim.min(MAX_DIM);
     let inc = text(n, "dimIncrement").and_then(num).unwrap_or(4);
     let idx: Vec<String> = match text(n, "dimIndex") {
         Some(s) if s.contains('-') && !s.contains(',') => {
             let (a, b) = s.split_once('-').unwrap();
             match (num(a), num(b)) {
-                (Some(a), Some(b)) => (a..=b).map(|i| i.to_string()).collect(),
+                (Some(a), Some(b)) => (a..=b).take(dim as usize).map(|i| i.to_string()).collect(),
                 _ => (b'A'..=b'Z').take(dim as usize).map(|c| (c as char).to_string()).collect(),
             }
         }
         Some(s) => s.split(',').map(|x| x.trim().to_string()).collect(),
         None => (0..dim).map(|i| i.to_string()).collect(),
     };
-    idx.iter().take(dim as usize).enumerate().map(|(i, x)| (name.replace("[%s]", x).replace("%s", x), i as u64 * inc)).collect()
+    idx.iter().take(dim as usize).enumerate().map(|(i, x)| (name.replace("[%s]", x).replace("%s", x), (i as u64).wrapping_mul(inc))).collect()
 }
 
 fn registers(n: roxmltree::Node, base: u64, prefix: &str, d: &Defaults, out: &mut Vec<Register>) {
     for c in n.children() {
+        // Nested cluster arrays multiply; stop at a total cap.
+        if out.len() >= MAX_REGISTERS {
+            return;
+        }
         if c.has_tag_name("register") {
             let dd = defaults(c, d);
             let off = text(c, "addressOffset").and_then(num).unwrap_or(0);
             let fs = fields(c, &dd.access);
             for (name, step) in dims(c) {
-                out.push(Register { name: format!("{prefix}{name}"), description: clean(text(c, "description").unwrap_or("")), address: base + off + step, size: dd.size, reset: dd.reset, access: dd.access.clone(), fields: fs.clone() });
+                out.push(Register { name: format!("{prefix}{name}"), description: clean(text(c, "description").unwrap_or("")), address: base.wrapping_add(off).wrapping_add(step), size: dd.size, reset: dd.reset, access: dd.access.clone(), fields: fs.clone() });
             }
         } else if c.has_tag_name("cluster") {
             let dd = defaults(c, d);
             let off = text(c, "addressOffset").and_then(num).unwrap_or(0);
             for (name, step) in dims(c) {
-                registers(c, base + off + step, &format!("{prefix}{name}."), &dd, out);
+                if out.len() >= MAX_REGISTERS {
+                    break;
+                }
+                registers(c, base.wrapping_add(off).wrapping_add(step), &format!("{prefix}{name}."), &dd, out);
             }
         }
     }
@@ -169,7 +185,7 @@ pub fn parse(xml: &str) -> Result<Device, String> {
                     if let Some(r) = src.children().find(|c| c.has_tag_name("registers")) {
                         let mut tmp = Vec::new();
                         registers(r, sbase, "", &sd, &mut tmp);
-                        regs = tmp.into_iter().map(|mut x| { x.address = x.address - sbase + base; x }).collect();
+                        regs = tmp.into_iter().map(|mut x| { x.address = x.address.wrapping_sub(sbase).wrapping_add(base); x }).collect();
                     }
                 }
                 if desc.is_empty() {
@@ -200,10 +216,11 @@ pub fn decode(r: &Register, value: u64) -> Vec<FieldValue> {
         .iter()
         .map(|f| {
             let mask = if f.width >= 64 { u64::MAX } else { (1u64 << f.width) - 1 };
-            let v = (value >> f.lsb) & mask;
+            // checked: a file can claim lsb >= 64.
+            let v = value.checked_shr(f.lsb).unwrap_or(0) & mask;
             FieldValue {
                 name: f.name.clone(),
-                bits: if f.width == 1 { format!("{}", f.lsb) } else { format!("{}:{}", f.lsb + f.width - 1, f.lsb) },
+                bits: if f.width == 1 { format!("{}", f.lsb) } else { format!("{}:{}", f.lsb.saturating_add(f.width.max(1)).saturating_sub(1), f.lsb) },
                 value: v,
                 meaning: f.values.iter().find(|e| e.0 == v).map(|e| if e.2.is_empty() { e.1.clone() } else { format!("{} ({})", e.1, e.2) }),
             }

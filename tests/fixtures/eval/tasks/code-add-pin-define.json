@@ -1,0 +1,39 @@
+{
+  "id": "code-add-pin-define",
+  "family": "code",
+  "prompt": "Add a define named RELAY_PIN for a relay on GPIO 26 to sketch/doorbell/config.h. Keep the other defines.",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines",
+    "edit_file",
+    "write_file"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "",
+  "checks": [
+    {
+      "kind": "file_regex",
+      "path": "sketch/doorbell/config.h",
+      "pattern": "#define\\s+RELAY_PIN\\s+\\(?26\\)?"
+    },
+    {
+      "kind": "file_regex",
+      "path": "sketch/doorbell/config.h",
+      "pattern": "#define\\s+LED_PIN\\s+2\\b"
+    },
+    {
+      "kind": "file_regex",
+      "path": "sketch/doorbell/config.h",
+      "pattern": "#define\\s+BUTTON_PIN\\s+4\\b"
+    },
+    {
+      "kind": "file_regex",
+      "path": "sketch/doorbell/config.h",
+      "pattern": "#define\\s+BUZZER_PIN\\s+25\\b"
+    }
+  ]
+}

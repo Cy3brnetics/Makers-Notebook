@@ -1,0 +1,19 @@
+[package]
+name = "mn-uibuilder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Visual UI builder: a design document of catalog components, typed ops for people and small models, and deterministic code generation from hand-written templates (HTML, ESP32 Arduino, MicroPython, Svelte, Python desktop, LVGL)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mn-project = { path = "../mn-project" }
+# Container files for generated projects (Wolfi templates, written once).
+mn-containers = { path = "../mn-containers" }
+sha2 = "0.10"
+base64 = "0.22"
+
+[dev-dependencies]
+tempfile = "3"

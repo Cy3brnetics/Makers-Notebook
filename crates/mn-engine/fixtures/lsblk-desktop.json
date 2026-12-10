@@ -1,0 +1,215 @@
+{
+   "blockdevices": [
+      {
+         "name": "sda",
+         "path": "/dev/sda",
+         "uuid": null,
+         "label": null,
+         "mountpoints": [],
+         "rota": true,
+         "tran": "sata",
+         "rm": false,
+         "hotplug": false,
+         "model": "ST4000DM004-2CV104",
+         "fstype": null,
+         "type": "disk",
+         "children": [
+            {
+               "name": "sda1",
+               "path": "/dev/sda1",
+               "uuid": "a90e303e-5732-4277-8d8c-b3a1d5754430",
+               "label": null,
+               "mountpoints": [
+                   "/mnt/photos", "/mnt/Photo_Archive", "/mnt/Data", "/mnt/coldStorage", "/mnt/Publishing", "/mnt/Editing", "/mnt/BulkImport"
+               ],
+               "rota": true,
+               "tran": null,
+               "rm": false,
+               "hotplug": false,
+               "model": null,
+               "fstype": "btrfs",
+               "type": "part"
+            }
+         ]
+      },{
+         "name": "sdb",
+         "path": "/dev/sdb",
+         "uuid": null,
+         "label": null,
+         "mountpoints": [],
+         "rota": true,
+         "tran": "sata",
+         "rm": false,
+         "hotplug": false,
+         "model": "ST4000DM004-2CV104",
+         "fstype": null,
+         "type": "disk",
+         "children": [
+            {
+               "name": "sdb1",
+               "path": "/dev/sdb1",
+               "uuid": "a90e303e-5732-4277-8d8c-b3a1d5754430",
+               "label": null,
+               "mountpoints": [],
+               "rota": true,
+               "tran": null,
+               "rm": false,
+               "hotplug": false,
+               "model": null,
+               "fstype": "btrfs",
+               "type": "part"
+            }
+         ]
+      },{
+         "name": "sdc",
+         "path": "/dev/sdc",
+         "uuid": null,
+         "label": null,
+         "mountpoints": [],
+         "rota": true,
+         "tran": "sata",
+         "rm": false,
+         "hotplug": false,
+         "model": "ST4000DM004-2CV104",
+         "fstype": null,
+         "type": "disk",
+         "children": [
+            {
+               "name": "sdc1",
+               "path": "/dev/sdc1",
+               "uuid": "a90e303e-5732-4277-8d8c-b3a1d5754430",
+               "label": null,
+               "mountpoints": [],
+               "rota": true,
+               "tran": null,
+               "rm": false,
+               "hotplug": false,
+               "model": null,
+               "fstype": "btrfs",
+               "type": "part"
+            }
+         ]
+      },{
+         "name": "sdd",
+         "path": "/dev/sdd",
+         "uuid": null,
+         "label": null,
+         "mountpoints": [],
+         "rota": true,
+         "tran": "sata",
+         "rm": false,
+         "hotplug": false,
+         "model": "ST4000DM004-2CV104",
+         "fstype": null,
+         "type": "disk",
+         "children": [
+            {
+               "name": "sdd1",
+               "path": "/dev/sdd1",
+               "uuid": "a90e303e-5732-4277-8d8c-b3a1d5754430",
+               "label": null,
+               "mountpoints": [],
+               "rota": true,
+               "tran": null,
+               "rm": false,
+               "hotplug": false,
+               "model": null,
+               "fstype": "btrfs",
+               "type": "part"
+            }
+         ]
+      },{
+         "name": "zram0",
+         "path": "/dev/zram0",
+         "uuid": "1b4e86b1-2b73-4ff5-87c3-8132426014a0",
+         "label": "zram0",
+         "mountpoints": [
+             "[SWAP]"
+         ],
+         "rota": false,
+         "tran": null,
+         "rm": false,
+         "hotplug": false,
+         "model": null,
+         "fstype": "swap",
+         "type": "disk"
+      },{
+         "name": "nvme0n1",
+         "path": "/dev/nvme0n1",
+         "uuid": "719d07dc-54fb-443a-928f-e51892f99a8c",
+         "label": null,
+         "mountpoints": [
+             "/mnt/ssd/cache", "/mnt/ssd/VM-data", "/mnt/ssd/Data"
+         ],
+         "rota": false,
+         "tran": "nvme",
+         "rm": false,
+         "hotplug": false,
+         "model": "KINGSTON SA1000M8960G",
+         "fstype": "btrfs",
+         "type": "disk"
+      },{
+         "name": "nvme1n1",
+         "path": "/dev/nvme1n1",
+         "uuid": null,
+         "label": null,
+         "mountpoints": [],
+         "rota": false,
+         "tran": "nvme",
+         "rm": false,
+         "hotplug": false,
+         "model": "KINGSTON SA1000M8960G",
+         "fstype": null,
+         "type": "disk",
+         "children": [
+            {
+               "name": "nvme1n1p1",
+               "path": "/dev/nvme1n1p1",
+               "uuid": "6734-1DC0",
+               "label": null,
+               "mountpoints": [
+                   "/boot"
+               ],
+               "rota": false,
+               "tran": "nvme",
+               "rm": false,
+               "hotplug": false,
+               "model": null,
+               "fstype": "vfat",
+               "type": "part"
+            },{
+               "name": "nvme1n1p2",
+               "path": "/dev/nvme1n1p2",
+               "uuid": "55a9ff30-4585-4266-b428-bdc4d017d50a",
+               "label": null,
+               "mountpoints": [],
+               "rota": false,
+               "tran": "nvme",
+               "rm": false,
+               "hotplug": false,
+               "model": null,
+               "fstype": "crypto_LUKS",
+               "type": "part",
+               "children": [
+                  {
+                     "name": "luks-55a9ff30-4585-4266-b428-bdc4d017d50a",
+                     "path": "/dev/mapper/luks-55a9ff30-4585-4266-b428-bdc4d017d50a",
+                     "uuid": "f72a4835-fee0-4086-8e26-c88df3e58665",
+                     "label": null,
+                     "mountpoints": [
+                         "/var/tmp", "/var/log", "/var/cache", "/root", "/srv", "/home", "/"
+                     ],
+                     "rota": false,
+                     "tran": null,
+                     "rm": false,
+                     "hotplug": false,
+                     "model": null,
+                     "fstype": "btrfs",
+                     "type": "crypt"
+                  }
+               ]
+            }
+         ]
+      }
+   ]
+}

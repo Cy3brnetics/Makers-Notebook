@@ -27,6 +27,7 @@ export const vaultApi = {
   list: (project: string, dir: string) => invoke<VaultEntry[]>("pvault_list", { project, dir }),
   read: (project: string, path: string) => invoke<{ size: number; text: string | null }>("pvault_read", { project, path }),
   search: (query: string) => invoke<VaultHit[]>("pvault_search", { query }),
+  stats: () => invoke<VaultStats>("pvault_stats"),
   archive: (src: string, name: string, dropRebuildable: boolean, note: string, removeSource: boolean) => invoke<void>("pvault_archive", { src, name, dropRebuildable, note, removeSource }),
   extract: (project: string, dest: string, removeFromVault: boolean) => invoke<void>("pvault_extract", { project, dest, removeFromVault }),
   remove: (project: string) => invoke<{ chunks_dropped: number }>("pvault_remove", { project }),

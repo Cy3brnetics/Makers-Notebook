@@ -27,3 +27,28 @@ describe("box outlines", () => {
     expect(area2(n)).toBeGreaterThan(0);
   });
 });
+
+import { contours, outlineFrom, type Pt } from "./outline";
+
+function polyline(points: Pt[], closed = true) {
+  return ["0","LWPOLYLINE","70",closed ? "1" : "0", ...points.flatMap(([x,y]) => ["10",x,"20",y])].join("\n");
+}
+const square = (lo: number, hi: number): Pt[] => [[lo,lo],[hi,lo],[hi,hi],[lo,hi]];
+it("imports unordered DXF contours in shared bounds with alternating material", () => {
+  const file = [square(4,6), square(0,10), square(2,8)].map(p => polyline(p)).join("\n");
+  const rings = contours(outlineFrom("nested.dxf", file).points);
+  expect(rings.map(r => Math.sign(area2(r)))).toEqual([1,-1,1]);
+  expect(rings[2]).toContainEqual([0.4,0.4]);
+});
+it("rejects crossing, touching, disconnected and open outlines", () => {
+  for (const bad of [square(9,11), square(0,4), square(12,14), [[2,2],[6,6],[2,7],[7,2]] as Pt[]]) {
+    expect(() => outlineFrom("x.dxf", [polyline(square(0,10)),polyline(bad)].join("\n"))).toThrow();
+  }
+  expect(() => outlineFrom("x.dxf", polyline(square(0,10),false))).toThrow(/closed/);
+});
+
+it("ignores unused DXF block geometry and keeps a single outline flat", () => {
+  const section = (name: string, body: string) => ["0", "SECTION", "2", name, body, "0", "ENDSEC"].join("\n");
+  const file = [section("BLOCKS", polyline(square(12, 14))), section("ENTITIES", polyline(square(0, 10)))].join("\n");
+  expect(outlineFrom("part.dxf", file).points).toEqual(square(0, 1));
+});

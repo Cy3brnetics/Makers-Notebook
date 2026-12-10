@@ -90,6 +90,14 @@ fn settings(st: &AppState) -> Option<(PathBuf, Settings)> {
     Some((root, s))
 }
 
+/// The project's sync server and its device token: the relay for code-protected shares (ADR 0028 §7).
+pub(crate) fn relay_target(st: &AppState) -> Option<(String, Option<String>)> {
+    let (_, s) = settings(st)?;
+    let server = s.server.filter(|v| !v.trim().is_empty())?;
+    let token = s.project.as_deref().and_then(|p| keychain::get(&token_key(&server, p)));
+    Some((server.trim_end_matches('/').to_string(), token))
+}
+
 fn set_status(app: &AppHandle, f: impl FnOnce(&mut Status)) {
     let snapshot = {
         let mut s = inner().status.lock().unwrap();

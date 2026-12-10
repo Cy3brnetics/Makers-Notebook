@@ -1,0 +1,18 @@
+[package]
+name = "mn-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Agent roster: one trait over the app's own models, Claude Code, Antigravity and Codex; stream parsers into common events; role catalog, role assignments with fallbacks and privacy rules; @mentions and briefs for the chat"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+mn-claude = { path = "../mn-claude" }
+mn-pty = { path = "../mn-pty" }
+mn-workflow = { path = "../mn-workflow" }
+mn-manager = { path = "../mn-manager" }
+
+[dev-dependencies]
+tempfile = "3"

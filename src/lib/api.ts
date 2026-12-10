@@ -13,7 +13,25 @@ export interface ProjectConfig {
   virtual_desktop: number;
   build: { enabled: boolean; toolchain: Toolchain; fqbn?: string | null; sketch: string; [k: string]: unknown };
   serial: { port?: string | null; baud: number; line_ending: "lf" | "crlf"; auto_handoff: boolean; [k: string]: unknown };
+  /** Named verification commands (Checks column). Absent when the project has none. */
+  checks?: ProjectCheck[];
   [k: string]: unknown;
+}
+
+/** One named check in `.maker/config.json` (`mn_config::Check`). */
+export interface ProjectCheck {
+  /** Letters, digits, `-`, `_`, `.`; unique in the project. */
+  id: string;
+  /** Shown in the UI; the id when absent. */
+  label?: string;
+  /** Command line, run through the shell. */
+  command: string;
+  /** Working directory relative to the project (the root when absent). */
+  cwd?: string | null;
+  /** Regex with named groups file, line, col, severity, message; replaces the built-in parsers. */
+  error_regex?: string | null;
+  /** Seconds before the run is stopped (600 when absent). */
+  timeout_secs?: number | null;
 }
 
 export interface ProjectView {
@@ -205,7 +223,7 @@ export interface CalEntry {
   title: string;
   done: boolean;
   priority: number | null;
-  source: { type: "task"; file: string; line: number } | { type: "maintenance"; id: string } | { type: "imported"; uid: string };
+  source: { type: "task"; file: string; line: number } | { type: "maintenance"; id: string } | { type: "imported"; uid: string; event?: boolean };
 }
 export interface MaintDue { id: string; name: string; due: string; status: "ok" | "due_soon" | "overdue"; days_left: number }
 export interface CalendarMonth {
@@ -215,6 +233,8 @@ export interface CalendarMonth {
   overdue: CalEntry[];
   maintenance: MaintDue[];
   agenda: { date: string; entries: CalEntry[] }[];
+  /** What calendar-import.ics contained that couldn't be read faithfully. */
+  import_warnings?: string[];
 }
 
 // ---- Phase 3: templates
@@ -259,7 +279,7 @@ export interface KicadSummary { kind: "pcb" | "sch"; identical: boolean; stats: 
 export interface KicadPart { reference: string; value: string; lib: string; footprint: string; bbox: [number, number, number, number]; nets: string[] }
 export interface KicadCopper { net: string; pts: [number, number][]; w: number }
 export interface KicadBomLine { references: string[]; qty: number; value: string; footprint: string; manufacturer: string; mpn: string; datasheet: string; dnp: boolean }
-export interface KicadReply { kind: "pcb" | "sch"; svg: string; bounds: [number, number, number, number]; layers: string[]; summary: KicadSummary | null; parts: KicadPart[]; copper: KicadCopper[] }
+export interface KicadReply { sheets?: {id: string; name: string; path: string | null; error: string | null}[]; kind: "pcb" | "sch"; svg: string; bounds: [number, number, number, number]; layers: string[]; summary: KicadSummary | null; parts: KicadPart[]; copper: KicadCopper[] }
 export interface MeshDiffReply { summary: MeshDiffSummary; old: string; new: string; removed: string; added: string }
 export interface GraphRow { lane: number; edges: { from_lane: number; to_lane: number }[]; width: number }
 export interface DiffLine { kind: "context" | "add" | "remove"; old: number | null; new: number | null; text: string }
@@ -275,7 +295,7 @@ export type RepoOp =
   | { op: "create_branch" | "switch_branch"; name: string }
   | { op: "stash_push"; message: string }
   | { op: "stash_pop"; index: number }
-  | { op: "undo" };
+  | { op: "undo" | "redo" };
 export type RouteResult = { status: "committed"; id: string } | { status: "skipped" } | { status: "failed"; error: string };
 
 // ---- Phase 6: remote lab
@@ -316,7 +336,7 @@ export interface CadInfo {
 export interface MeshStats { triangles: number; min: [number, number, number]; max: [number, number, number]; size: [number, number, number]; volume: number; area: number }
 export interface MeshReply { stats: MeshStats; positions: string; bed: CadBed; issues: string[] }
 export interface GcodeReply {
-  layers: { z: number; extrude_mm: number; e_off: number; e_len: number; t_off: number; t_len: number }[];
+  layers: { speed: string; flow: string; retractions: string; z: number; extrude_mm: number; e_off: number; e_len: number; t_off: number; t_len: number }[];
   extrude: string;
   travel: string;
   min: [number, number, number];
@@ -370,6 +390,7 @@ export const api = {
   noteDecrypt: (path: string) => invoke<void>("note_decrypt", { path }),
   appInfo: () => invoke<AppInfo>("app_info"),
   openProject: (path: string) => invoke<ProjectView>("open_project", { path }),
+  closeProject: () => invoke<void>("close_project"),
   saveConfig: (config: ProjectConfig) => invoke<ProjectView>("save_config", { config }),
   saveLocalConfig: (patch: Record<string, unknown>) => invoke<ProjectView>("save_local_config", { patch }),
   listDir: (path: string) => invoke<DirEntry[]>("list_dir", { path }),
@@ -386,7 +407,7 @@ export const api = {
   restoreTrash: (entry: string) => invoke<string>("restore_trash", { entry }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   absolutePath: (path: string) => invoke<string>("absolute_path", { path }),
-  emitUiEvent: (topic: "on_column_focus" | "on_file_close" | "on_file_edit", payload: Record<string, unknown>) =>
+  emitUiEvent: (topic: "on_column_focus" | "on_file_close" | "on_file_edit" | "on_desktop_switch" | "on_cad_recompile", payload: Record<string, unknown>) =>
     invoke<void>("emit_ui_event", { topic, payload }).catch(() => undefined),
   mdKanban: (text: string) => invoke<KanbanBoard>("md_kanban", { text }),
   mdKanbanEdit: (text: string, op: KanbanOp) => invoke<string>("md_kanban_edit", { text, op }),
@@ -439,9 +460,9 @@ export const api = {
   /** File bytes at a revision; `rev` null = the commit the working copy is based on (HEAD / @- / current). */
   vcsFileAt: (path: string, rev: string | null) => invoke<FileAt>("vcs_file_at", { path, rev }),
   meshDiffRev: (path: string, rev: string | null) => invoke<MeshDiffReply>("mesh_diff_rev", { path, rev }),
-  kicadRender: (path: string, layers: string[] | null) => invoke<KicadReply>("kicad_render", { path, layers }),
-  kicadDiffRev: (path: string, rev: string | null, layers: string[] | null) => invoke<KicadReply>("kicad_diff_rev", { path, rev, layers }),
-  kicadBom: (path: string, save: string | null) => invoke<{ lines: KicadBomLine[]; saved: string | null }>("kicad_bom", { path, save }),
+  kicadRender: (path: string, layers: string[] | null, branch: string[] = []) => invoke<KicadReply>("kicad_render", { path, layers, branch }),
+  kicadDiffRev: (path: string, rev: string | null, layers: string[] | null, branch: string[] = []) => invoke<KicadReply>("kicad_diff_rev", { path, rev, layers, branch }),
+  kicadBom: (path: string, save: string | null, branch: string[] = []) => invoke<{ lines: KicadBomLine[]; saved: string | null }>("kicad_bom", { path, save, branch }),
   meshDiffPositions: (old: string, nu: string) => invoke<MeshDiffReply>("mesh_diff_positions", { old, new: nu }),
   vcsDiff: (route: string, path: string | null, staged: boolean) => invoke<FileDiff[]>("vcs_diff", { route, path, staged }),
   vcsStage: (route: string, paths: string[], unstage: boolean) => invoke<void>("vcs_stage", { route, paths, unstage }),
@@ -458,6 +479,9 @@ export const api = {
   vaultImport: (name: string, text: string, passphrase: string | null) => invoke<KeyInfo>("vault_import", { name, text, passphrase }),
   vaultRemove: (id: string) => invoke<void>("vault_remove", { id }),
   vaultAssociate: (target: string, keyId: string | null) => invoke<void>("vault_associate", { target, keyId }),
+  /** Private key as passphrase-encrypted OpenSSH text; `save` also opens a save dialog (saved = null if cancelled). */
+  vaultExportPrivate: (id: string, passphrase: string, save: boolean) =>
+    invoke<{ text: string; saved: string | null }>("vault_export_private", { id, passphrase, save }),
   hostsList: () => invoke<HostProfile[]>("hosts_list"),
   hostsSave: (profile: HostProfile) => invoke<HostProfile>("hosts_save", { profile }),
   hostsRemove: (id: string) => invoke<void>("hosts_remove", { id }),
@@ -492,8 +516,8 @@ export const api = {
   cadDefines: (source: string, values: Record<string, unknown>) => invoke<string[]>("cad_defines", { source, values }),
   cadSymbols: (path: string, source: string | null) =>
     invoke<import("./scad").ScadIndex>("cad_symbols", { path, source }),
-  cadBundle: (path: string, source: string | null) =>
-    invoke<{ main: string; files: { path: string; data: string }[]; unresolved: string[]; total_bytes: number }>("cad_bundle", { path, source }),
+  cadBundle: (path: string, source: string | null, historical = false, rev: string | null = null) =>
+    invoke<{ main: string; files: { path: string; data: string }[]; unresolved: string[]; total_bytes: number }>("cad_bundle", { path, source, historical, rev }),
   cadMesh: (stl: string) => invoke<MeshReply>("cad_mesh", { stl }),
   meshFile: (path: string) => invoke<MeshReply>("mesh_file", { path }),
   stepRead: (path: string) => invoke<ArrayBuffer>("step_read", { path }),
@@ -563,6 +587,8 @@ export interface McpApprovalRequest {
   origin: string;
   args: unknown;
   summary: string;
+  /** Why this call needs approval, e.g. "this turn read web page example.com" (guard taint, tool mode). */
+  reason?: string | null;
 }
 export interface McpAuditRecord {
   ts_ms: number;
@@ -576,7 +602,13 @@ export interface McpAuditRecord {
 }
 export interface McpServerStatus {
   name: string;
+  /** The command (local server) or URL (remote server). */
   command: string;
+  transport: "stdio" | "http" | "sse";
+  url: string | null;
+  /** Keychain name of a remote server's bearer token. */
+  token_key: string | null;
+  has_token: boolean;
   state: "configured" | "connected" | "error" | "exited";
   tools: number;
   error: string | null;

@@ -8,7 +8,9 @@ description = "CAN (SocketCAN, slcan) with DBC signal decoding, and a Modbus RTU
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
 serialport.workspace = true
 libc = "0.2"
+
+[dev-dependencies]
+mn-fuzz = { path = "../mn-fuzz" }

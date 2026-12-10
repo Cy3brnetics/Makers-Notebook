@@ -5,7 +5,7 @@ This directory contains the curated selection of 10 visual user interface concep
 ---
 
 ## 1. Batch A #1 — Infinite Horizontal Ribbon Workspace (Core Multi-Pane Canvas)
-**File:** [`batch-a-01-ribbon-workspace.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-a-01-ribbon-workspace.jpg)
+**File:** [`batch-a-01-ribbon-workspace.jpg`](batch-a-01-ribbon-workspace.jpg)
 
 The signature **Niri-style horizontal scrolling ribbon** layout tiling markdown documentation, C++ firmware code, parametric 3D CAD modeling, and real-time USB serial data side-by-side along an infinite horizontal strip.
 
@@ -20,7 +20,7 @@ The signature **Niri-style horizontal scrolling ribbon** layout tiling markdown 
 ---
 
 ## 2. Batch A #3 — Physical Reality & Hardware Lab Bench (Gridfinity & Lab Instruments)
-**File:** [`batch-a-03-hardware-lab-bench.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-a-03-hardware-lab-bench.jpg)
+**File:** [`batch-a-03-hardware-lab-bench.jpg`](batch-a-03-hardware-lab-bench.jpg)
 
 The physical computing interface connecting modular physical storage (Gridfinity) directly to benchtop laboratory instruments and native safety interlocks.
 
@@ -34,7 +34,7 @@ The physical computing interface connecting modular physical storage (Gridfinity
 ---
 
 ## 3. Batch A #4 — AI Plugin Forge & Defense-in-Depth Security Sandbox
-**File:** [`batch-a-04-plugin-forge-security.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-a-04-plugin-forge-security.jpg)
+**File:** [`batch-a-04-plugin-forge-security.jpg`](batch-a-04-plugin-forge-security.jpg)
 
 The developer studio for natural language plugin generation, pre-install source inspection, and model-of-choice behavioral auditing.
 
@@ -49,7 +49,7 @@ The developer studio for natural language plugin generation, pre-install source 
 ---
 
 ## 4. Batch B #3 — Spatial Maker Slate (Physical Reality & Multimodal Fabrication)
-**File:** [`batch-b-03-spatial-maker-canvas.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-b-03-spatial-maker-canvas.jpg)
+**File:** [`batch-b-03-spatial-maker-canvas.jpg`](batch-b-03-spatial-maker-canvas.jpg)
 
 A dedicated spatial hardware workbench designed for makers assembling real physical devices, wiring microcontrollers, 3D printing enclosures, and weighing stock.
 
@@ -63,7 +63,7 @@ A dedicated spatial hardware workbench designed for makers assembling real physi
 ---
 
 ## 5. Batch C #1 — Practical Horizontal Ribbon (Modern High-Density Production Workbench)
-**File:** [`batch-c-01-practical-maker-ribbon.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-c-01-practical-maker-ribbon.jpg)
+**File:** [`batch-c-01-practical-maker-ribbon.jpg`](batch-c-01-practical-maker-ribbon.jpg)
 
 The realistic, production-ready desktop interface combining high information density, clean typography, and zero-latency keyboard ergonomics inspired by Linear, Zed, and Obsidian.
 
@@ -78,7 +78,7 @@ The realistic, production-ready desktop interface combining high information den
 ---
 
 ## 6. Batch C #2 — Practical Intelligence Engine Switcher (`Ctrl+M`) & Code Review
-**File:** [`batch-c-02-practical-model-selector.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-c-02-practical-model-selector.jpg)
+**File:** [`batch-c-02-practical-model-selector.jpg`](batch-c-02-practical-model-selector.jpg)
 
 A clean, Raycast/Linear-style command palette modal for switching between hard deterministic logic, local weights of any size, and cloud models mid-conversation.
 
@@ -94,7 +94,7 @@ A clean, Raycast/Linear-style command palette modal for switching between hard d
 ---
 
 ## 7. Batch D #1 — Visual Flow Automation Canvas (Node-RED / n8n Style)
-**File:** [`batch-d-01-flow-logic-canvas.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-d-01-flow-logic-canvas.jpg)
+**File:** [`batch-d-01-flow-logic-canvas.jpg`](batch-d-01-flow-logic-canvas.jpg)
 
 The visual event-driven automation engine connecting hardware interrupts, serial streams, webhooks, and notebook notes on an infinite graphical canvas.
 
@@ -108,7 +108,7 @@ The visual event-driven automation engine connecting hardware interrupts, serial
 ---
 
 ## 8. Batch D #2 — Computational Notebook & Dashboard Grid View (`Super+D`)
-**File:** [`batch-d-02-notebook-dashboard-grid.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-d-02-notebook-dashboard-grid.jpg)
+**File:** [`batch-d-02-notebook-dashboard-grid.jpg`](batch-d-02-notebook-dashboard-grid.jpg)
 
 The 1-click transformation of executable computational markdown notebooks into an interactive, real-time telemetry cockpit (`Super+D`).
 
@@ -124,7 +124,7 @@ The 1-click transformation of executable computational markdown notebooks into a
 ---
 
 ## 9. Batch D #3 — Multi-VCS Hub & Fast Branch Switcher (`Ctrl+B`)
-**File:** [`batch-d-03-multivcs-commit-graph.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-d-03-multivcs-commit-graph.jpg)
+**File:** [`batch-d-03-multivcs-commit-graph.jpg`](batch-d-03-multivcs-commit-graph.jpg)
 
 Coordinated multi-system version control managing Git, Jujutsu (jj), and Fossil concurrently within a single project.
 
@@ -138,7 +138,7 @@ Coordinated multi-system version control managing Git, Jujutsu (jj), and Fossil 
 ---
 
 ## 10. Batch D #4 — Universal Transfer Hub & 3D Slicer Ingest (`Ctrl+Shift+S`)
-**File:** [`batch-d-04-transfer-slicer-hub.jpg`](file:///home/archie/.t3/projects/makers-notebook/ui-concepts/batch-d-04-transfer-slicer-hub.jpg)
+**File:** [`batch-d-04-transfer-slicer-hub.jpg`](batch-d-04-transfer-slicer-hub.jpg)
 
 Centralized multi-protocol engine handling wireless MCU OTA flashing, background SFTP queues, and 3D printer telemetry with external slicer metadata ingest.
 

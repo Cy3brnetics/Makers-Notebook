@@ -1,6 +1,8 @@
 // Typed wrappers for the AI commands (src-tauri/src/ai.rs).
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { ProjectView } from "./api";
+import type { Focus } from "./aicontrols";
+import { tauriArgs } from "./tauriargs";
 
 export type ItemKind = "file" | "selection" | "diff" | "serial_log" | "note" | "text";
 export interface ItemRequest {
@@ -117,7 +119,11 @@ export type ChatEvent =
   | { type: "failover"; from: string; to: string; reason: string }
   | { type: "done"; attribution: Attribution }
   | { type: "cancelled" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  /** The guard cleaned the reply (`text`: what the thread stores) and/or has notices ("Guard warning (rule, source): detail"). */
+  | { type: "guard"; text: string | null; notices: string[] }
+  /** This turn is an agent run (its stream also arrives as `agents://event`). */
+  | { type: "agent"; run_id: string; agent: string; note: string | null; warnings: string[] };
 
 export interface Completion { text: string; attribution: Attribution }
 export interface CommitSuggestion { message: string; omitted: string[]; redactions: number; attribution: Attribution }
@@ -136,7 +142,8 @@ export const aiApi = {
   metaGet: (path: string) => invoke<FileMeta | null>("ai_meta_get", { path }),
   summarize: (path: string, modelRef: string) => invoke<FileMeta>("ai_summarize", { path, modelRef }),
   sandboxList: () => invoke<SandboxEntry[]>("ai_sandbox_list"),
-  sandboxStage: (path: string, text: string) => invoke<SandboxEntry>("ai_sandbox_stage", { path, text }),
+  /** `threadId`: the chat the proposal came from (checked against it when applied). */
+  sandboxStage: (path: string, text: string, threadId?: string | null) => invoke<SandboxEntry>("ai_sandbox_stage", { path, text, threadId, thread_id: threadId }),
   sandboxRead: (path: string) => invoke<string>("ai_sandbox_read", { path }),
   sandboxDrop: (path: string) => invoke<boolean>("ai_sandbox_drop", { path }),
   sandboxDiscard: () => invoke<number>("ai_sandbox_discard"),
@@ -173,15 +180,31 @@ export const aiApi = {
     contextItems: ItemRequest[],
     blocked: string[],
     onEvent: (e: ChatEvent) => void,
+    /** The editor the user is in and the other open files (optional; for smart context). */
+    extra: { focus?: Focus | null; open_files?: string[]; mode?: "edit" | "read_only"; unrestricted?: boolean } = {},
   ) => {
     const ch = new Channel<ChatEvent>();
     ch.onmessage = onEvent;
-    return invoke<void>("ai_chat_send", { threadId, modelRef, messages, contextItems, blocked, onEvent: ch });
+    return invoke<void>("ai_chat_send", {
+      threadId,
+      modelRef,
+      messages,
+      contextItems,
+      blocked,
+      onEvent: ch,
+      ...tauriArgs({
+        focus: extra.focus ?? undefined,
+        open_files: extra.open_files?.length ? extra.open_files : undefined,
+        mode: extra.mode,
+        unrestricted: extra.unrestricted || undefined,
+      }),
+    });
   },
   cancel: (threadId: string) => invoke<boolean>("ai_chat_cancel", { threadId }),
   threads: () => invoke<ThreadList>("ai_threads_list"),
   thread: (id: string) => invoke<Thread | null>("ai_thread_get", { id }),
   threadDelete: (id: string) => invoke<void>("ai_thread_delete", { id }),
-  applyWrite: (path: string, text: string) => invoke<void>("ai_apply_write", { path, text }),
+  /** `source`: where the text came from, for provenance (signed as that model only if its lines were added). */
+  applyWrite: (path: string, text: string, source?: { kind: "staged" } | { kind: "chat"; thread_id: string } | null) => invoke<void>("ai_apply_write", { path, text, source }),
   serialTail: (lines: number) => invoke<string>("ai_serial_tail", { lines }),
 };

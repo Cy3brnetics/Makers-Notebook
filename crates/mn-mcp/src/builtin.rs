@@ -11,7 +11,7 @@ use mn_privacy::Policy;
 use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -52,6 +52,10 @@ pub trait BenchHost: ProjectAccess {
     /// Compile and upload the configured sketch to `port`, using the serial
     /// monitor handoff. `target_fqbn`, when given, must match the project.
     fn flash_firmware(&self, port: &str, target_fqbn: Option<&str>) -> Result<Value, String>;
+    /// Write a ready-made firmware file (checked by [`FlashFile::from_args`]).
+    fn flash_file(&self, _file: &FlashFile) -> Result<Value, String> {
+        Err("flashing a firmware file is not available here".into())
+    }
     /// Read voltage/current (or a DMM reading) from a connected SCPI instrument,
     /// named by its profile id.
     fn scpi_measure(&self, _instrument: &str, _channel: u32) -> Result<Value, String> {
@@ -116,6 +120,108 @@ pub fn collect_lines(rx: &Receiver<String>, req: &SerialRequest) -> Vec<String> 
         }
     }
     out
+}
+
+/// How a firmware file reaches the target.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FlashVia {
+    /// The project's board on a serial port, through `arduino-cli upload --input-file`.
+    Serial { port: String },
+    /// A debug probe, through `probe-rs download`.
+    Probe { chip: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FlashFormat {
+    Bin,
+    Hex,
+    Elf,
+}
+
+/// A checked request to write a firmware file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlashFile {
+    /// Canonical path inside the project.
+    pub path: PathBuf,
+    pub rel: String,
+    pub format: FlashFormat,
+    pub via: FlashVia,
+    /// Load address for raw `.bin` images (probe only).
+    pub address: Option<u64>,
+}
+
+fn parse_address(v: &Value) -> Result<u64, String> {
+    let bad = || format!("address {v} is not a number (use e.g. \"0x08000000\")");
+    match v {
+        Value::Number(n) => n.as_u64().ok_or_else(bad),
+        Value::String(t) => {
+            let t = t.trim();
+            match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+                Some(h) => u64::from_str_radix(h, 16).map_err(|_| bad()),
+                None => t.parse().map_err(|_| bad()),
+            }
+        }
+        _ => Err(bad()),
+    }
+    .and_then(|a| if a > u32::MAX as u64 { Err(format!("address 0x{a:x} is beyond 32-bit memory")) } else { Ok(a) })
+}
+
+impl FlashFile {
+    /// Check the tool arguments: the file is inside the project, has a known
+    /// format, and the address fits the format and method.
+    pub fn from_args(root: &Path, policy: &Policy, a: &Value) -> Result<FlashFile, String> {
+        let (rel, path) = policy.resolve(root, s(a, "file").unwrap_or("")).map_err(|e| e.to_string())?;
+        if !path.is_file() {
+            return Err(format!("{rel} does not exist"));
+        }
+        let path = path.canonicalize().map_err(|e| format!("{rel}: {e}"))?;
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let format = match ext.as_str() {
+            "bin" => FlashFormat::Bin,
+            "hex" | "ihex" => FlashFormat::Hex,
+            "elf" | "axf" | "out" => FlashFormat::Elf,
+            _ => return Err(format!("{rel}: firmware must be a .bin, .hex or .elf file")),
+        };
+        let target = s(a, "target").unwrap_or("").trim().to_string();
+        let via = match s(a, "via").unwrap_or("") {
+            "serial" => FlashVia::Serial { port: target },
+            "probe" => {
+                if target.is_empty() || !target.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)) {
+                    return Err("chip names use letters, digits, _ - and . (e.g. STM32F411CEUx, RP2040)".into());
+                }
+                FlashVia::Probe { chip: target }
+            }
+            v => return Err(format!("via must be \"serial\" or \"probe\", not \"{v}\"")),
+        };
+        let address = a.get("address").map(parse_address).transpose()?;
+        match (&via, format, address) {
+            (FlashVia::Serial { .. }, _, Some(_)) => {
+                return Err("the serial path (arduino-cli) writes the file where the board's core puts its app and takes no address; use via \"probe\" to choose one".into())
+            }
+            (FlashVia::Probe { .. }, FlashFormat::Bin, None) => return Err("a raw .bin image needs an address (where it goes in the chip's memory)".into()),
+            (FlashVia::Probe { .. }, FlashFormat::Hex | FlashFormat::Elf, Some(_)) => return Err(format!("{rel} carries its own addresses; leave address out")),
+            _ => {}
+        }
+        Ok(FlashFile { path, rel, format, via, address })
+    }
+
+    /// Arguments for `probe-rs`.
+    pub fn probe_rs_args(&self) -> Vec<String> {
+        let FlashVia::Probe { chip } = &self.via else { return Vec::new() };
+        let mut v = vec!["download".to_string(), "--chip".into(), chip.clone(), "--binary-format".into()];
+        v.push(match self.format { FlashFormat::Bin => "bin", FlashFormat::Hex => "hex", FlashFormat::Elf => "elf" }.into());
+        if let Some(a) = self.address {
+            v.extend(["--base-address".to_string(), format!("0x{a:08x}")]);
+        }
+        v.push(self.path.display().to_string());
+        v
+    }
+
+    /// Arguments for `arduino-cli` (the project's board).
+    pub fn arduino_cli_args(&self, fqbn: &str) -> Vec<String> {
+        let FlashVia::Serial { port } = &self.via else { return Vec::new() };
+        vec!["upload".into(), "-b".into(), fqbn.into(), "-p".into(), port.clone(), "--input-file".into(), self.path.display().to_string()]
+    }
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
@@ -370,11 +476,11 @@ pub fn register_all(gw: &Gateway, host: Arc<dyn BenchHost>) {
         .limit("current", LimitKind::Current),
     );
 
-    let h = host;
+    let h = host.clone();
     gw.register(
         ToolSpec::new(
             "flash_firmware_binary",
-            "Compile the project's configured sketch and upload it to the board on `port`. Overwrites the board's firmware: requires user approval. The serial monitor is released and reconnected automatically. (Flashing an arbitrary binary file is not supported yet.)",
+            "Compile the project's configured sketch and upload it to the board on `port`. Overwrites the board's firmware: requires user approval. The serial monitor is released and reconnected automatically. To write a ready-made .bin/.hex/.elf file instead, use flash_firmware_file.",
             json!({"type":"object","required":["port"],"additionalProperties":false,
                    "properties":{
                      "port":{"type":"string","minLength":1,"maxLength":256},
@@ -383,5 +489,27 @@ pub fn register_all(gw: &Gateway, host: Arc<dyn BenchHost>) {
             move |a| h.flash_firmware(s(&a, "port").unwrap_or(""), s(&a, "target_fqbn")).map_err(fail),
         )
         .device_arg("port"),
+    );
+
+    let h = host;
+    gw.register(
+        ToolSpec::new(
+            "flash_firmware_file",
+            "Write a firmware file from the project (.bin, .hex or .elf) to a target. via \"serial\": the project's board (build.fqbn) on the serial port in `target`, through arduino-cli; no address (the board's core decides). via \"probe\": a debug probe attached to the chip named in `target`, through probe-rs; a .bin needs `address`, .hex/.elf carry their own. Overwrites the target's firmware: requires user approval.",
+            json!({"type":"object","required":["file","via","target"],"additionalProperties":false,
+                   "properties":{
+                     "file":{"type":"string","minLength":1,"maxLength":1024,"description":"Project-relative path of the .bin/.hex/.elf"},
+                     "via":{"type":"string","enum":["serial","probe"]},
+                     "target":{"type":"string","minLength":1,"maxLength":256,"description":"Serial port (via serial) or chip name (via probe)"},
+                     "address":{"type":["string","integer"],"description":"Load address for a .bin with via probe, e.g. \"0x08000000\""}}}),
+            Safety::StateChanging,
+            move |a| {
+                let root = h.project_root().map_err(fail)?;
+                let policy = h.privacy_policy().map_err(fail)?;
+                let f = FlashFile::from_args(&root, &policy, &a).map_err(|e| ToolError::InvalidArgs(vec![e]))?;
+                h.flash_file(&f).map_err(fail)
+            },
+        )
+        .device_arg("target"),
     );
 }

@@ -236,7 +236,7 @@
   }
   .chip.p2 {
     color: var(--amber);
-    border-color: rgba(245, 158, 11, 0.5);
+    border-color: color-mix(in srgb, var(--accent-2) 50%, transparent);
   }
   .chip.due {
     color: var(--cyan);

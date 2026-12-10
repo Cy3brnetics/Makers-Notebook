@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>ESP32Servo library &mdash; Docs</title>
+<link rel="stylesheet" href="/css/site.css"><style>body{font-family:sans-serif} .nav{display:flex}</style>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());</script>
+</head><body>
+<header class="nav"><a href="/">Home</a> <a href="/docs">Docs</a> <a href="/blog">Blog</a> <a href="#main">Skip to content</a></header>
+<div class="container"><div class="row"><div class="col-md-9" id="main">
+<h1>ESP32Servo library</h1>
+<p>Allows ESP32 boards to control servo, tone and analogWrite motors using the Arduino semantics. This library can control many types of servos.</p>
+<p>It makes use of the ESP32 PWM timers: the library can control up to 16 servos on individual channels.</p>
+<h2>Usage</h2>
+<p>Call <a href="https://example.org/docs/attach">attach()</a> with the pin and the pulse range, then <code>write()</code> an angle.</p>
+<pre>Servo myservo;
+myservo.setPeriodHertz(50);
+myservo.attach(13, 500, 2400);</pre>
+<p><img src="img/wiring.png" alt="wiring diagram"></p>
+<h2>Jitter</h2>
+<p>Servo jitter usually comes from a weak power supply, a missing common ground, or re-writing the same angle in a tight loop. Add a 470&nbsp;&micro;F capacitor across the servo supply.</p>
+<ul><li>Use a separate 5&nbsp;V supply for more than one servo.</li><li>Share ground between the ESP32 and the servo supply.</li><li>Only call write() when the angle changes.</li></ul>
+<h2>Pins</h2>
+<table><tr><th>Board</th><th>Recommended pins</th></tr><tr><td>ESP32</td><td>2, 4, 12-19, 21-23, 25-27, 32-33</td></tr><tr><td>ESP32-S2</td><td>1-21, 26, 33-42</td></tr><tr><td>ESP32-C3</td><td>1-10, 18-21</td></tr></table>
+</div><div class="col-md-3 sidebar"><h3>On this page</h3><ul><li><a href="#usage">Usage</a></li><li><a href="#jitter">Jitter</a></li><li><a href="#pins">Pins</a></li></ul>
+<div class="ad"><!-- ad slot --><a href="https://ads.example.com/click?id=1234567890"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" alt=""></a></div></div></div></div>
+<footer><p>&copy; 2026 Example Docs. <a href="/privacy">Privacy</a> &middot; <a href="/terms">Terms</a></p></footer>
+<script src="/js/site.js"></script><script>document.querySelectorAll('pre').forEach(function(p){p.classList.add('hl')});</script>
+</body></html>

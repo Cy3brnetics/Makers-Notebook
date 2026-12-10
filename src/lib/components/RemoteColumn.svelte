@@ -23,7 +23,7 @@
   let session = $state<number | null>(null);
   let connectedTo = $state<HostProfile | null>(null);
   let password = $state("");
-  let tab = $state<"terminal" | "files" | "forwards" | "keys">("keys");
+  let tab = $state<"terminal" | "run" | "files" | "forwards" | "keys">("keys");
   let error = $state<string | null>(null);
   let busy = $state(false);
 
@@ -54,6 +54,16 @@
   let keyName = $state("");
   let importText = $state("");
   let importPass = $state("");
+  // private key export
+  let exportFor = $state<KeyInfo | null>(null);
+  let exportPass = $state("");
+  let exportPass2 = $state("");
+  let exportAck = $state(false);
+  let exported = $state<{ text: string; saved: string | null } | null>(null);
+  // run command
+  let runCmd = $state("");
+  let running = $state(false);
+  let ran = $state<{ command: string; stdout: string; stderr: string; code: number | null } | null>(null);
 
   const unsubs: Promise<() => void>[] = [];
 
@@ -112,6 +122,7 @@
       await disconnect();
       await api.vaultLock();
       keys = [];
+      openExport(null);
       await loadVault();
     });
 
@@ -169,6 +180,7 @@
     if (session !== null) await api.remoteDisconnect(session).catch(() => undefined);
     session = null;
     connectedTo = null;
+    ran = null;
     editing = null;
     view?.destroy();
     view = null;
@@ -340,6 +352,40 @@
       await loadVault();
     });
 
+  function openExport(k: KeyInfo | null): void {
+    exportFor = k;
+    exportPass = exportPass2 = "";
+    exportAck = false;
+    exported = null;
+  }
+
+  const exportKey = (save: boolean) =>
+    guard(async () => {
+      if (!exportFor) return;
+      if (exportPass.trim().length < 8) throw "Use an export passphrase of at least 8 characters.";
+      if (exportPass !== exportPass2) throw "The passphrases do not match.";
+      if (!exportAck) throw "Tick the box to confirm you understand this exports the private key.";
+      const r = await api.vaultExportPrivate(exportFor.id, exportPass, save);
+      exportPass = exportPass2 = "";
+      exported = r;
+      if (save) toast(r.saved ? `Saved encrypted key to ${r.saved}` : "Save cancelled", r.saved ? "ok" : "info", 4000);
+    });
+
+  async function runCommand(): Promise<void> {
+    if (session === null || running || !runCmd.trim()) return;
+    running = true;
+    error = null;
+    const command = runCmd.trim();
+    try {
+      const r = await api.remoteExec(session, command);
+      ran = { command, ...r };
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      running = false;
+    }
+  }
+
   const copyId = (k: KeyInfo) =>
     guard(async () => {
       if (session === null) throw "Connect to a host first.";
@@ -458,7 +504,7 @@
 
         <div class="main">
           <div class="tabs">
-            {#each ["terminal", "files", "forwards", "keys"] as const as t (t)}
+            {#each ["terminal", "run", "files", "forwards", "keys"] as const as t (t)}
               <button class="ghost" class:on={tab === t} onclick={() => (tab = t)} disabled={t !== "keys" && session === null}>{t}</button>
             {/each}
           </div>
@@ -520,6 +566,24 @@
             {/each}
           {/if}
 
+          {#if tab === "run" && session !== null}
+            <p class="faint small">Run one command on {connectedTo?.name} (non-interactive, no terminal). Use the terminal tab for anything that prompts.</p>
+            <form class="bar" onsubmit={(e) => { e.preventDefault(); void runCommand(); }}>
+              <input class="mono grow" bind:value={runCmd} placeholder="e.g. uname -a" aria-label="Command to run" autocomplete="off" spellcheck="false" />
+              <button class="primary" type="submit" disabled={running || !runCmd.trim()}>{running ? "Running…" : "Run"}</button>
+            </form>
+            {#if ran}
+              <div class="bar small">
+                <span class="mono grow">$ {ran.command}</span>
+                <span class={ran.code === 0 ? "ok" : "bad"}>{ran.code === null ? "no exit status (killed by a signal or connection closed)" : `exit ${ran.code}`}</span>
+              </div>
+              <h4>stdout</h4>
+              {#if ran.stdout}<pre class="out mono">{ran.stdout}</pre>{:else}<p class="faint small">(empty)</p>{/if}
+              <h4>stderr</h4>
+              {#if ran.stderr}<pre class="out mono err">{ran.stderr}</pre>{:else}<p class="faint small">(empty)</p>{/if}
+            {/if}
+          {/if}
+
           {#if tab === "forwards" && session !== null}
             <p class="faint small">Reach a service on the remote side (Moonraker, OctoPrint, a web UI) through the SSH connection at 127.0.0.1 on this machine.</p>
             <div class="bar">
@@ -551,8 +615,39 @@
                   <span class="spacer"></span>
                   <button class="ghost tiny" onclick={() => copy(k.public)}>Copy public key</button>
                   <button class="ghost tiny" onclick={() => copyId(k)} disabled={session === null} title="Append to ~/.ssh/authorized_keys on the connected host (ssh-copy-id)">Install on host</button>
+                  <button class="ghost tiny" onclick={() => openExport(exportFor?.id === k.id ? null : k)} title="Export the private key, encrypted with a passphrase you choose">Export private…</button>
                   <button class="ghost tiny" onclick={() => removeKey(k)}>Delete</button>
                 </div>
+                {#if exportFor?.id === k.id}
+                  <div class="export">
+                    <div class="notice warn">
+                      This exports the <b>private key</b>. Anyone with the exported text and its passphrase can log in wherever this key is installed.
+                      It is encrypted with the passphrase below (OpenSSH format); keep the file private and do not paste it anywhere you don't trust.
+                    </div>
+                    {#if !exported}
+                      <form class="bar" onsubmit={(e) => { e.preventDefault(); void exportKey(false); }}>
+                        <input type="password" bind:value={exportPass} placeholder="export passphrase (8+ characters)" aria-label="Export passphrase" autocomplete="new-password" class="grow" />
+                        <input type="password" bind:value={exportPass2} placeholder="repeat passphrase" aria-label="Repeat export passphrase" autocomplete="new-password" class="grow" />
+                      </form>
+                      <label class="small"><input type="checkbox" bind:checked={exportAck} /> I understand this exports the private key for {k.name}</label>
+                      <div class="bar">
+                        <span class="spacer"></span>
+                        <button class="ghost" onclick={() => openExport(null)}>Cancel</button>
+                        <button onclick={() => exportKey(false)} disabled={busy || !exportAck || exportPass.trim().length < 8 || exportPass !== exportPass2}>Show to copy</button>
+                        <button class="primary" onclick={() => exportKey(true)} disabled={busy || !exportAck || exportPass.trim().length < 8 || exportPass !== exportPass2}>Save to file…</button>
+                      </div>
+                      {#if exportPass2 && exportPass !== exportPass2}<div class="small bad">The passphrases do not match.</div>{/if}
+                    {:else}
+                      {#if exported.saved}<div class="small ok">Saved to <span class="mono">{exported.saved}</span> (owner-only permissions).</div>{/if}
+                      <textarea class="mono imp" readonly rows="6" value={exported.text} aria-label="Encrypted private key"></textarea>
+                      <div class="bar">
+                        <span class="faint small grow">Import it with this passphrase (ssh-keygen, or Import here).</span>
+                        <button class="ghost" onclick={() => copy(exported?.text ?? "")}>Copy</button>
+                        <button class="primary" onclick={() => openExport(null)}>Done</button>
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
                 <div class="mono small faint">{k.fingerprint}</div>
                 <div class="small faint">
                   Used by: {Object.entries(assoc).filter(([, id]) => id === k.id).map(([t]) => hosts.find((h) => `host:${h.id}` === t)?.name ?? t).join(", ") || "nothing yet"}
@@ -750,6 +845,31 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .export {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .out {
+    max-height: 40vh;
+    overflow: auto;
+    margin: 0 0 4px;
+    padding: 6px;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .out.err {
+    color: var(--red);
+  }
+  .bad {
+    color: var(--red);
+    font-size: 12px;
   }
   .imp {
     width: 100%;

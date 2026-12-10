@@ -140,7 +140,8 @@ impl<S: Read + Write> Radio<S> {
 pub fn decode(img: &[u8], name: &str) -> Codeplug {
     let mut chans = Vec::new();
     for i in 0..CHANNELS {
-        let r = &img[i * 16..i * 16 + 16];
+        // A short (truncated) image decodes what it has (found by fuzzing).
+        let Some(r) = img.get(i * 16..i * 16 + 16) else { break };
         let f = u32::from_le_bytes([r[0], r[1], r[2], r[3]]);
         if f == 0xFFFF_FFFF || f == 0 || f > 130_000_000 {
             continue;

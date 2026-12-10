@@ -46,14 +46,15 @@ pub fn parse_tles(text: &str) -> Vec<Result<Sat, String>> {
     let mut i = 0;
     while i < lines.len() {
         let (name, l1, l2) = if lines[i].starts_with("1 ") && lines.get(i + 1).is_some_and(|l| l.starts_with("2 ")) {
-            (lines[i][2..7].trim().to_string(), lines[i], lines[i + 1])
+            (lines[i].get(2..7).unwrap_or("").trim().to_string(), lines[i], lines[i + 1])
         } else if lines.get(i + 1).is_some_and(|l| l.starts_with("1 ")) && lines.get(i + 2).is_some_and(|l| l.starts_with("2 ")) {
             (lines[i].trim_start_matches("0 ").trim().to_string(), lines[i + 1], lines[i + 2])
         } else {
             i += 1;
             continue;
         };
-        i += if name == l1[2..7].trim() && lines[i].starts_with("1 ") { 2 } else { 3 };
+        // `get`: short or non-ASCII lines must not panic (found by fuzzing).
+        i += if name == l1.get(2..7).unwrap_or("").trim() && lines[i].starts_with("1 ") { 2 } else { 3 };
         out.push(Sat::new(&name, l1, l2));
     }
     out
@@ -77,6 +78,14 @@ fn observer_ecef(o: &Observer) -> [f64; 3] {
 
 impl Sat {
     pub fn new(name: &str, l1: &str, l2: &str) -> Result<Sat, String> {
+        // sgp4 2.4 computes `checksum_char - b'0'` unchecked: a non-digit in
+        // column 69 underflows (a panic in debug builds; found by fuzzing).
+        // Check the shape here first.
+        for (n, l) in [(1, l1), (2, l2)] {
+            if !l.is_ascii() || l.len() < 69 || !l.as_bytes()[68].is_ascii_digit() {
+                return Err(format!("{name}: TLE line {n} must be 69 ASCII characters ending in a checksum digit"));
+            }
+        }
         let elements = sgp4::Elements::from_tle(Some(name.to_string()), l1.as_bytes(), l2.as_bytes()).map_err(|e| format!("{name}: {e}"))?;
         let constants = sgp4::Constants::from_elements(&elements).map_err(|e| format!("{name}: {e}"))?;
         Ok(Sat { name: name.to_string(), elements, constants })

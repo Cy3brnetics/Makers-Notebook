@@ -1,0 +1,5 @@
+(kicad_sch (uuid filter-file)
+  (sheet (uuid back) (property "Sheetfile" "design.kicad_sch"))
+  (sheet (uuid escape) (property "Sheetfile" "../sheet_v1.kicad_sch"))
+  (symbol (lib_id "Device:R") (uuid resistor) (at 5 5) (property "Reference" "R?"))
+)

@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { bytes, duration, hubApi, onBuildLog, onCode, onMqtt, onMqttClosed, onOffer, onPrinterStatus, onReceived, onTftp, onTransfer, sliceable, xferApi, type Device, type Endpoint, type EndpointView, type IncomingOffer, type Job, type LandropPeer, type LandropStatus, type MqttMessage, type PrinterKind, type PrinterStatus, type PrinterView, type RemoteEntry, type SlicedFile, type Slicer, type TftpStatus } from "../xferapi";
   import { app, errorText, openFile, toast , closeColumn } from "../state.svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { progressText } from "../appevents";
 
   // Transfer hub (Phase 4): queue, downloads, wireless OTA, printers and the slicer handoff.
   let { index }: { index: number } = $props();
@@ -28,6 +30,8 @@
   let watchSince = $state<number | null>(null);
   let sliced = $state<SlicedFile[]>([]);
   let busy = $state(false);
+  /** Whether the rsync program is on this machine (rsync endpoints run it); null until checked. */
+  let rsyncOk = $state<boolean | null>(null);
 
   // ---- remote endpoints (FTP/FTPS, WebDAV, S3, TFTP, rsync)
   type EpKind = Endpoint["kind"];
@@ -102,6 +106,8 @@
   let sendTo = $state("");
   let sendFiles = $state("");
   let offers = $state<{ id: number; offer: IncomingOffer }[]>([]);
+  // Bytes received so far for accepted offers, from `landrop://progress`.
+  let receiving = $state<Record<number, { done: number; total: number | null }>>({});
   let codes = $state<Record<number, string>>({});
   // Not behind `guard`: a toggle must never be dropped because another action is busy.
   async function toggleReceive(): Promise<void> {
@@ -198,6 +204,7 @@
     void loadPrinters();
     void hubApi.endpoints().then((e) => (endpoints = e));
     void hubApi.tftpStatus().then((t) => (tftp = t));
+    void hubApi.rsyncAvailable().then((r) => (rsyncOk = r)).catch(() => (rsyncOk = null));
     void hubApi.landrop().then((s) => (ld = s)).catch(() => {});
     const focused = app.columns.find((c) => "path" in c && sliceable((c as { path: string }).path)) as { path: string } | undefined;
     if (focused) model = focused.path;
@@ -231,8 +238,10 @@
         tab = "landrop";
         toast(`Lan-Drop: ${offer.from.name} wants to send ${offer.files.length} file(s)`, "info", 8000);
       }),
+      listen<{ id: number; done: number; total: number | null }>("landrop://progress", (e) => (receiving[e.payload.id] = { done: e.payload.done, total: e.payload.total })),
       onReceived((r) => {
         offers = offers.filter((o) => o.id !== r.id);
+        delete receiving[r.id];
         if (r.saved?.length) {
           toast(`Received ${r.saved.join(", ")}`, "ok", 6000);
           window.dispatchEvent(new CustomEvent("mn:tree-refresh"));
@@ -303,9 +312,10 @@
       {#each endpoints as e (e.name)}
         <div class="row small ep" class:on={cur === e.name}>
           <b>{e.name}</b><span class="faint grow label">{epLabel(e.endpoint)}</span>
+          {#if e.endpoint.kind === "rsync" && rsyncOk === false}<span class="amber" title="rsync endpoints run the rsync program, which is not installed or not on PATH">rsync not installed</span>{/if}
           {#if e.endpoint.kind !== "tftp"}<button class="ghost tiny" onclick={() => browse(e.name, "")}>browse</button>{:else}<button class="ghost tiny" onclick={() => { cur = e.name; entries = []; dir = ""; }}>use</button>{/if}
           <button class="ghost tiny" onclick={() => editEp(e)}>edit</button>
-          <button class="ghost tiny" onclick={() => guard(async () => { await hubApi.endpointRemove(e.name); endpoints = await hubApi.endpoints(); if (cur === e.name) cur = null; })}>remove</button>
+          <button class="ghost tiny" onclick={() => guard(async () => { if (!confirm(`Remove endpoint ${e.name}? Its saved connection settings are deleted.`)) return; await hubApi.endpointRemove(e.name); endpoints = await hubApi.endpoints(); if (cur === e.name) cur = null; })}>remove</button>
         </div>
       {:else}<p class="faint small">No remote endpoints yet.</p>{/each}
       {#if cur}
@@ -356,6 +366,9 @@
         {/if}
         {#if ef.kind === "rsync"}<label class="field"><span>Target</span><input class="mono" bind:value={ef.target} placeholder="me@buildbox:/srv/firmware or rsync://host/module" /></label>{/if}
       </div>
+      {#if ef.kind === "rsync" && rsyncOk !== null}
+        <p class="small" class:ok={rsyncOk} class:amber={!rsyncOk}>{rsyncOk ? "rsync is installed on this machine." : "rsync is not installed on this machine (or not on PATH). Install it from your package manager to use rsync endpoints."}</p>
+      {/if}
       <div class="row"><button onclick={saveEp} disabled={busy || !ef.name.trim()}>Save endpoint</button></div>
       <p class="hint">Endpoints and passwords are stored for this user on this machine (owner-only file), not in the project. Plain FTP and TFTP send everything unencrypted. rsync over SSH uses your SSH keys or agent and never prompts.</p>
       <h5>TFTP server</h5>
@@ -410,10 +423,16 @@
           <div class="mono small">{o.offer.files.map((f) => `${f.name} (${bytes(f.size)})`).join(", ")}</div>
           <div class="code">Code {o.offer.code}</div>
           <div class="small">Accept only if the sender sees the same code.</div>
-          <div class="row">
-            <button class="primary" onclick={() => guard(async () => { await hubApi.landropAnswer(o.id, true); })}>Accept</button>
-            <button onclick={() => guard(async () => { await hubApi.landropAnswer(o.id, false); offers = offers.filter((x) => x.id !== o.id); })}>Decline</button>
-          </div>
+          {#if receiving[o.id]}
+            {@const p = receiving[o.id]}
+            <div class="small">Receiving… {progressText(p.done, p.total ?? o.offer.total)}</div>
+            <div class="bar"><span style:width="{Math.min(100, (p.done / Math.max(1, p.total ?? o.offer.total)) * 100)}%"></span></div>
+          {:else}
+            <div class="row">
+              <button class="primary" onclick={() => guard(async () => { await hubApi.landropAnswer(o.id, true); })}>Accept</button>
+              <button onclick={() => guard(async () => { await hubApi.landropAnswer(o.id, false); offers = offers.filter((x) => x.id !== o.id); })}>Decline</button>
+            </div>
+          {/if}
         </div>
       {/each}
       {#if ld}
@@ -472,7 +491,7 @@
             <span class="spacer"></span>
             <span class="st {s?.state ?? 'offline'}">{s?.state ?? "…"}</span>
             <button class="ghost tiny" onclick={() => editPrinter(p)}>edit</button>
-            <button class="ghost tiny" onclick={() => guard(async () => { await xferApi.printerRemove(p.name); await loadPrinters(); })}>remove</button>
+            <button class="ghost tiny" onclick={() => guard(async () => { if (!confirm(`Remove printer ${p.name}?`)) return; await xferApi.printerRemove(p.name); await loadPrinters(); })}>remove</button>
           </div>
           {#if s && s.state !== "offline"}
             <div class="small">

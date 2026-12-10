@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+ <meta charset="utf-8">
+ <title>5V Power Supply for 8-Channel Relay Module - General Discussion - Arduino Forum</title>
+ <meta name="description" content="I&#39;m working on an 8-channel relay project and recently learned that using a 12V adapter with a breadboard power supply can cause overheating when multiple relays are active. Would switching to a d">
+ = 40rem)" rel="stylesheet" />
+ = 40rem)" rel="stylesheet" />
+ <meta property="og:site_name" content="Arduino Forum" />
+<meta property="og:type" content="website" />
+<meta property="og:image" content="https://europe1.discourse-cdn.com/arduino/original/3X/1/f/1f6eb1c9b79d9518d1688c15fe9a4b7cdd5636ae.svg" />
+<meta property="og:url" content="https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053" />
+<meta property="og:title" content="5V Power Supply for 8-Channel Relay Module" />
+<meta property="og:description" content="I&#39;m working on an 8-channel relay project and recently learned that using a 12V adapter with a breadboard power supply can cause overheating when multiple relays are active. Would switching to a d" />
+<meta property="og:article:section" content="Community" />
+<meta property="og:article:section:color" content="0088CC" />
+<meta property="og:article:section" content="General Discussion" />
+<meta property="og:article:section:color" content="0088CC" />
+<meta property="article:published_time" content="2026-11-17T10:54:13+00:00" />
+<meta property="og:ignore_canonical" content="true" />
+<script type="application/ld+json">{"@context":"http://schema.org","@type":"QAPage","name":"5V Power Supply for 8-Channel Relay Module","datePublished":"2026-11-17T10:54:12.990Z","mainEntity":{"@type":"Question","answerCount":10,"author":{"@type":"Person","name":"member1","url":"https://forum.arduino.cc/u/member1"},"dateModified":"2026-11-17T10:54:13.040Z","datePublished":"2026-11-17T10:54:12.990Z","name":"5V Power Supply for 8-Channel Relay Module","text":"I'm working on an 8-channel relay project and recently learned that using a 12V adapter with a breadboard power supply can cause overheating when multiple relays are active. Would switching to a dedicated 5V power supply be the best solution? I'd appreciate any practical recommendations.","upvoteCount":0,"suggestedAnswer":[{"@type":"Answer","author":{"@type":"Person","name":"member2","url":"https://forum.arduino.cc/u/member2"},"dateModified":"2026-11-17T11:50:42.922Z","datePublished":"2026-11-17T11:50:42.905Z","text":"[image] member1:\n\nWould switching to a dedicated 5V power supply be the best solution?\n\nThat will work fine. The heat generation is from the linear voltage regulator on the breadboard power supply. If you provide 5 V supply directly, you eliminate the voltage regulator from the system.\n\nAs an alternative to direct powering, you could use the breadboard power supply with an lower voltage adapter. The heat generation is correlated to how much voltage the regulator must drop. So if you use an adapter closer to the 7 V minimum, then there is less heat. Unfortunately power supplies in that ~7-9 V range seem to be less common, so this might not be a convenient solution in the end. Conversely, 5 V supplies are quite common.","upvoteCount":0,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/2"},{"@type":"Answer","author":{"@type":"Person","name":"member3","url":"https://forum.arduino.cc/u/member3"},"dateModified":"2026-11-17T12:17:02.685Z","datePublished":"2026-11-17T12:17:02.669Z","text":"[image] member1:\n\nand recently learned that using a 12V adapter with a breadboard power supply can cause overheating\n\nWhere did you learn that?\n\n[image] member1:\n\nWould switching to a dedicated 5V power supply be the best solution? I\n\nDepends.\n\nAre your relays 12V or 5V?\n\nHow much current does each relay require?","upvoteCount":0,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/3"},{"@type":"Answer","author":{"@type":"Person","name":"member1","url":"https://forum.arduino.cc/u/member1"},"dateModified":"2026-11-18T15:10:30.179Z","datePublished":"2026-11-18T15:10:30.160Z","text":"Thanks for the replies! The relay module I'm using is a 5V version, so I think a dedicated 5V power supply makes more sense. I'll also check the current requirements of the relays and make sure the supply can handle the load when multiple channels are active. I just wanted to avoid overheating and keep the setup reliable. Appreciate the help!","upvoteCount":0,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/4"},{"@type":"Answer","author":{"@type":"Person","name":"member4","url":"https://forum.arduino.cc/u/member4"},"dateModified":"2026-11-18T19:10:45.904Z","datePublished":"2026-11-18T19:10:45.885Z","text":"[image] member1:\n\nI think a dedicated 5V power supply makes more sense.\n\nA separate relay supply also gives optical isolation, if... you do it right.\n\nRemove the JD-VCC jumper.\n\nPower the relays with 5volt/1A on the JD-VCC/GND pins.\n\nConnect VCC to Arduino 5volt.\n\nDon't connect ground to the Arduino (that defeats optical isolation).\n\nIn setup(), set all pins to INPUT_PULLUP first, then set all pins to OUTPUT.\n\nThis prevents brief relay activation (relay chatter) during bootup.","upvoteCount":1,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/5"},{"@type":"Answer","author":{"@type":"Person","name":"member5","url":"https://forum.arduino.cc/u/member5"},"dateModified":"2026-11-19T06:25:09.886Z","datePublished":"2026-11-19T06:25:09.868Z","text":"Yes, a dedicated 5V supply is the right move, and I would size it a bit bigger than 1A. I learned that the hard way running an 8 relay board off an old phone charger. It worked fine until five relays clicked on at once and the Uno browned out and reset.\n\nEach of those little blue SRD-05VDC relays pulls around 70 to 90 mA on the coil, so all eight on at once is roughly 600 to 700 mA just for the coils. A 5V 2A supply gives you comfortable headroom, and they cost about the same as a 1A one.\n\nOne thing to watch with the wiring member4 described. If you pull the JD-VCC jumper and power the relay side separately, that is the opto-isolated setup and you do not join the grounds. But if you leave the jumper in and run everything from the one 5V supply, the grounds have to be common or the opto inputs will not have a return path. So pick one arrangement and stick with it, and do not mix the two.\n\nAlso set the pins high in setup before you set them as outputs, like member4 said. Those boards are active low, so a pin sitting low at boot will click a relay on for a moment. I had a garage door relay do exactly that once and it was not a fun surprise.","upvoteCount":1,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/6"},{"@type":"Answer","author":{"@type":"Person","name":"member6","url":"https://forum.arduino.cc/u/member6"},"dateModified":"2026-11-19T06:26:25.066Z","datePublished":"2026-11-19T06:26:25.048Z","text":"[image] member1:\n\nI'm working on an 8-channel relay project and recently learned that using a 12V adapter with a breadboard power supply can cause overheating when multiple relays are active. Would switching to a dedicated 5V power supply be the best solution? I'd appreciate any practical recommendations.\n\nYes, a dedicated regulated 5V power supply is generally a better choice for an 8-channel relay module. Make sure it can handle the combined current draw of all relays switching simultaneously, with some extra capacity for reliability. Also, check your module's voltage and current requirements and ensure proper grounding between the Arduino and relay supply. This should help prevent overheating and improve overall stability.","upvoteCount":1,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/7"},{"@type":"Answer","author":{"@type":"Person","name":"member4","url":"https://forum.arduino.cc/u/member4"},"dateModified":"2026-11-19T08:41:09.793Z","datePublished":"2026-11-19T08:41:09.772Z","text":"[image] member6:\n\nand ensure proper grounding between the Arduino and relay supply.\n\nTwo people just said you should not do that.\n\nDid you even read the posts before giving the wrong advice.","upvoteCount":2,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/8"},{"@type":"Answer","author":{"@type":"Person","name":"member7","url":"https://forum.arduino.cc/u/member7"},"dateModified":"2026-11-19T09:55:35.561Z","datePublished":"2026-11-19T09:55:35.543Z","text":"[image] member5:\n\nThose boards are active low\n\nOP didn't specify his relay module.\n\nThere are plenty of different ones around. Some don't have separate supply for opto and coil, some do but are are active high, some have bidirectional optos and so on.","upvoteCount":0,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/9"},{"@type":"Answer","author":{"@type":"Person","name":"member8","url":"https://forum.arduino.cc/u/member8"},"dateModified":"2026-11-19T12:59:33.423Z","datePublished":"2026-11-19T12:59:33.406Z","text":"[image] member1:\n\nI'm working on an 8-channel relay project and recently learned that using a 12V adapter with a breadboard power supply can cause overheating when multiple relays are active. Would switching to a dedicated 5V power supply be the best solution? I'd appreciate any practical recommendations.\n\nAs has been covered, it depends on your relay card. What are the relays? Do you have a 12.0 volt or 5.0 volt relays. Look at the individual relays, they should have their coil voltage printed on them. You run 5.0 volt relays on 12.0 volts you can expect problems. You don't specify which card you have?\n\nRon","upvoteCount":0,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/10"},{"@type":"Answer","author":{"@type":"Person","name":"member1","url":"https://forum.arduino.cc/u/member1"},"dateModified":"2026-11-19T15:57:29.819Z","datePublished":"2026-11-19T15:57:29.803Z","text":"I’ll check the relay module’s specs first, especially the coil voltage and whether it has a separate power supply connection for the coils. I wasn’t aware that grounding requirements could vary so much between modules. I just want to make sure I’m powering all eight relays safely without causing overheating or damaging anything.","upvoteCount":0,"url":"https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/11"}]}}</script>
+ </head>
+ <body class="crawler ">
+ <header>
+ <a href="/">Arduino Forum</a>
+</header>
+ <div id="main-outlet" class="wrap" role="main">
+ <div id="topic-title">
+ <h1>
+ <a href="/t/5v-power-supply-for-8-channel-relay-module/1468053">5V Power Supply for 8-Channel Relay Module</a>
+ </h1>
+ <div class="topic-category" itemscope itemtype="http://schema.org/BreadcrumbList">
+ <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem">
+ <a href="/c/community/9" class="badge-wrapper bullet" itemprop="item">
+ <span class='badge-category-bg' style='background-color: #0088CC'></span>
+ <span class='badge-category clear-badge'>
+ <span class='category-name' itemprop='name'>Community</span>
+ </span>
+ </a>
+ <meta itemprop="position" content="1" />
+ </span>
+ <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem">
+ <a href="/c/community/general-discussion/17" class="badge-wrapper bullet" itemprop="item">
+ <span class='badge-category-bg' style='background-color: #0088CC'></span>
+ <span class='badge-category clear-badge'>
+ <span class='category-name' itemprop='name'>General Discussion</span>
+ </span>
+ </a>
+ <meta itemprop="position" content="2" />
+ </span>
+ <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem">
+ <meta itemprop="name" content="5V Power Supply for 8-Channel Relay Module" />
+ <meta itemprop="position" content="3" />
+ </span>
+ </div>
+ </div>
+ <div itemscope="itemscope" itemtype="https://schema.org/QAPage">
+ <meta itemprop='name' content='5V Power Supply for 8-Channel Relay Module'>
+ <meta itemprop='datePublished' content='2026-11-17T10:54:12Z'>
+ <meta itemprop='keywords' content=''>
+ <div itemprop="mainEntity" itemscope="itemscope" itemtype="https://schema.org/Question">
+ <meta itemprop='answerCount' content='10'><meta itemprop='datePublished' content='2026-11-17T10:54:12Z'><meta itemprop='name' content='5V Power Supply for 8-Channel Relay Module'><meta itemprop='upvoteCount' content='0'>
+ <div id='post_1' class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member1'><span itemprop="name">member1</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member1'>
+ </span>
+ <span class="crawler-post-infos">
+ <time datetime='2026-11-17T10:54:13Z' class='post-time'>
+ November 17, 2026, 10:54am
+ </time>
+ <meta itemprop='dateModified' content='2026-11-17T10:54:13Z'>
+ <span itemprop="position">1</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <p>I'm working on an 8-channel relay project and recently learned that using a 12V adapter with a breadboard power supply can cause overheating when multiple relays are active. Would switching to a dedicated 5V power supply be the best solution? I'd appreciate any practical recommendations.</p>
+ </div>
+ </div>
+ <div id='post_2' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member2'><span itemprop="name">member2</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member2'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-17T11:50:42Z' class='post-time'>
+ November 17, 2026, 11:50am
+ </time>
+ <meta itemprop='dateModified' content='2026-11-17T11:50:42Z'>
+ <span itemprop="position">2</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <aside class="quote no-group">
+<div class="title">
+<div class="quote-controls"></div>
+<img alt="" width="24" height="24" src="https://example.invalid/avatar.png" class="avatar"> member1:</div>
+<blockquote>
+<p>Would switching to a dedicated 5V power supply be the best solution?</p>
+</blockquote>
+</aside>
+<p>That will work fine. The heat generation is from the linear voltage regulator on the breadboard power supply. If you provide 5 V supply directly, you eliminate the voltage regulator from the system.</p>
+<p>As an alternative to direct powering, you could use the breadboard power supply with an lower voltage adapter. The heat generation is correlated to how much voltage the regulator must drop. So if you use an adapter closer to the 7 V minimum, then there is less heat. Unfortunately power supplies in that ~7-9 V range seem to be less common, so this might not be a convenient solution in the end. Conversely, 5 V supplies are quite common.</p>
+ </div>
+<meta itemprop='upvoteCount' content='0'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/2'>
+ </div>
+ <div id='post_3' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member3'><span itemprop="name">member3</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member3'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-17T12:17:02Z' class='post-time'>
+ November 17, 2026, 12:17pm
+ </time>
+ <meta itemprop='dateModified' content='2026-11-17T12:17:02Z'>
+ <span itemprop="position">3</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <aside class="quote no-group">
+<div class="title">
+<div class="quote-controls"></div>
+<img alt="" width="24" height="24" src="https://example.invalid/avatar.png" class="avatar"> member1:</div>
+<blockquote>
+<p>and recently learned that using a 12V adapter with a breadboard power supply can cause overheating</p>
+</blockquote>
+</aside>
+<p>Where did you learn that?</p>
+<aside class="quote no-group">
+<div class="title">
+<div class="quote-controls"></div>
+<img alt="" width="24" height="24" src="https://example.invalid/avatar.png" class="avatar"> member1:</div>
+<blockquote>
+<p>Would switching to a dedicated 5V power supply be the best solution? I</p>
+</blockquote>
+</aside>
+<p>Depends.<br>
+Are your relays 12V or 5V?<br>
+How much current does each relay require?</p>
+ </div>
+<meta itemprop='upvoteCount' content='0'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/3'>
+ </div>
+ <div id='post_4' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member1'><span itemprop="name">member1</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member1'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-18T15:10:30Z' class='post-time'>
+ November 18, 2026, 3:10pm
+ </time>
+ <meta itemprop='dateModified' content='2026-11-18T15:10:30Z'>
+ <span itemprop="position">4</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <p>Thanks for the replies! The relay module I'm using is a 5V version, so I think a dedicated 5V power supply makes more sense. I'll also check the current requirements of the relays and make sure the supply can handle the load when multiple channels are active. I just wanted to avoid overheating and keep the setup reliable. Appreciate the help!</p>
+ </div>
+<meta itemprop='upvoteCount' content='0'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/4'>
+ </div>
+ <div id='post_5' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member4'><span itemprop="name">member4</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member4'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-18T19:10:45Z' class='post-time'>
+ November 18, 2026, 7:10pm
+ </time>
+ <meta itemprop='dateModified' content='2026-11-18T19:10:45Z'>
+ <span itemprop="position">5</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <aside class="quote no-group">
+<div class="title">
+<div class="quote-controls"></div>
+<img alt="" width="24" height="24" src="https://example.invalid/avatar.png" class="avatar"> member1:</div>
+<blockquote>
+<p>I think a dedicated 5V power supply makes more sense.</p>
+</blockquote>
+</aside>
+<p>A separate relay supply also gives optical isolation, if... you do it right.</p>
+<p>Remove the JD-VCC jumper.<br>
+Power the relays with 5volt/1A on the JD-VCC/GND pins.<br>
+Connect VCC to Arduino 5volt.<br>
+Don't connect ground to the Arduino (that defeats optical isolation).<br>
+In setup(), set all pins to INPUT_PULLUP first, then set all pins to OUTPUT.<br>
+This prevents brief relay activation (relay chatter) during bootup.</p>
+ </div>
+<meta itemprop='upvoteCount' content='1'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/5'>
+ </div>
+ <div id='post_6' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member5'><span itemprop="name">member5</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member5'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-19T06:25:09Z' class='post-time'>
+ November 19, 2026, 6:25am
+ </time>
+ <meta itemprop='dateModified' content='2026-11-19T06:25:09Z'>
+ <span itemprop="position">6</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <p>Yes, a dedicated 5V supply is the right move, and I would size it a bit bigger than 1A. I learned that the hard way running an 8 relay board off an old phone charger. It worked fine until five relays clicked on at once and the Uno browned out and reset.</p>
+<p>Each of those little blue SRD-05VDC relays pulls around 70 to 90 mA on the coil, so all eight on at once is roughly 600 to 700 mA just for the coils. A 5V 2A supply gives you comfortable headroom, and they cost about the same as a 1A one.</p>
+<p>One thing to watch with the wiring member4 described. If you pull the JD-VCC jumper and power the relay side separately, that is the opto-isolated setup and you do not join the grounds. But if you leave the jumper in and run everything from the one 5V supply, the grounds have to be common or the opto inputs will not have a return path. So pick one arrangement and stick with it, and do not mix the two.</p>
+<p>Also set the pins high in setup before you set them as outputs, like member4 said. Those boards are active low, so a pin sitting low at boot will click a relay on for a moment. I had a garage door relay do exactly that once and it was not a fun surprise.</p>
+ </div>
+<meta itemprop='upvoteCount' content='1'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/6'>
+ </div>
+ <div id='post_7' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member6'><span itemprop="name">member6</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member6'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-19T06:26:25Z' class='post-time'>
+ November 19, 2026, 6:26am
+ </time>
+ <meta itemprop='dateModified' content='2026-11-19T06:26:25Z'>
+ <span itemprop="position">7</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <aside class="quote no-group">
+<div class="title">
+<div class="quote-controls"></div>
+<img alt="" width="24" height="24" src="https://example.invalid/avatar.png" class="avatar"> member1:</div>
+<blockquote>
+<p>I'm working on an 8-channel relay project and recently learned that using a 12V adapter with a breadboard power supply can cause overheating when multiple relays are active. Would switching to a dedicated 5V power supply be the best solution? I'd appreciate any practical recommendations.</p>
+</blockquote>
+</aside>
+<p>Yes, a dedicated regulated 5V power supply is generally a better choice for an 8-channel relay module. Make sure it can handle the combined current draw of all relays switching simultaneously, with some extra capacity for reliability. Also, check your module's voltage and current requirements and ensure proper grounding between the Arduino and relay supply. This should help prevent overheating and improve overall stability.</p>
+ </div>
+<meta itemprop='upvoteCount' content='1'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/7'>
+ </div>
+ <div id='post_8' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member4'><span itemprop="name">member4</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member4'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-19T08:41:09Z' class='post-time'>
+ November 19, 2026, 8:41am
+ </time>
+ <meta itemprop='dateModified' content='2026-11-19T08:41:09Z'>
+ <span itemprop="position">8</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <aside class="quote no-group">
+<div class="title">
+<div class="quote-controls"></div>
+<img alt="" width="24" height="24" src="https://example.invalid/avatar.png" class="avatar"> member6:</div>
+<blockquote>
+<p>and ensure proper grounding between the Arduino and relay supply.</p>
+</blockquote>
+</aside>
+<p>Two people just said you should not do that.<br>
+Did you even read the posts before giving the wrong advice.</p>
+ </div>
+<meta itemprop='upvoteCount' content='2'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/8'>
+ </div>
+ <div id='post_9' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member7'><span itemprop="name">member7</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member7'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-19T09:55:35Z' class='post-time'>
+ November 19, 2026, 9:55am
+ </time>
+ <meta itemprop='dateModified' content='2026-11-19T09:55:35Z'>
+ <span itemprop="position">9</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <aside class="quote no-group">
+<div class="title">
+<div class="quote-controls"></div>
+<img alt="" width="24" height="24" src="https://example.invalid/avatar.png" class="avatar"> member5:</div>
+<blockquote>
+<p>Those boards are active low</p>
+</blockquote>
+</aside>
+<p>OP didn't specify his relay module.<br>
+There are plenty of different ones around. Some don't have separate supply for opto and coil, some do but are are active high, some have bidirectional optos and so on.</p>
+ </div>
+<meta itemprop='upvoteCount' content='0'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/9'>
+ </div>
+ <div id='post_10' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member8'><span itemprop="name">member8</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member8'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-19T12:59:33Z' class='post-time'>
+ November 19, 2026, 12:59pm
+ </time>
+ <meta itemprop='dateModified' content='2026-11-19T12:59:33Z'>
+ <span itemprop="position">10</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <aside class="quote no-group">
+<div class="title">
+<div class="quote-controls"></div>
+<img alt="" width="24" height="24" src="https://example.invalid/avatar.png" class="avatar"> member1:</div>
+<blockquote>
+<p>I'm working on an 8-channel relay project and recently learned that using a 12V adapter with a breadboard power supply can cause overheating when multiple relays are active. Would switching to a dedicated 5V power supply be the best solution? I'd appreciate any practical recommendations.</p>
+</blockquote>
+</aside>
+<p>As has been covered, it depends on your relay card. What are the relays? Do you have a 12.0 volt or 5.0 volt relays. Look at the individual relays, they should have their coil voltage printed on them. You run 5.0 volt relays on 12.0 volts you can expect problems. You don't specify which card you have?</p>
+<p>Ron</p>
+ </div>
+<meta itemprop='upvoteCount' content='0'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/10'>
+ </div>
+ <div id='post_11' itemprop="suggestedAnswer" itemscope="itemscope" itemtype="https://schema.org/Answer" class='topic-body crawler-post'>
+ <div class='crawler-post-meta'>
+ <span class="creator" itemprop="author" itemscope="itemscope" itemtype="http://schema.org/Person">
+ <a rel='nofollow' href='https://forum.arduino.cc/u/member1'><span itemprop="name">member1</span></a>
+ <meta itemprop='url' content='https://forum.arduino.cc/u/member1'>
+ </span>
+ <span class="crawler-post-infos">
+ <time itemprop="datePublished" datetime='2026-11-19T15:57:29Z' class='post-time'>
+ November 19, 2026, 3:57pm
+ </time>
+ <meta itemprop='dateModified' content='2026-11-19T15:57:29Z'>
+ <span itemprop="position">11</span>
+ </span>
+ </div>
+ <div class='post' itemprop="text">
+ <p>I’ll check the relay module’s specs first, especially the coil voltage and whether it has a separate power supply connection for the coils. I wasn’t aware that grounding requirements could vary so much between modules. I just want to make sure I’m powering all eight relays safely without causing overheating or damaging anything.</p>
+ </div>
+<meta itemprop='upvoteCount' content='0'><meta itemprop='url' content='https://forum.arduino.cc/t/5v-power-supply-for-8-channel-relay-module/1468053/11'>
+ </div>
+ </div>
+ </div>
+ <div id="related-topics" class="more-topics__list " role="complementary" aria-labelledby="related-topics-title">
+ <h3 id="related-topics-title" class="more-topics__list-title">
+ Related topics
+ </h3>
+ <div class="topic-list-container" itemscope itemtype='http://schema.org/ItemList'>
+ <meta itemprop='itemListOrder' content='http://schema.org/ItemListOrderDescending'>
+ <table class='topic-list'>
+ <thead>
+ <tr>
+ <th>Topic</th>
+ <th></th>
+ <th class="replies">Replies</th>
+ <th class="views">Views</th>
+ <th>Activity</th>
+ </tr>
+ </thead>
+ <tbody>
+ <tr class="topic-list-item" id="topic-list-item-1459897">
+ <td class="main-link" itemprop='itemListElement' itemscope itemtype='http://schema.org/ListItem'>
+ <meta itemprop='position' content='1'>
+ <span class="link-top-line">
+ <a itemprop='url' href='https://forum.arduino.cc/t/help-with-relay-board-project/1459897' class='title raw-link raw-topic-link'>Help with relay board project</a>
+ </span>
+ <div class="link-bottom-line">
+ <a href='/c/projects/general-guidance/19' class='badge-wrapper bullet'>
+ <span class='badge-category-bg' style='background-color: #0088CC'></span>
+ <span class='badge-category clear-badge'>
+ <span class='category-name'>General Guidance</span>
+ </span>
+ </a>
+ <div class="discourse-tags">
+ </div>
+ </div>
+ </td>
+ <td class="replies">
+ <span class='posts' title='posts'>40</span>
+ </td>
+ <td class="views">
+ <span class='views' title='views'>603</span>
+ </td>
+ <td>
+ September 18, 2026
+ </td>
+ </tr>
+ <tr class="topic-list-item" id="topic-list-item-1259155">
+ <td class="main-link" itemprop='itemListElement' itemscope itemtype='http://schema.org/ListItem'>
+ <meta itemprop='position' content='2'>
+ <span class="link-top-line">
+ <a itemprop='url' href='https://forum.arduino.cc/t/12v-8-channel-relay-module-5v-arduino/1259155' class='title raw-link raw-topic-link'>12v 8 channel relay module &amp; 5v arduino</a>
+ </span>
+ <div class="link-bottom-line">
+ <a href='/c/other-hardware/general-electronics/21' class='badge-wrapper bullet'>
+ <span class='badge-category-bg' style='background-color: #0088CC'></span>
+ <span class='badge-category clear-badge'>
+ <span class='category-name'>General Electronics</span>
+ </span>
+ </a>
+ <div class="discourse-tags">
+ </div>
+ </div>
+ </td>
+ <td class="replies">
+ <span class='posts' title='posts'>5</span>
+ </td>
+ <td class="views">
+ <span class='views' title='views'>4069</span>
+ </td>
+ <td>
+ May 13, 2024
+ </td>
+ </tr>
+ <tr class="topic-list-item" id="topic-list-item-1398835">
+ <td class="main-link" itemprop='itemListElement' itemscope itemtype='http://schema.org/ListItem'>
+ <meta itemprop='position' content='3'>
+ <span class="link-top-line">
+ <a itemprop='url' href='https://forum.arduino.cc/t/relay-module-external-supply/1398835' class='title raw-link raw-topic-link'>Relay Module External Supply</a>
+ </span>
+ <div class="link-bottom-line">
+ <a href='/c/projects/general-guidance/19' class='badge-wrapper bullet'>
+ <span class='badge-category-bg' style='background-color: #0088CC'></span>
+ <span class='badge-category clear-badge'>
+ <span class='category-name'>General Guidance</span>
+ </span>
+ </a>
+ <div class="discourse-tags">
+ </div>
+ </div>
+ </td>
+ <td class="replies">
+ <span class='posts' title='posts'>12</span>
+ </td>
+ <td class="views">
+ <span class='views' title='views'>335</span>
+ </td>
+ <td>
+ July 29, 2025
+ </td>
+ </tr>
+ <tr class="topic-list-item" id="topic-list-item-491024">
+ <td class="main-link" itemprop='itemListElement' itemscope itemtype='http://schema.org/ListItem'>
+ <meta itemprop='position' content='4'>
+ <span class="link-top-line">
+ <a itemprop='url' href='https://forum.arduino.cc/t/8-relay-board-power-failure/491024' class='title raw-link raw-topic-link'>8 relay board - Power failure</a>
+ </span>
+ <div class="link-bottom-line">
+ <a href='/c/other-hardware/general-electronics/21' class='badge-wrapper bullet'>
+ <span class='badge-category-bg' style='background-color: #0088CC'></span>
+ <span class='badge-category clear-badge'>
+ <span class='category-name'>General Electronics</span>
+ </span>
+ </a>
+ <div class="discourse-tags">
+ </div>
+ </div>
+ </td>
+ <td class="replies">
+ <span class='posts' title='posts'>4</span>
+ </td>
+ <td class="views">
+ <span class='views' title='views'>3198</span>
+ </td>
+ <td>
+ November 12, 2017
+ </td>
+ </tr>
+ <tr class="topic-list-item" id="topic-list-item-1412488">
+ <td class="main-link" itemprop='itemListElement' itemscope itemtype='http://schema.org/ListItem'>
+ <meta itemprop='position' content='5'>
+ <span class="link-top-line">
+ <a itemprop='url' href='https://forum.arduino.cc/t/difference-wiring-relay-board-8-channel-vs-16-channel/1412488' class='title raw-link raw-topic-link'>Difference wiring relay board 8 channel vs 16 channel</a>
+ </span>
+ <div class="link-bottom-line">
+ <a href='/c/projects/general-guidance/19' class='badge-wrapper bullet'>
+ <span class='badge-category-bg' style='background-color: #0088CC'></span>
+ <span class='badge-category clear-badge'>
+ <span class='category-name'>General Guidance</span>
+ </span>
+ </a>
+ <div class="discourse-tags">
+ </div>
+ </div>
+ </td>
+ <td class="replies">
+ <span class='posts' title='posts'>42</span>
+ </td>
+ <td class="views">
+ <span class='views' title='views'>1026</span>
+ </td>
+ <td>
+ November 11, 2025
+ </td>
+ </tr>
+ </tbody>
+ </table>
+ </div>
+</div>
+ </div>
+ <footer class="container wrap">
+ <nav class='crawler-nav'>
+ <ul>
+ <li itemscope itemtype='http://schema.org/SiteNavigationElement'>
+ <span itemprop='name'>
+ <a href='/' itemprop="url">Home </a>
+ </span>
+ </li>
+ <li itemscope itemtype='http://schema.org/SiteNavigationElement'>
+ <span itemprop='name'>
+ <a href='/categories' itemprop="url">Categories </a>
+ </span>
+ </li>
+ <li itemscope itemtype='http://schema.org/SiteNavigationElement'>
+ <span itemprop='name'>
+ <a href='/guidelines' itemprop="url">Guidelines </a>
+ </span>
+ </li>
+ <li itemscope itemtype='http://schema.org/SiteNavigationElement'>
+ <span itemprop='name'>
+ <a href='https://www.arduino.cc/en/Main/TermsOfService' itemprop="url">Terms of Service </a>
+ </span>
+ </li>
+ <li itemscope itemtype='http://schema.org/SiteNavigationElement'>
+ <span itemprop='name'>
+ <a href='https://www.arduino.cc/en/Main/PrivacyPolicy' itemprop="url">Privacy Policy </a>
+ </span>
+ </li>
+ </ul>
+ </nav>
+ <p class='powered-by-link'>Powered by <a href="https://www.discourse.org">Discourse</a>, best viewed with JavaScript enabled</p>
+</footer>
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-NK2TW8L" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+ </body>
+</html>

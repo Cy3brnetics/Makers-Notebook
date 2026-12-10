@@ -1,0 +1,18 @@
+{
+  "id": "pin-map",
+  "name": "Pin map",
+  "version": "0.1.0",
+  "description": "Shows the pin assignments in a firmware header (board.h) as a table, and lets agents look a signal up.",
+  "capabilities": ["cap:fs.project_only:read", "cap:ui.column", "cap:ui.commands", "cap:agent.tools"],
+  "contributes": {
+    "columns": [{ "id": "main", "title": "Pin map", "ui": "ui/index.html" }],
+    "commands": [{ "id": "open", "title": "Pin map", "short": "Pins", "icon": "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4", "run": "column:main" }],
+    "tools": [{
+      "name": "pin_lookup",
+      "description": "Find which GPIO a signal (for example I2S_BCLK or SD_CMD) uses, from the project's board.h.",
+      "fn": "pinLookup",
+      "input_schema": { "type": "object", "properties": { "signal": { "type": "string" } }, "required": ["signal"] }
+    }],
+    "files": [{ "ext": ["h"], "column": "main", "match": "board\\.h$" }]
+  }
+}

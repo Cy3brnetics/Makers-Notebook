@@ -73,6 +73,11 @@ pub struct ChatRequest {
     pub max_tokens: Option<u32>,
     pub temperature: Option<f32>,
     pub destination_class: DestinationClass,
+    /// Extra top-level request-body fields merged into OpenAI-compatible
+    /// requests (llama-server sampling, `grammar`, `cache_prompt`, ...).
+    /// Ignored by other providers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra: Option<serde_json::Value>,
 }
 
 impl ChatRequest {
@@ -85,6 +90,7 @@ impl ChatRequest {
             max_tokens: None,
             temperature: None,
             destination_class,
+            extra: None,
         }
     }
 

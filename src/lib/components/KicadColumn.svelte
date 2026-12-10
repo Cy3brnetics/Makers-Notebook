@@ -19,6 +19,19 @@
   let view = $state({ x: 0, y: 0, w: 10, h: 10 });
   let fitted = false;
   let marker: { x: number; y: number } | null = null;
+  let branch = $state<{id: string; name: string; path: string | null}[]>([]);
+  const ids = $derived(branch.map(sheet => sheet.id));
+  function navigate(next: typeof branch) {
+    branch = next;
+    fitted = false;
+    selected = null;
+    marker = null;
+    bomOpen = false;
+    bom = [];
+    reply = null;
+    hidden = new Set();
+    void load();
+  }
   let loadSeq = 0;
   // Cross-probing and BOM.
   let selected = $state<string | null>(null);
@@ -43,7 +56,7 @@
     const seq = ++loadSeq;
     busy = true;
     try {
-      const r = diffOpen ? await api.kicadDiffRev(column.path, rev || null, layerFilter()) : await api.kicadRender(column.path, layerFilter());
+      const r = diffOpen ? await api.kicadDiffRev(column.path, rev || null, layerFilter(), ids) : await api.kicadRender(column.path, layerFilter(), ids);
       if (seq !== loadSeq) return;
       reply = r;
       allLayers = r.layers;
@@ -66,6 +79,11 @@
       const h = await api.vcsFileHistory(column.path, 30);
       commits = h.commits;
       engine = h.engine;
+      if (/\.kicad_sch$/i.test(column.path)) {
+        const recent = (await api.vcsLog(h.route, 30)).commits;
+        const listed = new Set(recent.map(commit => commit.id));
+        commits = [...recent, ...h.commits.filter(commit => !listed.has(commit.id))];
+      }
     } catch (e) {
       error = errorText(e);
     }
@@ -75,7 +93,7 @@
   function stopDiff(): void {
     diffOpen = false;
     column.diff = false;
-    void load();
+    navigate([]);
   }
 
   function svgEl(): SVGSVGElement | null {
@@ -212,16 +230,18 @@
     bomOpen = !bomOpen;
     if (!bomOpen) return;
     try {
-      bom = (await api.kicadBom(column.path, null)).lines;
+      const seq = loadSeq;
+      const result = await api.kicadBom(column.path, null, ids);
+      if (seq === loadSeq) bom = result.lines;
     } catch (e) {
       toast(errorText(e), "error");
     }
   }
 
   async function saveBom(): Promise<void> {
-    const out = `${stem}-bom.csv`;
+    const out = ids.length ? `${stem}-bom/${ids.map(id => "sheet-" + encodeURIComponent(id)).join("/")}.csv` : `${stem}-bom.csv`;
     try {
-      await api.kicadBom(column.path, out);
+      await api.kicadBom(column.path, out, ids);
       toast(`BOM saved to ${out}`, "ok");
     } catch (e) {
       toast(errorText(e), "error");
@@ -301,7 +321,8 @@
   }
 
   function onChanged(e: Event): void {
-    if ((e as CustomEvent<{ path: string }>).detail?.path === column.path) void load();
+    const path = (e as CustomEvent<{ path: string }>).detail?.path;
+    if (path === column.path || branch.some(sheet => sheet.path === path)) void load();
   }
 
   onMount(() => {
@@ -331,12 +352,23 @@
     <button class="ghost" onclick={fit} title="Fit the whole drawing">Fit</button>
       <button class="ghost col-close" onclick={() => closeColumn(index)} aria-label="Close" title="Close (Ctrl+K W)">✕</button>
   </header>
+  {#if branch.length || reply?.sheets?.length}
+    <nav class="bar" aria-label="Schematic sheets">
+      <button disabled={!branch.length} onclick={() => navigate([])}>{name}</button>
+      {#each branch as sheet, i}
+        <button disabled={i === branch.length - 1} onclick={() => navigate(branch.slice(0, i + 1))}>{sheet.name}</button>
+      {/each}
+      {#each reply?.sheets ?? [] as child}
+        <button disabled={!!child.error} title={child.error ?? child.name} onclick={() => navigate([...branch, child])}>{child.name}{child.error ? " · " + child.error : ""}</button>
+      {/each}
+    </nav>
+  {/if}
   <div class="bar">
     {#if !diffOpen}
       <button class="ghost" onclick={startDiff} title="Compare with an earlier version in version control">Diff vs…</button>
     {:else}
       <label class="faint">Diff vs
-        <select bind:value={rev} onchange={load} disabled={busy} aria-label="Revision">
+        <select value={rev} onchange={(event) => { rev = event.currentTarget.value; navigate([]); }} disabled={busy} aria-label="Revision">
           <option value="">{revLabel}</option>
           {#each commits as c (c.id)}<option value={c.id}>{c.short} · {when(c.time)} · {c.summary.slice(0, 40)}</option>{/each}
         </select>
@@ -369,7 +401,7 @@
   {/if}
   {#if error}<div class="notice err">{error}</div>{/if}
   {#if summary}
-    <div class="sum mono">{summary.identical ? "No differences" : statLine}</div>
+    <div class="sum mono">{summary.identical ? (branch.length || reply?.sheets?.length ? "No differences on this sheet" : "No differences") : statLine}</div>
   {/if}
   <div class="body">
     <!-- svelte-ignore a11y_no_static_element_interactions -->

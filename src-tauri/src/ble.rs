@@ -123,8 +123,11 @@ pub async fn ble_scan(seconds: Option<u64>, app: AppHandle, s: State<'_, BleStat
     let ds: Vec<Driver> = drivers(&app).0.into_iter().map(|(d, _)| d).collect();
     let found = b.scan(Duration::from_secs(seconds.unwrap_or(5).clamp(1, 30)), &ds).await.map_err(err)?;
     let mut seen = s.seen.lock().unwrap();
+    let st = app.state::<AppState>();
     for d in &found {
         seen.insert(d.id.clone(), d.clone());
+        // Flows: one `on_ble_advertisement` per device a scan heard.
+        st.publish(Topic::BleAdvertisement, "ble", json!({ "address": d.id, "name": d.name, "rssi": d.rssi, "services": d.services, "driver": d.driver }));
     }
     Ok(found)
 }

@@ -1,6 +1,7 @@
 //! OS keychain (Secret Service on Linux, Keychain on macOS, Credential
 //! Manager on Windows) for secrets the user chooses to remember: the key
-//! vault passphrase (unlock without typing it) and CalDAV passwords.
+//! vault passphrase (unlock without typing it), CalDAV passwords and
+//! remote MCP servers' bearer tokens.
 //! Nothing is stored unless the user ticks "Remember in the OS keychain".
 
 const SERVICE: &str = "makers-notebook";
@@ -27,7 +28,7 @@ pub fn delete(name: &str) -> Result<(), String> {
 /// Names the UI may store. Anything else is refused so the keychain cannot
 /// be used as a general key-value store from the webview.
 fn allowed(name: &str) -> bool {
-    name == "keyvault" || name == "response-vault" || name.starts_with("caldav:https://") || name.starts_with("caldav:http://")
+    name == "keyvault" || name == "response-vault" || name.starts_with("caldav:https://") || name.starts_with("caldav:http://") || name.starts_with("mcp:https://") || name.starts_with("mcp:http://")
 }
 
 #[tauri::command]

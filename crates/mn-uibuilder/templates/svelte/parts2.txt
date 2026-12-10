@@ -1,0 +1,291 @@
+# Hand-written Svelte 5 parts for the website/app components. Props use the
+# catalog's names; set_<prop> writes a bound value back, on_<event> runs a handler.
+%%% Navbar.svelte
+---
+<script>
+  import { href, go, navPages, current } from "../ui-routes.js";
+  let { id, cls = "", style = "", brand = "", pages = [] } = $props();
+  let open = $state(false);
+</script>
+
+<nav {id} class="mn-navbar {cls}" class:mn-open={open} {style} aria-label="Main">
+  <a class="mn-brand" href={href(navPages([])[0]?.id ?? "")} onclick={(e) => go(navPages([])[0]?.id ?? "", {}, e)}>{brand}</a>
+  <button type="button" class="mn-nav-toggle" aria-expanded={open} aria-controls="{id}_links" aria-label="Menu" onclick={() => (open = !open)}>☰</button>
+  <ul id="{id}_links" class="mn-navlinks">
+    {#each navPages(pages) as p (p.id)}<li><a href={href(p.id)} aria-current={current(p.id) ? "page" : undefined} onclick={(e) => ((open = false), go(p.id, {}, e))}>{p.title}</a></li>{/each}
+  </ul>
+</nav>
+%%% SidebarNav.svelte
+---
+<script>
+  import { href, go, navPages, current } from "../ui-routes.js";
+  let { id, cls = "", style = "", title = "", pages = [] } = $props();
+</script>
+
+<nav {id} class="mn-sidenav {cls}" {style} aria-label={title || "Sections"}>
+  {#if title}<h2 class="mn-label">{title}</h2>{/if}
+  <ul>{#each navPages(pages) as p (p.id)}<li><a href={href(p.id)} aria-current={current(p.id) ? "page" : undefined} onclick={(e) => go(p.id, {}, e)}>{p.title}</a></li>{/each}</ul>
+</nav>
+%%% TabBar.svelte
+---
+<script>
+  import { href, go, navPages, current } from "../ui-routes.js";
+  import Icon from "./Icon.svelte";
+  let { id, cls = "", style = "", pages = [], icons = [] } = $props();
+</script>
+
+<nav {id} class="mn-tabbar {cls}" {style} aria-label="Tabs">
+  <ul>
+    {#each navPages(pages) as p, i (p.id)}<li><a href={href(p.id)} aria-current={current(p.id) ? "page" : undefined} onclick={(e) => go(p.id, {}, e)}><span class="mn-icon" aria-hidden="true"><Icon name={icons[i] ?? "home"} /></span><span>{p.title}</span></a></li>{/each}
+  </ul>
+</nav>
+%%% Breadcrumb.svelte
+---
+<script>
+  import { href, go, navPages, PAGES, current } from "../ui-routes.js";
+  let { id, cls = "", style = "", pages = [] } = $props();
+  const trail = $derived.by(() => {
+    const t = pages.length ? navPages(pages) : PAGES.slice(0, 1);
+    const here = PAGES.find((p) => current(p.id));
+    return here && t[t.length - 1]?.id !== here.id ? [...t, here] : t;
+  });
+</script>
+
+<nav {id} class="mn-breadcrumb {cls}" {style} aria-label="Breadcrumb">
+  <ol>
+    {#each trail as p, i (p.id)}
+      {#if i === trail.length - 1}<li aria-current="page">{p.title}</li>{:else}<li><a href={href(p.id)} onclick={(e) => go(p.id, {}, e)}>{p.title}</a></li>{/if}
+    {/each}
+  </ol>
+</nav>
+%%% Link.svelte
+---
+<script>
+  import { href, go } from "../ui-routes.js";
+  let { id, cls = "", style = "", text = "", page = "", url = "" } = $props();
+  const safe = $derived(/^\s*(javascript|vbscript|data:text\/html)/i.test(url) ? "" : url);
+</script>
+
+{#if page}<a {id} class="mn-link {cls}" {style} href={href(page)} onclick={(e) => go(page, {}, e)}>{text}</a>{:else}<a {id} class="mn-link {cls}" {style} href={safe || "#"} rel={/^https?:/.test(safe) ? "noopener noreferrer" : undefined}>{text}</a>{/if}
+%%% Footer.svelte
+---
+<script>
+  import { href, go, navPages } from "../ui-routes.js";
+  let { id, cls = "", style = "", text = "", pages = [] } = $props();
+</script>
+
+<div {id} class="mn-footer {cls}" {style}>
+  <p>{text}</p>
+  {#if pages.length}<ul class="mn-footer-links">{#each navPages(pages) as p (p.id)}<li><a href={href(p.id)} onclick={(e) => go(p.id, {}, e)}>{p.title}</a></li>{/each}</ul>{/if}
+</div>
+%%% Stepper.svelte
+---
+<script>
+  let { id, cls = "", style = "", steps = [], value = 0 } = $props();
+</script>
+
+<ol {id} class="mn-stepper {cls}" {style}>
+  {#each steps as s, i (i)}<li class="mn-step" class:mn-done={i < value} class:mn-current={i === value} aria-current={i === value ? "step" : undefined}><span class="mn-step-n">{i + 1}</span> {s}</li>{/each}
+</ol>
+%%% Hero.svelte
+---
+<script>
+  import { href, go } from "../ui-routes.js";
+  let { id, cls = "", style = "", title = "", subtitle = "", cta_label = "", cta_page = "", image = "", on_click = () => {} } = $props();
+  const img = $derived(/^\s*(javascript|vbscript|data:text\/html)/i.test(image) ? "" : image);
+</script>
+
+<section {id} class="mn-hero {cls}" {style}>
+  <div class="mn-hero-text">
+    <h1 class="mn-hero-title">{title}</h1>
+    <p class="mn-hero-sub">{subtitle}</p>
+    {#if cta_label}
+      {#if cta_page}<a class="mn-button mn-primary mn-hero-cta" href={href(cta_page)} onclick={(e) => (on_click(), go(cta_page, {}, e))}>{cta_label}</a>{:else}<button type="button" class="mn-button mn-primary mn-hero-cta" onclick={() => on_click()}>{cta_label}</button>{/if}
+    {/if}
+  </div>
+  {#if img}<img class="mn-hero-img" src={img} alt="" />{/if}
+</section>
+%%% FeatureGrid.svelte
+---
+<script>
+  import Icon from "./Icon.svelte";
+  import { ICON_NAMES } from "./icons.js";
+  let { id, cls = "", style = "", items = "", columns = 3 } = $props();
+  const rows = $derived(String(items).split("\n").filter((l) => l.trim()).map((l) => l.split("|").map((x) => x.trim())));
+</script>
+
+<div {id} class="mn-grid mn-cols-{columns} mn-features {cls}" {style}>
+  {#each rows as f, i (i)}<div class="mn-feature"><span class="mn-icon mn-feature-icon" aria-hidden="true"><Icon name={ICON_NAMES.includes(f[0]) ? f[0] : "check"} /></span><h3>{f[1] ?? ""}</h3><p class="mn-muted">{f[2] ?? ""}</p></div>{/each}
+</div>
+%%% PricingTable.svelte
+---
+<script>
+  let { id, cls = "", style = "", plans = "", highlight = "", on_select = () => {} } = $props();
+  const rows = $derived(String(plans).split("\n").filter((l) => l.trim()).map((l) => l.split("|").map((x) => x.trim())));
+</script>
+
+<div {id} class="mn-pricing {cls}" {style}>
+  {#each rows as p, i (i)}
+    <div class="mn-plan" class:mn-plan-hi={p[0] === highlight}>
+      <h3>{p[0]}</h3>
+      <p class="mn-price">{p[1] ?? ""}</p>
+      <ul>{#each (p[2] ?? "").split(";").map((x) => x.trim()).filter(Boolean) as f, j (j)}<li>{f}</li>{/each}</ul>
+      <button type="button" class="mn-button {p[0] === highlight ? 'mn-primary' : 'mn-secondary'}" onclick={() => on_select(p[0])}>Choose {p[0]}</button>
+    </div>
+  {/each}
+</div>
+%%% Testimonial.svelte
+---
+<script>
+  let { id, cls = "", style = "", quote = "", author = "", role = "" } = $props();
+</script>
+
+<figure {id} class="mn-testimonial {cls}" {style}><blockquote>{quote}</blockquote><figcaption><strong>{author}</strong>{#if role} · {role}{/if}</figcaption></figure>
+%%% StatTile.svelte
+---
+<script>
+  let { id, cls = "", style = "", label = "", value = "", delta = "", trend = "flat" } = $props();
+</script>
+
+<div {id} class="mn-stat {cls}" {style}>
+  <div class="mn-label">{label}</div>
+  <div class="mn-stat-value">{value}</div>
+  <div class="mn-stat-delta mn-trend-{trend}"><span aria-hidden="true">{trend === "up" ? "▲" : trend === "down" ? "▼" : "▬"}</span> {delta}</div>
+</div>
+%%% Badge.svelte
+---
+<script>
+  let { id, cls = "", style = "", text = "", tone = "accent" } = $props();
+</script>
+
+<span {id} class="mn-badge mn-tone-{tone} {cls}" {style}>{text}</span>
+%%% Chip.svelte
+---
+<script>
+  let { id, cls = "", style = "", text = "", removable = false, on_close = () => {} } = $props();
+</script>
+
+<span {id} class="mn-chip {cls}" {style}><span>{text}</span>{#if removable}<button type="button" class="mn-chip-x" aria-label="Remove {text}" onclick={() => on_close(text)}>×</button>{/if}</span>
+%%% Avatar.svelte
+---
+<script>
+  let { id, cls = "", style = "", name = "", src = "", size = "md" } = $props();
+  const img = $derived(/^\s*(javascript|vbscript|data:text\/html)/i.test(src) ? "" : src);
+  const initials = $derived(String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join(""));
+</script>
+
+<span {id} class="mn-avatar mn-avatar-{size} {cls}" {style} role="img" aria-label={name}>{#if img}<img src={img} alt="" />{:else}{initials}{/if}</span>
+%%% Tooltip.svelte
+---
+<script>
+  let { id, cls = "", style = "", text = "", tip = "" } = $props();
+</script>
+
+<span {id} class="mn-tooltip {cls}" {style} tabindex="0" aria-describedby="{id}_tip"><span>{text}</span><span role="tooltip" id="{id}_tip" class="mn-tip">{tip}</span></span>
+%%% Alert.svelte
+---
+<script>
+  let { id, cls = "", style = "", title = "", text = "", tone = "info", dismissible = false, on_close = () => {} } = $props();
+  let shown = $state(true);
+</script>
+
+{#if shown}
+  <div {id} class="mn-alert mn-tone-{tone} {cls}" {style} role={tone === "warn" || tone === "danger" ? "alert" : "status"}>
+    <div><strong>{title}</strong><p>{text}</p></div>
+    {#if dismissible}<button type="button" class="mn-alert-x" aria-label="Dismiss" onclick={() => ((shown = false), on_close())}>×</button>{/if}
+  </div>
+{/if}
+%%% ToastArea.svelte
+---
+<script>
+  let { id, cls = "", position = "bottom-right" } = $props();
+</script>
+
+<div {id} class="mn-toasts mn-toasts-{position} {cls}" role="status" aria-live="polite"></div>
+%%% EmptyState.svelte
+---
+<script>
+  import Icon from "./Icon.svelte";
+  let { id, cls = "", style = "", icon = "info", title = "", text = "", action_label = "", on_click = () => {} } = $props();
+</script>
+
+<div {id} class="mn-empty {cls}" {style}>
+  <span class="mn-icon mn-empty-icon" aria-hidden="true"><Icon name={icon} /></span>
+  <h3>{title}</h3>
+  <p class="mn-muted">{text}</p>
+  {#if action_label}<button type="button" class="mn-button mn-primary" onclick={() => on_click()}>{action_label}</button>{/if}
+</div>
+%%% Textarea.svelte
+---
+<script>
+  let { id, cls = "", style = "", label = "", value = "", placeholder = "", rows = 4, set_value = () => {}, on_change = () => {} } = $props();
+</script>
+
+<div {id} class="mn-field {cls}" {style}>
+  <label for="{id}_in">{label}</label>
+  <textarea id="{id}_in" {rows} {placeholder} {value} onchange={(e) => (set_value(e.currentTarget.value), on_change(e.currentTarget.value))}></textarea>
+</div>
+%%% SearchBox.svelte
+---
+<script>
+  let { id, cls = "", style = "", value = "", placeholder = "", set_value = () => {}, on_change = () => {}, on_submit = () => {} } = $props();
+</script>
+
+<div {id} class="mn-search {cls}" {style} role="search">
+  <input type="search" {value} {placeholder} aria-label={placeholder || "Search"} oninput={(e) => (set_value(e.currentTarget.value), on_change(e.currentTarget.value))} onkeydown={(e) => e.key === "Enter" && on_submit(e.currentTarget.value)} />
+</div>
+%%% DatePicker.svelte
+---
+<script>
+  let { id, cls = "", style = "", label = "", kind = "date", value = "", set_value = () => {}, on_change = () => {} } = $props();
+</script>
+
+<div {id} class="mn-field {cls}" {style}>
+  <label for="{id}_in">{label}</label>
+  <input id="{id}_in" type={kind} {value} onchange={(e) => (set_value(e.currentTarget.value), on_change(e.currentTarget.value))} />
+</div>
+%%% VideoEmbed.svelte
+---
+<script>
+  let { id, cls = "", style = "", src = "", title = "" } = $props();
+  const yt = $derived(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/.exec(String(src)));
+  const vm = $derived(/vimeo\.com\/(\d+)/.exec(String(src)));
+  const embed = $derived(yt ? "https://www.youtube-nocookie.com/embed/" + yt[1] : vm ? "https://player.vimeo.com/video/" + vm[1] : "");
+</script>
+
+<div {id} class="mn-video {cls}" {style}>
+  {#if embed}<iframe src={embed} {title} loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>{:else if /^https?:\/\//.test(String(src))}<!-- svelte-ignore a11y_media_has_caption --><video {src} controls preload="metadata" aria-label={title}></video>{/if}
+</div>
+%%% MapPlaceholder.svelte
+---
+<script>
+  let { id, cls = "", style = "", label = "", lat = 0, lon = 0 } = $props();
+</script>
+
+<figure {id} class="mn-map {cls}" {style}>
+  <div class="mn-map-box" aria-hidden="true"></div>
+  <figcaption><strong>{label}</strong> <span class="mn-muted">{lat}, {lon}</span> · <a href="https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=15/{lat}/{lon}" rel="noopener noreferrer">Open map</a></figcaption>
+</figure>
+%%% ListItem.svelte
+---
+<script>
+  import { href, go } from "../ui-routes.js";
+  import Icon from "./Icon.svelte";
+  let { id, cls = "", style = "", title = "", subtitle = "", icon = "info", link_to = "", on_click = () => {} } = $props();
+</script>
+
+{#if link_to}
+  <a {id} class="mn-list-item mn-clickable {cls}" {style} href={href(link_to)} onclick={(e) => (on_click(), go(link_to, {}, e))}><span class="mn-icon" aria-hidden="true"><Icon name={icon} /></span><span class="mn-li-text"><span class="mn-li-title">{title}</span>{#if subtitle}<span class="mn-li-sub">{subtitle}</span>{/if}</span></a>
+{:else}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div {id} class="mn-list-item {cls}" {style} onclick={() => on_click()}><span class="mn-icon" aria-hidden="true"><Icon name={icon} /></span><span class="mn-li-text"><span class="mn-li-title">{title}</span>{#if subtitle}<span class="mn-li-sub">{subtitle}</span>{/if}</span></div>
+{/if}
+%%% Icon.svelte
+---
+<script>
+  import { ICONS } from "./icons.js";
+  let { name = "info" } = $props();
+</script>
+
+<!-- The builder's own static SVG paths (never user text). -->
+<svg viewBox="0 0 24 24">{@html ICONS[name] ?? ICONS.info}</svg>

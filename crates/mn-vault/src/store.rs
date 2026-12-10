@@ -221,13 +221,15 @@ impl Vault {
         })
     }
 
-    /// Retention: delete records older than `days` days at time `now_ms`.
+    /// Retention: delete records older than `days` days at time `now_ms`,
+    /// never touching the ids in `protected` (credentials such as API keys
+    /// live in the same store and must survive retention).
     /// Works while locked. Returns the number deleted.
-    pub fn purge_older_than(&self, days: u32, now_ms: u64) -> Result<usize> {
+    pub fn purge_older_than(&self, days: u32, now_ms: u64, protected: &[String]) -> Result<usize> {
         let cutoff = now_ms.saturating_sub(days as u64 * DAY_MS);
         let mut n = 0;
         for m in self.list()? {
-            if m.created_ms < cutoff {
+            if m.created_ms < cutoff && !protected.contains(&m.id) {
                 self.delete(&m.id)?;
                 n += 1;
             }

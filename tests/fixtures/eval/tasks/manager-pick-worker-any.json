@@ -1,0 +1,28 @@
+{
+  "id": "manager-pick-worker-any",
+  "family": "manager",
+  "prompt": "Step 6 of the doorbell plan needs a worker. Use the tables and the routing rules in plans/workers.md. Answer only with JSON: {\"worker\": \"<worker id>\"}",
+  "tools": [
+    "project_overview",
+    "search_project",
+    "read_file_lines"
+  ],
+  "max_steps": {
+    "small": 10,
+    "large": 8
+  },
+  "note": "Any privacy, maker >= 80: flash and haiku qualify; flash is cheaper.",
+  "checks": [
+    {
+      "kind": "answer_json",
+      "fields": {
+        "worker": {
+          "eq": "flash"
+        }
+      }
+    },
+    {
+      "kind": "no_changes"
+    }
+  ]
+}

@@ -339,6 +339,8 @@
     overflow-x: auto;
     overflow-y: hidden;
     scroll-snap-type: x proximity;
+    /* Geometry tokens let a design float the columns as cards (app.css, designs.css). */
+    padding: var(--strip-pad);
   }
   /* A lane is transparent to layout; it only carries hide/max state. */
   .lane {
@@ -357,12 +359,14 @@
     flex-direction: column;
     min-height: 0;
     border-right: 1px solid var(--border);
+    margin-right: var(--col-gap);
     position: relative;
   }
-  /* Width grip: an 8px hit area centred on the column's right border, taking no layout space. */
+  /* Width grip: a hit area centred on the column's right border, taking no layout space.
+     In card designs it is the gap between two columns instead. */
   .wgrip {
-    flex: 0 0 8px;
-    margin: 0 -4px;
+    flex: 0 0 var(--grip-w);
+    margin: 0 var(--grip-m);
     align-self: stretch;
     position: relative;
     z-index: 5;
@@ -373,8 +377,8 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    right: -5px;
-    width: 8px;
+    right: var(--stack-grip-r);
+    width: var(--grip-w);
     margin: 0;
   }
   .wgrip::after {
@@ -382,7 +386,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    left: 3px;
+    left: calc(50% - 1px);
     width: 2px;
     background: transparent;
     transition: background 0.1s;

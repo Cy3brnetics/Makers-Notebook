@@ -13,3 +13,17 @@ tests/web/out
 ui-concepts
 assets
 **/*.rs.bk
+# Project/runtime state and package outputs: never part of an image build.
+.maker
+**/.maker
+dist-packages
+packaging/arch/pkg
+packaging/arch/src
+*.pkg.tar.zst
+**/*.pkg.tar.zst
+android/dist
+android/src-tauri/gen
+android/src-tauri/target
+android/**/build
+eval
+**/__pycache__

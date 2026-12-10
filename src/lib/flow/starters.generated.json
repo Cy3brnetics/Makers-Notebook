@@ -1,0 +1,480 @@
+[
+  {
+    "about": "On save or a failed build: a local model finds one small problem, fixes only that, the check verifies it, and the loop stops when nothing is found or nothing changes.",
+    "flow": {
+      "schema_version": 1,
+      "id": "starter_find_one_fix_one",
+      "name": "Find one small thing and fix it",
+      "description": "Local sweep loop: find one, fix one, verify, stop on diminishing returns.",
+      "capabilities": [],
+      "limits": {
+        "max_cost_usd": 0.0,
+        "max_iterations": 5,
+        "max_model_calls": 60,
+        "max_node_runs": 400,
+        "max_runtime_ms": 1800000,
+        "max_tokens": 300000
+      },
+      "triggers": [
+        { "id": "on_fail", "type": "trigger.build", "params": { "on": "failed" }, "position": [40, 220] },
+        {
+          "id": "on_save",
+          "type": "trigger.file",
+          "params": { "debounce_ms": 3000, "events": "save", "glob": "src/**" },
+          "position": [40, 60]
+        }
+      ],
+      "nodes": [
+        {
+          "id": "report",
+          "type": "human.notify",
+          "params": {
+            "body": "Stopped: {{ msg.stopped }}. {{ msg.value.summary }}",
+            "level": "info",
+            "title": "Sweep: {{ msg.iterations }} round(s)"
+          },
+          "position": [560, 280]
+        },
+        {
+          "id": "result",
+          "type": "data.set",
+          "params": {
+            "fields": {
+              "found": "{{ nodes.sweep.found }}",
+              "passed": "{{ msg.status == 'passed' }}",
+              "summary": "{{ nodes.sweep.summary }}"
+            }
+          },
+          "position": [1040, 40]
+        },
+        {
+          "id": "rounds",
+          "type": "logic.loop_until",
+          "label": "Until nothing is left",
+          "params": { "max_iterations": 5, "stop_when_unchanged": 2, "until": "!msg.found || !msg.passed" },
+          "position": [300, 140]
+        },
+        {
+          "id": "sweep",
+          "type": "ai.sweep",
+          "params": {
+            "checks": ["build"],
+            "look_for": "warnings",
+            "max_passes": 1,
+            "scope": ["src/**"],
+            "tier": "local"
+          },
+          "position": [560, 40]
+        },
+        {
+          "id": "verify",
+          "type": "tool.call",
+          "label": "Verify",
+          "params": { "args": { "id": "build" }, "tool": "run_check" },
+          "position": [800, 40]
+        }
+      ],
+      "edges": [
+        { "from": "on_fail.out", "to": "rounds.in" },
+        { "from": "on_save.out", "to": "rounds.in" },
+        { "from": "result.out", "to": "rounds.next" },
+        { "from": "rounds.body", "to": "sweep.in" },
+        { "from": "rounds.done", "to": "report.in" },
+        { "from": "sweep.out", "to": "verify.in" },
+        { "from": "verify.out", "to": "result.in" }
+      ]
+    },
+    "id": "find_one_fix_one",
+    "title": "Find one small thing and fix it"
+  },
+  {
+    "about": "Every night a local model sweeps until passes stop helping; what it could not fix goes to a paid model, but only after you approve, and within a budget cap.",
+    "flow": {
+      "schema_version": 1,
+      "id": "starter_nightly_sweep_cleanup",
+      "name": "Nightly sweep and cleanup",
+      "description": "Local sweep at 02:00; leftovers go to the paid tier after your approval, within max_cost_usd.",
+      "capabilities": [],
+      "limits": {
+        "max_cost_usd": 0.5,
+        "max_iterations": 10,
+        "max_model_calls": 80,
+        "max_node_runs": 200,
+        "max_runtime_ms": 3600000,
+        "max_tokens": 400000
+      },
+      "triggers": [
+        { "id": "nightly", "type": "trigger.schedule", "params": { "cron": "0 2 * * *" }, "position": [40, 140] }
+      ],
+      "nodes": [
+        { "id": "any_left", "type": "logic.if", "params": { "condition": "len(msg) > 0" }, "position": [760, 140] },
+        {
+          "id": "approve",
+          "type": "human.approval",
+          "label": "Pay for cleanup?",
+          "params": {
+            "detail": "A paid model will try: {{ join(map(msg, 'message'), '; ') }}. It stops at the flow's cost limit.",
+            "title": "Pay for a cleanup of {{ len(msg) }} leftover(s)?"
+          },
+          "position": [1000, 60]
+        },
+        {
+          "id": "clean",
+          "type": "human.notify",
+          "params": {
+            "body": "{{ nodes.sweep.summary }}",
+            "level": "success",
+            "title": "Nightly sweep: nothing left over"
+          },
+          "position": [1000, 280]
+        },
+        {
+          "id": "cleanup",
+          "type": "ai.cleanup",
+          "params": { "checks": ["build"], "leftovers": "{{ msg }}", "max_cost_usd": 0.5 },
+          "position": [1240, 20]
+        },
+        {
+          "id": "leftovers",
+          "type": "data.compute",
+          "params": { "expr": "default(msg.leftovers, [])" },
+          "position": [520, 140]
+        },
+        {
+          "id": "report",
+          "type": "human.notify",
+          "params": {
+            "body": "Check: {{ msg.status }}",
+            "level": "success",
+            "title": "Nightly cleanup: {{ nodes.cleanup.summary }}"
+          },
+          "position": [1720, 20]
+        },
+        {
+          "id": "skipped",
+          "type": "human.notify",
+          "params": { "body": "{{ len(msg) }} left", "level": "info", "title": "Leftovers kept for later" },
+          "position": [1240, 180]
+        },
+        {
+          "id": "sweep",
+          "type": "ai.sweep",
+          "label": "Local sweep",
+          "params": { "checks": ["build"], "look_for": "any", "max_passes": 12, "stale_passes": 2, "tier": "local" },
+          "position": [280, 140]
+        },
+        {
+          "id": "verify",
+          "type": "tool.call",
+          "label": "Verify",
+          "params": { "args": { "id": "build" }, "tool": "run_check" },
+          "position": [1480, 20]
+        }
+      ],
+      "edges": [
+        { "from": "any_left.else", "to": "clean.in" },
+        { "from": "any_left.then", "to": "approve.in" },
+        { "from": "approve.approved", "to": "cleanup.in" },
+        { "from": "approve.denied", "to": "skipped.in" },
+        { "from": "cleanup.out", "to": "verify.in" },
+        { "from": "leftovers.out", "to": "any_left.in" },
+        { "from": "nightly.out", "to": "sweep.in" },
+        { "from": "sweep.out", "to": "leftovers.in" },
+        { "from": "verify.out", "to": "report.in" }
+      ]
+    },
+    "id": "nightly_sweep_cleanup",
+    "title": "Nightly: local sweep, then paid cleanup of the leftovers"
+  },
+  {
+    "about": "When a build fails: read the diagnostics, explain the first error in plain words, propose the smallest fix, and ask before a local fix loop touches anything.",
+    "flow": {
+      "schema_version": 1,
+      "id": "starter_build_failed_explain",
+      "name": "Explain build failures",
+      "description": "Diagnostics → explanation → proposed fix → your approval → fix loop.",
+      "capabilities": [],
+      "limits": {
+        "max_cost_usd": 0.0,
+        "max_iterations": 4,
+        "max_model_calls": 30,
+        "max_node_runs": 200,
+        "max_runtime_ms": 1200000,
+        "max_tokens": 150000
+      },
+      "triggers": [{ "id": "on_fail", "type": "trigger.build", "params": { "on": "failed" }, "position": [40, 140] }],
+      "nodes": [
+        {
+          "id": "ask",
+          "type": "human.approval",
+          "params": {
+            "detail": "{{ nodes.explain.text }}\n\nProposed: {{ msg.text }}",
+            "title": "Build failed: try the proposed fix?"
+          },
+          "position": [1000, 140]
+        },
+        {
+          "id": "diag",
+          "type": "tool.call",
+          "label": "Diagnostics",
+          "params": { "args": {}, "tool": "read_diagnostics" },
+          "position": [280, 140]
+        },
+        {
+          "id": "explain",
+          "type": "ai.model",
+          "params": {
+            "inputs": { "diagnostics": "{{ msg }}" },
+            "max_words": 80,
+            "objective": "Explain the first build error in plain words, in at most three sentences.",
+            "output": "text",
+            "role": "explainer"
+          },
+          "position": [520, 140]
+        },
+        {
+          "id": "fix",
+          "type": "ai.loop",
+          "params": { "job": { "check": "build" }, "recipe": "fix_build_error", "tier": "local" },
+          "position": [1240, 60]
+        },
+        {
+          "id": "left",
+          "type": "human.notify",
+          "params": { "body": "{{ nodes.explain.text }}", "level": "info", "title": "OK, I left the build as it is" },
+          "position": [1240, 240]
+        },
+        {
+          "id": "propose",
+          "type": "ai.model",
+          "params": {
+            "inputs": { "diagnostics": "{{ nodes.diag }}", "explanation": "{{ msg.text }}" },
+            "max_words": 200,
+            "objective": "Propose the smallest code change that fixes this error: the file, the line and the change.",
+            "output": "text",
+            "role": "fixer"
+          },
+          "position": [760, 140]
+        },
+        {
+          "id": "tell",
+          "type": "human.notify",
+          "params": { "level": "info", "title": "Fix attempt: {{ msg.summary }}" },
+          "position": [1480, 60]
+        }
+      ],
+      "edges": [
+        { "from": "ask.approved", "to": "fix.in" },
+        { "from": "ask.denied", "to": "left.in" },
+        { "from": "diag.out", "to": "explain.in" },
+        { "from": "explain.out", "to": "propose.in" },
+        { "from": "fix.out", "to": "tell.in" },
+        { "from": "on_fail.out", "to": "diag.in" },
+        { "from": "propose.out", "to": "ask.in" }
+      ]
+    },
+    "id": "build_failed_explain",
+    "title": "Build failed → explain + propose a fix → ask me"
+  },
+  {
+    "about": "When a serial line looks like trouble (brownout, panic, watchdog…), append it to a log note and tell you.",
+    "flow": {
+      "schema_version": 1,
+      "id": "starter_serial_error_log",
+      "name": "Log serial errors",
+      "description": "Serial regex → a line in notes/logs/serial-errors.md → notification.",
+      "capabilities": [],
+      "limits": {
+        "max_cost_usd": 0.0,
+        "max_iterations": 1,
+        "max_model_calls": 1,
+        "max_node_runs": 20,
+        "max_runtime_ms": 60000,
+        "max_tokens": 1000
+      },
+      "triggers": [
+        {
+          "id": "serial",
+          "type": "trigger.serial",
+          "params": {
+            "debounce_ms": 2000,
+            "pattern": "(?i)(?P<what>brownout|panic|guru meditation|watchdog|assert)",
+            "port": ""
+          },
+          "position": [40, 140]
+        }
+      ],
+      "nodes": [
+        {
+          "id": "line",
+          "type": "data.template",
+          "params": { "template": "- {{ run.date }} `{{ msg.port }}` **{{ msg.groups.what }}**: {{ msg.line }}\n" },
+          "position": [280, 140]
+        },
+        {
+          "id": "log",
+          "type": "tool.call",
+          "label": "Append to log",
+          "params": { "args": { "path": "notes/logs/serial-errors.md", "text": "{{ msg }}" }, "tool": "append_to_file" },
+          "position": [520, 140]
+        },
+        {
+          "id": "tell",
+          "type": "human.notify",
+          "params": {
+            "body": "{{ trigger.line }}",
+            "level": "warning",
+            "title": "Serial: {{ trigger.groups.what }} on {{ trigger.port }}"
+          },
+          "position": [760, 140]
+        }
+      ],
+      "edges": [
+        { "from": "line.out", "to": "log.in" },
+        { "from": "log.out", "to": "tell.in" },
+        { "from": "serial.out", "to": "line.in" }
+      ]
+    },
+    "id": "serial_error_log",
+    "title": "Serial error pattern → log to note + notify"
+  },
+  {
+    "about": "A local POST (from a script, a phone shortcut, another tool) adds a step to a plan. Off until you grant the webhook and generate its token.",
+    "flow": {
+      "schema_version": 1,
+      "id": "starter_webhook_plan_step",
+      "name": "Webhook to plan step",
+      "description": "POST { plan, title, who? } to the local webhook to add a plan step.",
+      "capabilities": [],
+      "limits": {
+        "max_cost_usd": 0.0,
+        "max_iterations": 1,
+        "max_model_calls": 1,
+        "max_node_runs": 20,
+        "max_runtime_ms": 60000,
+        "max_tokens": 1000
+      },
+      "triggers": [
+        { "id": "hook", "type": "trigger.webhook", "params": { "rate_per_minute": 6 }, "position": [40, 140] }
+      ],
+      "nodes": [
+        {
+          "id": "add",
+          "type": "tool.call",
+          "label": "Add step",
+          "params": {
+            "args": {
+              "id": "{{ msg.plan }}",
+              "ops": [{ "op": "add", "title": "{{ msg.title }}", "who": "{{ default(msg.who, 'human') }}" }]
+            },
+            "tool": "plan_update"
+          },
+          "position": [520, 60]
+        },
+        {
+          "id": "bad",
+          "type": "human.notify",
+          "params": {
+            "body": "{{ json(msg) }}",
+            "level": "warning",
+            "title": "Webhook ignored: it needs plan and title"
+          },
+          "position": [520, 240]
+        },
+        {
+          "id": "tell",
+          "type": "human.notify",
+          "params": { "level": "info", "title": "Plan {{ trigger.plan }}: added “{{ trigger.title }}”" },
+          "position": [760, 60]
+        },
+        {
+          "id": "valid",
+          "type": "logic.if",
+          "params": { "condition": "len(str(default(msg.plan, ''))) > 0 && len(str(default(msg.title, ''))) > 0" },
+          "position": [280, 140]
+        }
+      ],
+      "edges": [
+        { "from": "add.out", "to": "tell.in" },
+        { "from": "hook.out", "to": "valid.in" },
+        { "from": "valid.else", "to": "bad.in" },
+        { "from": "valid.then", "to": "add.in" }
+      ]
+    },
+    "id": "webhook_plan_step",
+    "title": "Webhook → add a plan step"
+  },
+  {
+    "about": "Research a topic on the web with numbered sources (grounding checked by code) and write it to a note.",
+    "flow": {
+      "schema_version": 1,
+      "id": "starter_research_note",
+      "name": "Research to note",
+      "description": "Run with { topic }: research_web loop → notes/research/<topic>.md.",
+      "capabilities": [],
+      "limits": {
+        "max_cost_usd": 0.0,
+        "max_iterations": 4,
+        "max_model_calls": 40,
+        "max_node_runs": 100,
+        "max_runtime_ms": 1200000,
+        "max_tokens": 200000
+      },
+      "triggers": [
+        {
+          "id": "start",
+          "type": "trigger.manual",
+          "params": { "payload": { "topic": "LiFePO4 charging for a solar data logger" } },
+          "position": [40, 140]
+        }
+      ],
+      "nodes": [
+        {
+          "id": "failed",
+          "type": "human.notify",
+          "params": { "body": "{{ msg.summary }}", "level": "warning", "title": "Research stopped: {{ msg.stop }}" },
+          "position": [760, 240]
+        },
+        { "id": "ok", "type": "logic.if", "params": { "condition": "msg.ok" }, "position": [520, 140] },
+        {
+          "id": "research",
+          "type": "ai.loop",
+          "params": { "job": { "question": "{{ msg.topic }}" }, "recipe": "research_web", "tier": "local" },
+          "position": [280, 140]
+        },
+        {
+          "id": "tell",
+          "type": "human.notify",
+          "params": {
+            "body": "notes/research/{{ slug(trigger.topic) }}.md",
+            "level": "success",
+            "title": "Research note written"
+          },
+          "position": [1000, 60]
+        },
+        {
+          "id": "write",
+          "type": "tool.call",
+          "label": "Write note",
+          "params": {
+            "args": {
+              "content": "# {{ trigger.topic }}\n\n{{ default(msg.output.text, msg.summary) }}\n",
+              "path": "notes/research/{{ slug(trigger.topic) }}.md"
+            },
+            "tool": "write_file"
+          },
+          "position": [760, 60]
+        }
+      ],
+      "edges": [
+        { "from": "ok.else", "to": "failed.in" },
+        { "from": "ok.then", "to": "write.in" },
+        { "from": "research.out", "to": "ok.in" },
+        { "from": "start.out", "to": "research.in" },
+        { "from": "write.out", "to": "tell.in" }
+      ]
+    },
+    "id": "research_note",
+    "title": "Research a topic → cited note"
+  }
+]

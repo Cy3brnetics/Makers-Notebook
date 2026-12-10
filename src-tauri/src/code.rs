@@ -1,15 +1,16 @@
 //! Phase 5: Board and Library Managers, build backends other than Arduino
 //! (PlatformIO, CMake, Make, Cargo, custom scripts), the binary inspector and
-//! the clangd language server bridge.
+//! the language server bridge (clangd, rust-analyzer, TypeScript, Svelte).
 
 use super::{AppState, CmdResult};
 use mn_build::{Action, Plan};
 use mn_events::Topic;
+use mn_lsp::servers::{self, Pool, Server};
 use mn_lsp::Client;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -78,6 +79,33 @@ pub async fn arduino_board_options(fqbn: String) -> CmdResult<Vec<mn_arduino::ma
 
 // --------------------------------------------------------- build backends
 
+/// Before an upload: release the serial monitor if it holds the port and
+/// `serial.auto_handoff` is on, or refuse when it is off. Returns what to
+/// pass to `resume_after_upload`.
+pub(crate) fn upload_handoff(state: &AppState, port: Option<&str>) -> CmdResult<Option<mn_serial::SessionParams>> {
+    let auto = state.config().map(|c| c.serial.auto_handoff).unwrap_or(true);
+    let resume = state.serial.prepare_upload(port, auto).map_err(err)?;
+    if let Some(p) = &resume {
+        state.publish(Topic::SerialDisconnect, "serial", json!({ "port": p.port, "parsed_json": { "reason": "upload handoff" } }));
+    }
+    Ok(resume)
+}
+
+/// After an upload: reopen the monitor once the board re-enumerates.
+pub(crate) fn resume_after_upload(app: &AppHandle, resume: Option<mn_serial::SessionParams>) {
+    let Some(params) = resume else { return };
+    let app2 = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app2.state::<AppState>();
+        match st.serial.resume(params.clone(), Duration::from_secs(8)) {
+            Ok(()) => st.publish(Topic::SerialConnect, "serial", json!({ "port": params.port, "baud": params.baud })),
+            Err(e) => {
+                let _ = app2.emit("serial://event", json!({ "type": "disconnected", "reason": e.to_string() }));
+            }
+        }
+    });
+}
+
 fn toolchain_id(state: &AppState) -> CmdResult<(PathBuf, String, std::collections::BTreeMap<String, Value>)> {
     let root = state.root()?;
     let cfg = state.config()?;
@@ -105,6 +133,7 @@ pub async fn build_run(action: Action, port: Option<String>, app: AppHandle) -> 
     let state = app.state::<AppState>();
     let (root, id, extra) = toolchain_id(&state)?;
     let plan: Plan = mn_build::plan(&id, &extra, action, port.as_deref()).map_err(err)?;
+    let resume = if action == Action::Upload { upload_handoff(&state, port.as_deref())? } else { None };
     let (start, ok, fail) = match action {
         Action::Verify => (Topic::CompileStart, Topic::CompileSuccess, Topic::CompileError),
         Action::Upload => (Topic::CompileStart, Topic::FlashSuccess, Topic::FlashFail),
@@ -115,6 +144,7 @@ pub async fn build_run(action: Action, port: Option<String>, app: AppHandle) -> 
         let _ = app2.emit("build://line", l);
     }).map_err(err))
     .await;
+    resume_after_upload(&app, resume);
     let res = match out {
         Ok(o) => mn_arduino::BuildResult {
             success: o.success,
@@ -218,16 +248,29 @@ pub async fn binary_disassemble(path: String, symbol: Option<String>, state: Sta
     .await
 }
 
-// ------------------------------------------------------------------- clangd
+// --------------------------------------------------------- language servers
+//
+// Which server handles a file, where its executable is looked for and what it
+// is started with all come from the table in `mn_lsp::servers`. One process
+// runs per (server, workspace root); a server that is not installed is not an
+// error: its files simply get no diagnostics, completion or hover.
 
 pub struct LspState {
-    client: Mutex<Option<Arc<Client>>>,
+    pool: Arc<Pool>,
     app: AppHandle,
 }
 
 impl LspState {
     pub fn new(app: AppHandle) -> Self {
-        Self { client: Mutex::new(None), app }
+        Self { pool: Arc::new(Pool::new()), app }
+    }
+}
+
+/// The project closed: stop its language servers now rather than at the
+/// next LSP request (which may never come).
+pub fn lsp_stop_all(app: &AppHandle) {
+    if let Some(lsp) = app.try_state::<LspState>() {
+        lsp.pool.stop_all();
     }
 }
 
@@ -235,45 +278,101 @@ fn compdb_dir(root: &Path) -> PathBuf {
     root.join(".maker").join("cache").join("compdb")
 }
 
-fn language_of(path: &str) -> Option<&'static str> {
-    let ext = path.rsplit('.').next()?.to_lowercase();
-    Some(match ext.as_str() {
-        "c" => "c",
-        "cc" | "cpp" | "cxx" | "h" | "hh" | "hpp" | "hxx" | "ino" | "pde" => "cpp",
-        _ => return None,
-    })
+fn rel_to(root: &Path, p: &Path) -> Option<String> {
+    let canon = root.canonicalize().ok();
+    p.strip_prefix(root).ok().or_else(|| canon.as_ref().and_then(|c| p.strip_prefix(c).ok())).map(|r| r.to_string_lossy().replace('\\', "/"))
 }
 
-fn client(state: &AppState, lsp: &LspState) -> CmdResult<Arc<Client>> {
-    let root = state.root()?;
-    let mut g = lsp.client.lock().unwrap();
-    if let Some(c) = g.as_ref().filter(|c| c.root == root && c.alive()) {
-        return Ok(c.clone());
+/// A file a language server can handle, and where that server runs.
+struct Target {
+    server: &'static Server,
+    language: &'static str,
+    /// Absolute path of the file.
+    full: PathBuf,
+    project: PathBuf,
+    /// The server's root (`rootUri`): the project, or a directory inside it.
+    workspace: PathBuf,
+}
+
+/// `None` for a file type no server is known for. Servers left over from
+/// another project are stopped here, so they end with their project.
+fn target(state: &AppState, lsp: &LspState, path: &str) -> CmdResult<Option<Target>> {
+    let project = state.root()?;
+    lsp.pool.retain(|_, root| root.starts_with(&project));
+    let Some((server, language)) = servers::for_path(path) else { return Ok(None) };
+    let full = super::resolve(&project, path)?;
+    let workspace = servers::workspace_root(server, &full, &project);
+    Ok(Some(Target { server, language, full, project, workspace }))
+}
+
+impl Target {
+    fn found(&self) -> Option<servers::Found> {
+        servers::find(self.server, &[&self.workspace, &self.project])
     }
-    if let Some(old) = g.take() {
-        std::thread::spawn(move || old.shutdown());
+
+    /// The running server for this file, started if needed. `Ok(None)` when
+    /// its executable is not installed. Blocks while a server starts.
+    fn client(&self, pool: &Pool, app: &AppHandle) -> CmdResult<Option<Arc<Client>>> {
+        if let Some(c) = pool.get(self.server, &self.workspace) {
+            return Ok(Some(c));
+        }
+        let Some(found) = self.found() else { return Ok(None) };
+        let mut extra = Vec::new();
+        if self.server.id == "clangd" {
+            let cdb = compdb_dir(&self.project);
+            if cdb.join("compile_commands.json").is_file() {
+                extra.push(format!("--compile-commands-dir={}", cdb.display()));
+            }
+        }
+        let (app, project, id) = (app.clone(), self.project.clone(), self.server.id);
+        let sink: mn_lsp::DiagSink = Arc::new(move |p: PathBuf, d: Vec<mn_lsp::Diagnostic>| {
+            let rel = rel_to(&project, &p).unwrap_or_else(|| p.display().to_string());
+            let _ = app.emit("lsp://diagnostics", json!({ "path": rel, "server": id, "diagnostics": d }));
+        });
+        pool.get_or_start(self.server, &self.workspace, &found, &extra, sink).map(Some).map_err(err)
     }
-    let mut args = vec!["--background-index".to_string(), "--header-insertion=never".into(), "--log=error".into()];
-    let cdb = compdb_dir(&root);
-    if cdb.join("compile_commands.json").is_file() {
-        args.push(format!("--compile-commands-dir={}", cdb.display()));
-    }
-    let app = lsp.app.clone();
-    let root2 = root.clone();
-    let sink: mn_lsp::DiagSink = Arc::new(move |p: PathBuf, d: Vec<mn_lsp::Diagnostic>| {
-        let rel = p.strip_prefix(&root2).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| p.display().to_string());
-        let _ = app.emit("lsp://diagnostics", json!({ "path": rel, "diagnostics": d }));
-    });
-    let c = Client::start("clangd", &args, &root, sink).map_err(err)?;
-    *g = Some(c.clone());
-    Ok(c)
+}
+
+/// Run `f` with the file's server on a blocking thread; `empty` when the file
+/// has no server or the server is not installed.
+async fn with_client<T: Send + 'static>(path: &str, state: &AppState, lsp: &LspState, empty: T, f: impl FnOnce(&Client, &Target) -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
+    let Some(t) = target(state, lsp, path)? else { return Ok(empty) };
+    let (pool, app) = (lsp.pool.clone(), lsp.app.clone());
+    blocking(move || match t.client(&pool, &app)? {
+        Some(c) => f(&c, &t),
+        None => Ok(empty),
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct LspServerStatus {
+    /// `clangd`, `rust-analyzer`, ...
+    id: &'static str,
+    /// What it is for ("Rust").
+    label: &'static str,
+    extensions: Vec<&'static str>,
+    /// An executable was found (PATH, or the project's `node_modules/.bin`).
+    available: bool,
+    /// The executable that would be started.
+    program: Option<String>,
+    running: bool,
+    /// Workspace roots with a running process, relative to the project ("." for the project itself).
+    roots: Vec<String>,
+    /// Why the last start failed, if it did.
+    error: Option<String>,
+    /// How to get the server.
+    install: &'static str,
 }
 
 #[derive(Serialize)]
 pub struct LspStatus {
+    /// clangd (the fields below are about it, as before the other servers existed).
     available: bool,
     running: bool,
     compile_db: Option<String>,
+    /// Every known server, clangd included.
+    servers: Vec<LspServerStatus>,
 }
 
 #[tauri::command]
@@ -282,55 +381,83 @@ pub fn lsp_status(state: State<'_, AppState>, lsp: State<'_, LspState>) -> LspSt
     let db = root.as_ref().and_then(|r| {
         [compdb_dir(r).join("compile_commands.json"), r.join("compile_commands.json"), r.join("build").join("compile_commands.json")].into_iter().find(|p| p.is_file()).map(|p| p.strip_prefix(r).unwrap_or(&p).display().to_string())
     });
-    LspStatus { available: mn_build::which("clangd").is_some(), running: lsp.client.lock().unwrap().as_ref().is_some_and(|c| c.alive()), compile_db: db }
+    let servers: Vec<LspServerStatus> = servers::SERVERS
+        .iter()
+        .map(|s| {
+            let roots: Vec<&Path> = root.iter().map(PathBuf::as_path).collect();
+            let found = servers::find(s, &roots);
+            let running = lsp.pool.running(s);
+            LspServerStatus {
+                id: s.id,
+                label: s.label,
+                extensions: s.languages.iter().map(|l| l.0).collect(),
+                available: found.is_some(),
+                program: found.map(|f| f.program.display().to_string()),
+                running: !running.is_empty(),
+                roots: running.iter().map(|p| root.as_ref().and_then(|r| rel_to(r, p)).map(|r| if r.is_empty() { ".".into() } else { r }).unwrap_or_else(|| p.display().to_string())).collect(),
+                error: lsp.pool.last_error(s),
+                install: s.install,
+            }
+        })
+        .collect();
+    let clangd = servers.iter().find(|s| s.id == "clangd");
+    LspStatus { available: clangd.is_some_and(|s| s.available), running: clangd.is_some_and(|s| s.running), compile_db: db, servers }
 }
 
-/// Send the editor's text (open or change). Diagnostics arrive as `lsp://diagnostics`.
+/// Send the editor's text (open or change). Diagnostics arrive as
+/// `lsp://diagnostics`. `saved` says the text was just written to disk
+/// (rust-analyzer runs `cargo check` then).
 #[tauri::command]
-pub async fn lsp_sync(path: String, text: String, state: State<'_, AppState>, lsp: State<'_, LspState>) -> CmdResult<()> {
-    let lang = language_of(&path).ok_or("not a C/C++ file")?;
-    let full = super::resolve(&state.root()?, &path)?;
-    let c = client(&state, &lsp)?;
-    blocking(move || c.sync(&full, lang, &text).map_err(err)).await
+pub async fn lsp_sync(path: String, text: String, saved: Option<bool>, state: State<'_, AppState>, lsp: State<'_, LspState>) -> CmdResult<()> {
+    if servers::for_path(&path).is_none() {
+        return Err("no language server for this file type".into());
+    }
+    let saved = saved.unwrap_or(false);
+    with_client(&path, &state, &lsp, (), move |c, t| {
+        c.sync(&t.full, t.language, &text).map_err(err)?;
+        if saved {
+            c.saved(&t.full).map_err(err)?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn lsp_close(path: String, state: State<'_, AppState>, lsp: State<'_, LspState>) -> CmdResult<()> {
-    let full = super::resolve(&state.root()?, &path)?;
-    let c = lsp.client.lock().unwrap().clone();
-    if let Some(c) = c {
-        blocking(move || c.close(&full).map_err(err)).await?;
+    let Some(t) = target(&state, &lsp, &path)? else { return Ok(()) };
+    // Never starts a server: only one that is running can have the file open.
+    if let Some(c) = lsp.pool.get(t.server, &t.workspace) {
+        blocking(move || c.close(&t.full).map_err(err)).await?;
     }
     Ok(())
 }
 
+/// `prefix` is the word typed so far: servers that do not filter (rust-analyzer,
+/// tsserver) send everything in scope, so the list is narrowed here.
 #[tauri::command]
-pub async fn lsp_completion(path: String, line: u32, character: u32, state: State<'_, AppState>, lsp: State<'_, LspState>) -> CmdResult<Vec<mn_lsp::CompletionItem>> {
-    let full = super::resolve(&state.root()?, &path)?;
-    let c = client(&state, &lsp)?;
-    blocking(move || c.completion(&full, line, character).map_err(err)).await
+pub async fn lsp_completion(path: String, line: u32, character: u32, prefix: Option<String>, state: State<'_, AppState>, lsp: State<'_, LspState>) -> CmdResult<Vec<mn_lsp::CompletionItem>> {
+    with_client(&path, &state, &lsp, vec![], move |c, t| c.completion_for(&t.full, line, character, prefix.as_deref().unwrap_or("")).map_err(err)).await
 }
 
 #[tauri::command]
 pub async fn lsp_hover(path: String, line: u32, character: u32, state: State<'_, AppState>, lsp: State<'_, LspState>) -> CmdResult<Option<String>> {
-    let full = super::resolve(&state.root()?, &path)?;
-    let c = client(&state, &lsp)?;
-    blocking(move || c.hover(&full, line, character).map_err(err)).await
+    with_client(&path, &state, &lsp, None, move |c, t| c.hover(&t.full, line, character).map_err(err)).await
 }
 
 /// Definition locations; paths inside the project come back project-relative.
 #[tauri::command]
 pub async fn lsp_definition(path: String, line: u32, character: u32, state: State<'_, AppState>, lsp: State<'_, LspState>) -> CmdResult<Vec<mn_lsp::Location>> {
-    let root = state.root()?;
-    let full = super::resolve(&root, &path)?;
-    let c = client(&state, &lsp)?;
-    let mut locs = blocking(move || c.definition(&full, line, character).map_err(err)).await?;
-    for l in &mut locs {
-        if let Ok(r) = Path::new(&l.path).strip_prefix(root.canonicalize().unwrap_or(root.clone())).or_else(|_| Path::new(&l.path).strip_prefix(&root)) {
-            l.path = r.to_string_lossy().replace('\\', "/");
+    with_client(&path, &state, &lsp, vec![], move |c, t| {
+        let mut locs = c.definition(&t.full, line, character).map_err(err)?;
+        for l in &mut locs {
+            if let Some(r) = rel_to(&t.project, Path::new(&l.path)) {
+                l.path = r;
+            }
         }
-    }
-    Ok(locs)
+        Ok(locs)
+    })
+    .await
 }
 
 /// Generate `.maker/cache/compdb/compile_commands.json` for the project's
@@ -354,19 +481,13 @@ pub async fn lsp_prepare_arduino(state: State<'_, AppState>, lsp: State<'_, LspS
         Ok(dest)
     })
     .await?;
-    if let Some(old) = lsp.client.lock().unwrap().take() {
-        std::thread::spawn(move || old.shutdown());
-    }
+    lsp.pool.retain(|id, _| id != "clangd");
     Ok(db.strip_prefix(&root).unwrap_or(&db).display().to_string())
 }
 
-/// Stop clangd (project switch or the user turning code intelligence off).
+/// Stop every language server (project switch or the user turning code intelligence off).
 #[tauri::command]
 pub fn lsp_stop(lsp: State<'_, LspState>) {
-    if let Some(old) = lsp.client.lock().unwrap().take() {
-        std::thread::spawn(move || old.shutdown());
-    }
+    lsp.pool.stop_all();
 }
 
-#[allow(dead_code)]
-const _TIMEOUT: Duration = Duration::from_secs(5);

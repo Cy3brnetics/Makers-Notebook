@@ -79,6 +79,10 @@ export async function setCocreation(on: boolean): Promise<void> {
 
 export const toggleCocreation = (): Promise<void> => setCocreation(!assist.cocreation);
 
+/** Model refs that let a role pick the model (Settings › Agents › Roles). */
+export const AUTOCOMPLETE_ROLE = "role:autocomplete";
+export const QUICK_ROLE = "role:quick";
+
 /** Models offered for ghost text: tagged `autocomplete` first, then the other usable ones. */
 export function autocompleteChoices(): string[] {
   const usable = (ai.status?.models ?? []).filter((m) => m.usable);
@@ -87,13 +91,13 @@ export function autocompleteChoices(): string[] {
 
 /** Status-bar pill and Ctrl+Shift+M: off, then each model in turn. */
 export function cycleAutocomplete(): void {
-  const choices = ["", ...autocompleteChoices()];
+  const choices = ["", AUTOCOMPLETE_ROLE, ...autocompleteChoices()];
   if (choices.length === 1) return toast("No usable model yet. Add a provider under Settings > AI.", "info");
   const next = choices[(choices.indexOf(assist.autocompleteModel) + 1) % choices.length];
   setAssist({ autocompleteModel: next });
   assist.last = null;
   assist.lastError = null;
-  toast(next ? `Ghost text: ${next}` : "Ghost text off", "info", 2000);
+  toast(next ? `Ghost text: ${next === AUTOCOMPLETE_ROLE ? "Autocomplete role" : next}` : "Ghost text off", "info", 2000);
 }
 
 export function ghostActive(): boolean {

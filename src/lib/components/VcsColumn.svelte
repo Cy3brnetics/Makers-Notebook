@@ -15,6 +15,7 @@
   import { app, errorText, hasKicadDiff, hasModelDiff, openFile, openKicadDiff, openModelDiff, refreshGit, toast , closeColumn } from "../state.svelte";
 
   import { ai, unifiedText } from "../ai.svelte";
+  import { VIEW_LIMIT, fileVersionView, formatBytes, type FileVersionView } from "../fileversion";
   import { aiApi } from "../aiapi";
   import { assist } from "../assist.svelte";
 
@@ -189,13 +190,37 @@
     guard(async () => {
       current = p;
       diff = null;
+      viewing = null;
+      atRev = null;
       await loadRoute();
     });
 
   const showDiff = (path: string | null, isStaged: boolean) =>
     guard(async () => {
       diff = await api.vcsDiff(current, path, isStaged);
+      viewing = null;
       diffTitle = path ? `${path}${isStaged ? " (staged)" : ""}` : `all changes in ${current || "root"}`;
+    });
+
+  // ---- view a file as it was at a commit (read-only)
+  let atRev = $state<VcsCommit | null>(null);
+  let atPath = $state("");
+  let viewing = $state<{ path: string; rev: string; summary: string; view: FileVersionView } | null>(null);
+
+  function chooseRev(c: VcsCommit): void {
+    atRev = c;
+    // Default to the file whose diff was open, else keep the last path.
+    if (!atPath && diff?.length === 1) atPath = diff[0].path;
+  }
+
+  const viewAt = () =>
+    guard(async () => {
+      const c = atRev;
+      const rel = atPath.trim().replace(/^\/+/, "");
+      if (!c || !rel) throw "Enter the file's path in this route.";
+      const at = await api.vcsFileAt(current ? `${current}/${rel}` : rel, c.id);
+      viewing = { path: rel, rev: c.short.slice(0, 12), summary: c.summary, view: fileVersionView(at) };
+      diff = null;
     });
 
   const toggleStage = (path: string, isStaged: boolean) =>
@@ -458,6 +483,9 @@
                 <h4>Undo</h4>
                 <div class="rrow">
                   <button onclick={() => confirm(info?.engine === "jj" ? "Undo the last jj operation?" : "Undo the last fossil update/merge/revert?") && op({ op: "undo" }, "Undone")}>Undo last operation</button>
+                  {#if info.engine === "jj"}
+                    <button onclick={() => confirm("Redo the last undone jj operation?") && op({ op: "redo" }, "Redone")}>Redo operation</button>
+                  {/if}
                 </div>
                 {#each info.operations.slice(0, 8) as o (o.id)}
                   <div class="small mono faint">{o.id} {o.description}</div>
@@ -467,7 +495,22 @@
           </div>
 
           <div class="right">
-            {#if diff}
+            {#if viewing}
+              <h4>
+                <span class="mono">{viewing.path}</span> <span class="faint">at {viewing.rev} (read-only)</span>
+                <span class="spacer"></span>
+                <button class="ghost" onclick={() => (viewing = null)} aria-label="Close file view">✕</button>
+              </h4>
+              <div class="faint small vsum">{viewing.summary}</div>
+              {#if viewing.view.kind === "missing"}
+                <p class="faint">This file did not exist at {viewing.rev}. Check the path: it is relative to <code>{current || "/"}</code>.</p>
+              {:else if viewing.view.kind === "binary"}
+                <p class="faint">Binary file, {formatBytes(viewing.view.size)}. It is not shown as text.</p>
+              {:else}
+                {#if viewing.view.truncated}<p class="faint small">Showing the first {formatBytes(VIEW_LIMIT)} of {formatBytes(viewing.view.size)}.</p>{/if}
+                {#if viewing.view.size === 0}<p class="faint">Empty file.</p>{:else}<pre class="fileat mono">{viewing.view.text}</pre>{/if}
+              {/if}
+            {:else if diff}
               <h4>{diffTitle}<span class="spacer"></span><button class="ghost" onclick={() => (diff = null)}>✕</button></h4>
               {#if !diff.length}<p class="faint">No textual changes.</p>{/if}
               {#each diff as f (f.path)}
@@ -486,6 +529,17 @@
               {/each}
             {:else if history}
               <h4>{smart && hgish ? "Smartlog" : "History"} <span class="faint">({history.commits.length})</span>{#if hgish}<button class="ghost tiny" data-smartlog onclick={() => { smart = !smart; void loadRoute(); }}>{smart ? "Full log" : "Smartlog"}</button>{/if}</h4>
+              {#if atRev}
+                <form class="rrow small" onsubmit={(e) => { e.preventDefault(); void viewAt(); }}>
+                  <span class="faint">View at <span class="mono">{atRev.short.slice(0, 8)}</span>:</span>
+                  <input class="mono" bind:value={atPath} placeholder="path in {current || '/'} (e.g. src/main.c)" aria-label="File path to view at this commit" list="vcs-at-paths" />
+                  <datalist id="vcs-at-paths">{#each mine.changes as c (c.path + c.staged)}<option value={c.path}></option>{/each}</datalist>
+                  <button type="submit" disabled={busy || !atPath.trim()}>View this version</button>
+                  <button type="button" class="ghost tiny" onclick={() => (atRev = null)} aria-label="Cancel">✕</button>
+                </form>
+              {:else}
+                <p class="faint small">Pick a commit's "view" to read a file as it was then.</p>
+              {/if}
               <div class="hist" style:height="{history.commits.length * ROW}px">
                 <svg class="graph" width={graphWidth} height={history.commits.length * ROW} aria-hidden="true">
                   {#each history.graph as g, i (i)}
@@ -508,6 +562,7 @@
                       {#each c.refs as r (r)}<span class="ref" class:change={r.startsWith("change:")}>{r.replace("change: ", "")}</span>{/each}
                       <span class="sum">{c.summary}</span>
                       <span class="meta mono faint">{c.short.slice(0, 8)} · {c.author} · {when(c.time)}</span>
+                      <button class="ghost tiny" class:on={atRev?.id === c.id} onclick={() => chooseRev(c)} title="View a file as it was in this commit (read-only)">view</button>
                     </div>
                   {/each}
                 </div>
@@ -521,6 +576,22 @@
 </section>
 
 <style>
+  .fileat {
+    margin: 4px 0;
+    padding: 6px 8px;
+    max-height: 70vh;
+    overflow: auto;
+    font-size: 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    white-space: pre;
+  }
+  .vsum {
+    margin-bottom: 4px;
+  }
+  .crow .tiny.on {
+    color: var(--cyan);
+  }
   .conflicts {
     border: 1px solid var(--red);
     padding: 4px 6px;
