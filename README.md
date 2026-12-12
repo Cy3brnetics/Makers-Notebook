@@ -121,6 +121,19 @@ tests/fuzz/run.sh               # long fuzzing run over 25 parsers
 
 The end-to-end suite needs `tauri-driver`, WebKitWebDriver and a debug build (`npx tauri build --debug --no-bundle`). `MN_E2E_ONLY=vault,sync` runs a subset. The [wiki's development page](docs/wiki/Development.md) explains the stand-in devices the tests use.
 
+## Support this project
+
+Maker's Notebook is free and built in spare time. If it helps on your bench, you can chip in on [Ko-fi](https://ko-fi.com/gabemurk).
+
+Donations pay for:
+
+- test hardware: dev boards, bench instruments and radios, so features get tested on real devices and not just simulators
+- hosting for the sync-server tests and release builds
+- AI tokens and credits for code review and test generation
+- time to work on it
+
+Have a spare board or instrument to give? Open an issue to offer hardware. Reports of how it works with your board or instrument help too.
+
 ## License
 
 [WTFPL](LICENSE): do what you want with it. Third-party GPL tools (sigrok, Hamlib, rtl_433, Meshtastic) are run as separate programs, never linked in.
